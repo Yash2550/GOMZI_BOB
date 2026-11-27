@@ -131,19 +131,28 @@ async function openProjectById(projId) {
   showToast('Opening project...', 'info');
   try {
     const res = await fetch(`/api/projects/${projId}`);
-    const data = await res.json();
+    const raw = await res.json();
+    const data = raw.project || raw;
+    if (!data || !data.id) throw new Error(raw.error || 'Project not found');
     activeProjectId = data.id;
+    window.activeProjectId = data.id;
     document.getElementById('canvaDocTitleInput').value = data.title || 'Untitled Project';
 
-    if (data.canvas_json && data.canvas_json.objects) {
+    let cj = data.canvas_json;
+    if (typeof cj === 'string') {
+      try { cj = JSON.parse(cj); } catch (_) { cj = {}; }
+    }
+    cj = cj || {};
+
+    if (cj.objects && cj.objects.length > 0) {
       isHistoryLocked = true;
-      if (data.canvas_json.width && data.canvas_json.height) {
-        resizeLogicalArtboard(data.canvas_json.width, data.canvas_json.height);
+      if (cj.width && cj.height) {
+        resizeLogicalArtboard(cj.width, cj.height);
       }
-      canvaCanvas._physicalWidthMm = data.canvas_json.physicalWidthMm || 160.0;
-      canvaCanvas._physicalHeightMm = data.canvas_json.physicalHeightMm || 65.0;
-      canvaCanvas._artifactId = data.canvas_json.artifactId || null;
-      canvaCanvas.loadFromJSON(data.canvas_json, () => {
+      canvaCanvas._physicalWidthMm = cj.physicalWidthMm || 160.0;
+      canvaCanvas._physicalHeightMm = cj.physicalHeightMm || 65.0;
+      canvaCanvas._artifactId = cj.artifactId || null;
+      canvaCanvas.loadFromJSON(cj, () => {
         isHistoryLocked = false;
         canvaCanvas.renderAll();
         brandLogoObject = canvaCanvas.getObjects().find(o => o.isBrandLogo || o.assetType === 'brand_logo');
@@ -154,6 +163,34 @@ async function openProjectById(projId) {
         switchMainView('studio');
         showToast(`Opened "${data.title}"`, 'success');
       });
+    } else if (cj.svgUrl && typeof fabric !== 'undefined') {
+      switchMainView('studio');
+      fabric.loadSVGFromURL(cj.svgUrl, (objs, opts) => {
+        if (!objs || !objs.length) {
+          if (cj.backgroundImageUrl || data.thumbnail) {
+            openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', { skipConfirm: true });
+          }
+          return;
+        }
+        canvaCanvas.clear();
+        const grp = fabric.util.groupSVGElements(objs, opts);
+        const logW = canvaCanvas._logicalWidth || 1536;
+        const logH = canvaCanvas._logicalHeight || 512;
+        const scale = Math.min(logW / Math.max(1, grp.width), logH / Math.max(1, grp.height));
+        grp.set({ left: logW / 2, top: logH / 2, originX: 'center', originY: 'center', scaleX: scale, scaleY: scale });
+        canvaCanvas.add(grp);
+        canvaCanvas.renderAll();
+        refreshLayersList();
+        fitCanvasToStage();
+        setSaveStatus('saved');
+        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+        showToast(`Opened "${data.title}"`, 'success');
+      });
+    } else if (cj.backgroundImageUrl || data.thumbnail) {
+      switchMainView('studio');
+      openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', { skipConfirm: true });
+      setSaveStatus('saved');
+      showToast(`Opened "${data.title}"`, 'success');
     } else {
       switchMainView('studio');
     }

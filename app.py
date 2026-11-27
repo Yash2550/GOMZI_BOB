@@ -18,13 +18,22 @@ import time
 import uuid
 import requests
 import urllib.parse
-from flask import Flask, render_template, request, jsonify, send_from_directory, send_file, make_response
+from datetime import datetime, timedelta
+from flask import Flask, render_template, request, jsonify, send_from_directory, send_file, make_response, redirect, url_for, session
+from flask_login import current_user, logout_user
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.utils import secure_filename
 from PIL import Image, ImageOps, ImageFilter, ImageEnhance
 import io
 from dotenv import load_dotenv
 from database import init_db, db
-from models import UploadedImage, JobHistory
+from models import UploadedImage, JobHistory, UserSession
+from services.auth_security import hash_token, is_production_env
+from auth_routes import auth_bp, init_auth
+from customer_routes import customer_bp
+from admin_platform_routes import admin_platform_bp
+from template_library_routes import template_bp
+from export_routes import export_bp
 
 # ---------------------------------------------------------------------------
 # Bootstrap
@@ -34,9 +43,141 @@ load_dotenv(override=True)  # reads updated values from .env file (auto-reloaded
 app = Flask(__name__)
 
 # ---------------------------------------------------------------------------
-# Database init
+# Security & Session Configuration
+# ---------------------------------------------------------------------------
+_prod = is_production_env()
+app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or "gomzi-bob-pro-dev-secret-change-in-prod"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = _prod
+app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+app.config["REMEMBER_COOKIE_SECURE"] = _prod
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+app.config["WTF_CSRF_HEADERS"] = ["X-CSRFToken", "X-CSRF-Token"]
+
+csrf = CSRFProtect(app)
+
+# ---------------------------------------------------------------------------
+# Database & Auth Init
 # ---------------------------------------------------------------------------
 init_db(app)
+init_auth(app)
+app.register_blueprint(auth_bp)
+app.register_blueprint(customer_bp)
+app.register_blueprint(admin_platform_bp)
+app.register_blueprint(template_bp)
+app.register_blueprint(export_bp)
+
+
+@app.cli.group("templates")
+def templates_cli():
+    """Template library management commands."""
+
+
+@templates_cli.command("sync")
+def templates_sync_cmd():
+    """Scan configured CDR template folder and index/convert new or changed files."""
+    from scripts.import_templates import import_directory
+    src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+    res = import_directory(src)
+    print(json.dumps(res, indent=2))
+
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(e):
+    if request.path.startswith("/api/") or request.is_json:
+        return jsonify({"error": "Security token expired or invalid. Please refresh and try again."}), 400
+    return redirect(url_for("auth.login_page"))
+
+
+@app.before_request
+def enforce_workspace_auth():
+    """Server-side authentication and RBAC guard for all Admin Workspace pages & APIs."""
+    endpoint = request.endpoint or ""
+    if (
+        endpoint in ("static", "health")
+        or endpoint.startswith("auth.")
+        or request.path.startswith("/static/")
+    ):
+        return None
+
+    is_api_or_xhr = (
+        request.path.startswith("/api/")
+        or request.method != "GET"
+        or request.is_json
+        or "application/json" in (request.headers.get("Accept") or "")
+    )
+
+    if not current_user.is_authenticated:
+        if is_api_or_xhr:
+            return jsonify({"error": "Authentication required", "login_url": "/login"}), 401
+        return redirect(url_for("auth.login_page", next=request.path))
+
+    # Verify active session token has not been revoked or expired
+    raw_sess_token = session.get("auth_session_token")
+    if raw_sess_token:
+        sess_row = UserSession.query.filter_by(
+            user_id=current_user.id,
+            session_token_hash=hash_token(raw_sess_token),
+            is_active=True,
+        ).first()
+        if not sess_row or datetime.utcnow() > sess_row.expires_at:
+            logout_user()
+            session.clear()
+            if is_api_or_xhr:
+                return jsonify({"error": "Session expired or revoked", "login_url": "/login"}), 401
+            return redirect(url_for("auth.login_page"))
+        sess_row.last_seen_at = datetime.utcnow()
+        db.session.commit()
+
+    # Enforce workspace separation:
+    # - Admin/Designer users can access Admin Workspace + Customer preview
+    # - Active Customer users can access Customer Portal + safe shared studio/AI/OCR/3D endpoints
+    # - Pending/inactive users are restricted to /pending-approval
+    if endpoint.startswith("customer."):
+        return None
+
+    if current_user.role == "CUSTOMER" and current_user.status == "active":
+        shared_customer_paths = (
+            "/api/ai/generate",
+            "/api/ai/enhance-prompt",
+            "/api/templates/assets/",
+            "/api/canva/",
+            "/api/export/",
+            "/api/documents/",
+            "/api/cdr/",
+            "/api/coreldraw/status",
+            "/api/reconstruction/capabilities",
+            "/api/packaging/models",
+            "/process",
+            "/smart-process",
+            "/digitize-label",
+            "/save-editor-result",
+            "/download/",
+        )
+        if any(request.path.startswith(p) for p in shared_customer_paths):
+            return None
+        if is_api_or_xhr:
+            return jsonify({"error": "Forbidden: Admin Workspace access required"}), 403
+        return redirect("/customer/dashboard")
+
+    if not current_user.is_admin_workspace_user:
+        if is_api_or_xhr:
+            return jsonify({"error": "Forbidden: Admin Workspace access required"}), 403
+        return redirect(url_for("auth.pending_approval_page"))
+
+    return None
+
+
+@app.after_request
+def add_no_cache_headers(response):
+    """Prevent browser back-navigation from exposing cached protected HTML pages after logout."""
+    if current_user.is_authenticated and "text/html" in (response.content_type or ""):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -44,7 +185,7 @@ init_db(app)
 UPLOAD_FOLDER = os.path.join("static", "uploads")
 RESULTS_FOLDER = os.path.join("static", "results")
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
-MAX_CONTENT_LENGTH = 100 * 1024 * 1024  # 100 MB upload limit
+MAX_CONTENT_LENGTH = 1024 * 1024 * 1024  # 1 GB resource-aware upload limit
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(RESULTS_FOLDER, exist_ok=True)
@@ -3736,7 +3877,7 @@ def _run_unified_design_import(file_bytes: bytes, filename: str, use_vision: boo
         res["format"] = "cdr"
         res["filename"] = filename
         res["warnings"] = list(dict.fromkeys(warnings + (res.get("warnings") or [])))
-    elif fmt in ("png", "jpg", "jpeg", "webp", "tif", "tiff"):
+    elif fmt in ("png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"):
         if progress_cb:
             progress_cb(55, "Running Hybrid OCR, VTracer & Clean Plate Reconstruction...")
         res = reconstruct_flattened_label(file_bytes, use_vision=use_vision)
@@ -3961,6 +4102,243 @@ def api_canva_export_print():
         return jsonify({"error": str(exc)}), 500
 
 
+_NATIVE_DOC_SESSIONS: dict[str, dict] = {}
+
+
+@app.route("/api/documents/import", methods=["POST"])
+def api_documents_import():
+    """
+    Native Document Session Importer:
+      - mode='native': Requires verified CorelDRAW Bridge; returns 503 if unavailable (never fakes).
+      - mode='protected': Uses import_cdr_hybrid() in Protected Mode without destructive OCR/VTracer.
+    """
+    import hashlib
+    import uuid
+    try:
+        from reconstruction_engine import (
+            bridge_inventory_cdr,
+            get_coreldraw_bridge_status,
+            import_cdr_hybrid,
+        )
+        file_bytes, filename, _ = _read_uploaded_design_payload()
+        if not file_bytes:
+            return jsonify({"success": False, "error": "No document uploaded"}), 400
+        mode = (request.form.get("mode") or "protected").strip().lower()
+        doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+        orig_sha = hashlib.sha256(file_bytes).hexdigest()
+
+        if mode == "native":
+            st = get_coreldraw_bridge_status()
+            if not st.get("native_cdr_available"):
+                return jsonify({
+                    "success": False,
+                    "error": st.get("message") or "Native CorelDRAW Desktop Bridge is not available on this host.",
+                    "bridge_status": st,
+                }), 503
+            inv_code, inv_payload = bridge_inventory_cdr(file_bytes, filename=filename)
+            if inv_code != 200 or not inv_payload.get("success"):
+                return jsonify(inv_payload), inv_code
+            _NATIVE_DOC_SESSIONS[doc_id] = {
+                "doc_id": doc_id,
+                "filename": filename,
+                "orig_sha256": orig_sha,
+                "working_bytes": file_bytes,
+                "revision": 1,
+                "pages": inv_payload.get("pages", []),
+                "mode": "native",
+            }
+            return jsonify({
+                "success": True,
+                "doc_id": doc_id,
+                "revision": 1,
+                "mode": "native",
+                "coreldraw_version": inv_payload.get("coreldraw_version"),
+                "pages": inv_payload.get("pages", []),
+                "reference_png_b64": inv_payload.get("reference_png_b64", ""),
+            })
+
+        hyb = import_cdr_hybrid(file_bytes, filename=filename, mode=mode)
+        _NATIVE_DOC_SESSIONS[doc_id] = {
+            "doc_id": doc_id,
+            "filename": filename,
+            "orig_sha256": orig_sha,
+            "working_bytes": file_bytes,
+            "revision": 1,
+            "mode": mode,
+        }
+        return jsonify({"success": hyb.get("success"), "doc_id": doc_id, "revision": 1, "mode": mode, **hyb}), (
+            200 if hyb.get("success") else 422
+        )
+    except Exception as exc:
+        app.logger.error("Document import error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/documents/<doc_id>/inventory", methods=["GET"])
+def api_document_inventory(doc_id):
+    sess = _NATIVE_DOC_SESSIONS.get(doc_id)
+    if not sess:
+        return jsonify({"success": False, "error": "Document session not found"}), 404
+    return jsonify({
+        "success": True,
+        "doc_id": doc_id,
+        "revision": sess["revision"],
+        "mode": sess["mode"],
+        "pages": sess.get("pages", []),
+    })
+
+
+@app.route("/api/documents/<doc_id>/commands", methods=["POST"])
+def api_document_commands(doc_id):
+    sess = _NATIVE_DOC_SESSIONS.get(doc_id)
+    if not sess:
+        return jsonify({"success": False, "error": "Document session not found"}), 404
+    if sess.get("mode") != "native":
+        return jsonify({"success": False, "error": "Native VGCore commands require Native CDR mode."}), 409
+    data = request.get_json(force=True)
+    if int(data.get("revision", sess["revision"])) != sess["revision"]:
+        return jsonify({"success": False, "error": "Stale document revision."}), 409
+    from reconstruction_engine import bridge_execute_cdr_command
+    code, payload = bridge_execute_cdr_command(sess["working_bytes"], data.get("command") or {}, filename=sess["filename"])
+    if code == 200 and payload.get("cdr_b64"):
+        sess["working_bytes"] = base64.b64decode(payload["cdr_b64"])
+        sess["revision"] += 1
+        return jsonify({"success": True, "revision": sess["revision"], "command": payload.get("command")})
+    return jsonify(payload), code
+
+
+@app.route("/api/cdr/export-designer-package", methods=["POST"])
+def api_cdr_export_designer_package():
+    """Exports the complete CorelDRAW Designer Handoff ZIP (Original.cdr + Editable SVG + Vector PDF + Manifest + Companion)."""
+    try:
+        from reconstruction_engine import build_designer_handoff_zip
+
+        data = request.get_json(force=True)
+        fabric_json = data.get("fabric_json") or {}
+        stem = secure_filename((data.get("filename") or "GOMZI_Designer_Handoff").rsplit(".", 1)[0]) or "GOMZI_Designer_Handoff"
+        w_mm = float(data.get("width_mm") or fabric_json.get("physicalWidthMm") or 160.0)
+        h_mm = float(data.get("height_mm") or fabric_json.get("physicalHeightMm") or 65.0)
+        doc_id = str(data.get("doc_id") or "")
+        orig_cdr_bytes = _NATIVE_DOC_SESSIONS[doc_id]["working_bytes"] if doc_id in _NATIVE_DOC_SESSIONS else None
+
+        preview_bytes = None
+        prev_b64 = data.get("preview_data_url") or ""
+        if "," in prev_b64:
+            preview_bytes = base64.b64decode(prev_b64.split(",", 1)[1])
+
+        zip_bytes = build_designer_handoff_zip(
+            fabric_json=fabric_json,
+            stem=stem,
+            width_mm=w_mm,
+            height_mm=h_mm,
+            orig_cdr_bytes=orig_cdr_bytes,
+            preview_png_bytes=preview_bytes,
+            edit_manifest=data.get("edit_manifest") or [],
+        )
+        return send_file(
+            io.BytesIO(zip_bytes),
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"{stem}_CorelDRAW_Designer.zip",
+        )
+    except Exception as exc:
+        app.logger.error("Designer handoff export error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/cdr/inspect", methods=["POST"])
+def api_cdr_inspect():
+    """Inspects .cdr container metadata, embedded preview dimensions, and available converters."""
+    try:
+        from reconstruction_engine import inspect_cdr_document
+        file_bytes, filename, _ = _read_uploaded_design_payload()
+        if not file_bytes:
+            return jsonify({"success": False, "error": "No .cdr file uploaded"}), 400
+        return jsonify({"success": True, **inspect_cdr_document(file_bytes, filename=filename)})
+    except Exception as exc:
+        app.logger.error("CDR inspect error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/cdr/import-hybrid", methods=["POST"])
+def api_cdr_import_hybrid():
+    """
+    Hybrid CorelDRAW import endpoint:
+      - Mode A (Native Editable Vector) / Mode B (Hybrid Protected) via Bridge/Inkscape/LibreOffice/SVG
+      - Mode C (Protected Original Preview) without destructive OCR/VTracer when no converter exists
+    """
+    try:
+        from reconstruction_engine import import_cdr_hybrid
+        file_bytes, filename, _ = _read_uploaded_design_payload()
+        if not file_bytes:
+            return jsonify({"success": False, "error": "No .cdr file uploaded"}), 400
+        res = import_cdr_hybrid(file_bytes, filename=filename)
+        return jsonify(res), (200 if res.get("success") else 422)
+    except Exception as exc:
+        app.logger.error("CDR hybrid import error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/canva/ocr-detect-only", methods=["POST"])
+def api_canva_ocr_detect_only():
+    """
+    Runs non-destructive OCR detection on uploaded artwork without modifying pixels.
+    Returns structured region metadata in original image coordinates.
+    """
+    import hashlib
+    try:
+        from reconstruction_engine.hybrid_ocr_layout import analyze_label_text_and_structure
+
+        file_bytes, filename, use_vision = _read_uploaded_design_payload()
+        if not file_bytes:
+            return jsonify({"success": False, "error": "No image payload provided"}), 400
+        res = analyze_label_text_and_structure(file_bytes, use_vision=use_vision)
+        return jsonify({
+            "success": True,
+            "filename": filename,
+            "original_sha256": hashlib.sha256(file_bytes).hexdigest(),
+            "image_width": res.get("image_width"),
+            "image_height": res.get("image_height"),
+            "regions": res.get("text_blocks", []),
+            "ocr_engines_used": res.get("ocr_engines_used", []),
+            "warnings": res.get("warnings", []),
+        })
+    except Exception as exc:
+        app.logger.error("OCR detect-only error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/canva/repair-text-region", methods=["POST"])
+def api_canva_repair_text_region():
+    """
+    Creates a local transparent PNG repair patch ONLY for the authorized text region
+    bounding box, preserving all surrounding pixels unchanged.
+    """
+    try:
+        from reconstruction_engine import repair_local_text_region
+
+        data = request.get_json(force=True)
+        img_b64 = data.get("image_data") or ""
+        if not img_b64:
+            return jsonify({"success": False, "error": "No image_data provided"}), 400
+        if "," in img_b64:
+            img_b64 = img_b64.split(",", 1)[1]
+        raw_bytes = base64.b64decode(img_b64)
+
+        res = repair_local_text_region(
+            raw_bytes,
+            left=int(round(float(data.get("left", 0)))),
+            top=int(round(float(data.get("top", 0)))),
+            width=int(round(float(data.get("width", 20)))),
+            height=int(round(float(data.get("height", 12)))),
+            pad_px=int(data.get("pad_px", 4)),
+        )
+        return jsonify(res)
+    except Exception as exc:
+        app.logger.error("Local text repair error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
 @app.route("/api/canva/convert-to-vector", methods=["POST"])
 def api_canva_convert_to_vector():
     """
@@ -4010,9 +4388,16 @@ def api_canva_convert_to_vector():
 
 @app.route("/api/coreldraw/status", methods=["GET"])
 def api_coreldraw_status():
-    """Reports honest CorelDRAW Desktop Bridge & COM availability."""
-    from reconstruction_engine import get_coreldraw_bridge_status
-    return jsonify(get_coreldraw_bridge_status())
+    """Reports honest CorelDRAW Desktop Bridge, Inkscape/libcdr & COM availability."""
+    from reconstruction_engine import get_coreldraw_bridge_status, probe_system_capabilities
+    st = get_coreldraw_bridge_status()
+    caps = probe_system_capabilities(force_refresh=True)
+    st["inkscape_installed"] = bool(caps.get("inkscape_installed"))
+    st["libreoffice_installed"] = bool(caps.get("libreoffice_installed"))
+    st["vector_cdr_available"] = bool(
+        st.get("native_cdr_available") or caps.get("inkscape_installed") or caps.get("libreoffice_installed")
+    )
+    return jsonify(st)
 
 
 @app.route("/api/coreldraw/open", methods=["POST"])
@@ -4585,4 +4970,4 @@ def api_internal_error_handler(err):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=int(os.getenv("PORT", 5050)), debug=True)

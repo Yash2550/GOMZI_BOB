@@ -221,6 +221,11 @@ function initThreeViewport() {
     threeRenderer.render(threeScene, threeCamera);
   }
   animate();
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => resizeThreeViewport());
+    ro.observe(container);
+  }
 }
 
 function resizeThreeViewport() {
@@ -535,9 +540,15 @@ function loadPackagingGlbModel(catId, presetId) {
       }
     });
 
+    // Center modelRoot at origin so rotation and OrbitControls target are exact
+    const rawBox = new THREE.Box3().setFromObject(modelRoot);
+    const rawCenter = rawBox.getCenter(new THREE.Vector3());
+    modelRoot.position.sub(rawCenter);
+    modelRoot.updateMatrixWorld(true);
+
     const box = new THREE.Box3().setFromObject(modelRoot);
     const size = box.getSize(new THREE.Vector3());
-    const shadowW = Math.max(size.x, size.z) * 1.65;
+    const shadowW = Math.max(size.x, size.z) * 1.55;
     const shadowGeo = new THREE.PlaneGeometry(shadowW, shadowW);
     // Infinite-resolution analytical GLSL contact shadow (eliminates 128px banding & noisy 4K PNG artifacts)
     const shadowMat = new THREE.ShaderMaterial({
@@ -570,8 +581,9 @@ function loadPackagingGlbModel(catId, presetId) {
       `,
     });
     const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowMesh.userData.isContactShadow = true;
     shadowMesh.rotation.x = -Math.PI / 2;
-    shadowMesh.position.y = box.min.y - 0.012;
+    shadowMesh.position.y = box.min.y - 0.008;
 
     threeJarGroup.add(modelRoot);
     threeJarGroup.add(shadowMesh);
@@ -588,11 +600,32 @@ function loadPackagingGlbModel(catId, presetId) {
   });
 }
 
+function _getActiveLabelCanvas() {
+  if (typeof window.getSharedLabelCanvas === 'function') {
+    const c = window.getSharedLabelCanvas();
+    if (c) return c;
+  }
+  return typeof canvaCanvas !== 'undefined' ? canvaCanvas : null;
+}
+
+function _getActiveCleanLabelUrl(scale = 1) {
+  if (typeof getCleanCanvasDataURL === 'function') {
+    const u = getCleanCanvasDataURL(scale);
+    if (u) return u;
+  }
+  const c = _getActiveLabelCanvas();
+  if (c && typeof c.toDataURL === 'function') {
+    try { return c.toDataURL({ format: 'png', multiplier: scale }); } catch (_) {}
+  }
+  return window._externalLabelDataUrl || null;
+}
+
 function checkArtworkDimensionWarning(preset) {
   const warnBox = document.getElementById('threeDimensionWarning');
-  if (!warnBox || !canvaCanvas || !preset) return;
-  const cw = canvaCanvas._logicalWidth || 1536;
-  const ch = canvaCanvas._logicalHeight || 512;
+  const activeCanvas = _getActiveLabelCanvas();
+  if (!warnBox || !activeCanvas || !preset) return;
+  const cw = activeCanvas._logicalWidth || activeCanvas.getWidth?.() || 1536;
+  const ch = activeCanvas._logicalHeight || activeCanvas.getHeight?.() || 512;
   const artRatio = cw / ch;
   const pkgRatio = (preset.label_w || preset.w || 3) / (preset.label_h || preset.h || 1);
   if (Math.abs(artRatio - pkgRatio) > Math.max(0.85, pkgRatio * 0.45)) {
@@ -603,32 +636,48 @@ function checkArtworkDimensionWarning(preset) {
   }
 }
 
-function fitCameraToModel() {
+function fitCameraToPackaging() {
   if (!threeCamera || !threeJarGroup) return;
   threeJarGroup.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(threeJarGroup);
+
+  // Compute bounding box from visible packaging meshes ONLY (exclude contact shadow plane)
+  const box = new THREE.Box3();
+  threeJarGroup.traverse((node) => {
+    if (node.isMesh && node.visible !== false && !node.userData?.isContactShadow) {
+      box.expandByObject(node);
+    }
+  });
   if (box.isEmpty()) return;
+
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z);
   const vFovRad = (threeCamera.fov * Math.PI) / 180;
-  const aspect = Math.max(0.4, threeCamera.aspect || 1.4);
-  const distV = (size.y * 0.5) / Math.tan(vFovRad * 0.5);
-  const distH = (Math.max(size.x, size.z) * 0.54) / (Math.tan(vFovRad * 0.5) * aspect);
-  const dist = Math.max(distV, distH, maxDim * 0.48) * 1.48;
+  const vTan = Math.tan(vFovRad * 0.5);
+  const aspect = Math.max(0.4, threeCamera.aspect || 1.2);
+  const hTan = vTan * aspect;
+
+  // Target ~82% viewport height and ~84% viewport width with safe front-face offset
+  const distV = (size.y * 0.5) / (vTan * 0.82);
+  const distH = (Math.max(size.x, size.z) * 0.5) / (hTan * 0.84);
+  const dist = Math.max(distV, distH, maxDim * 0.55) + Math.max(size.x, size.z) * 0.35;
 
   threeCamera.near = Math.max(0.01, dist * 0.02);
   threeCamera.far = Math.max(60, dist * 12);
   threeCamera.updateProjectionMatrix();
 
-  threeCamera.position.set(center.x, center.y + maxDim * 0.09, center.z + dist);
+  threeCamera.position.set(center.x, center.y + size.y * 0.06, center.z + dist);
   threeCamera.lookAt(center);
   if (threeOrbitControls) {
     threeOrbitControls.target.copy(center);
-    threeOrbitControls.minDistance = dist * 0.45;
-    threeOrbitControls.maxDistance = dist * 2.5;
+    threeOrbitControls.minDistance = dist * 0.40;
+    threeOrbitControls.maxDistance = dist * 2.50;
     threeOrbitControls.update();
   }
+}
+
+function fitCameraToModel() {
+  return fitCameraToPackaging();
 }
 
 function _rgbToCss(r, g, b) {
@@ -774,10 +823,11 @@ function analyzeArtworkLayout(img) {
 
   // 4. Inspect Fabric.js live objects (when editable layers exist) to ensure HERO panel maps to FRONT!
   let heroSlot = 'center';
-  if (canvaCanvas && typeof canvaCanvas.getObjects === 'function') {
-    const objs = canvaCanvas.getObjects().filter(o => o.visible !== false && !o.isGuideLine && !o.excludeFromExport);
+  const activeCanvas = _getActiveLabelCanvas();
+  if (activeCanvas && typeof activeCanvas.getObjects === 'function') {
+    const objs = activeCanvas.getObjects().filter(o => o.visible !== false && !o.isGuideLine && !o.excludeFromExport);
     if (objs.length >= 4) {
-      const cw = canvaCanvas._logicalWidth || 1536;
+      const cw = activeCanvas._logicalWidth || activeCanvas.getWidth?.() || 1536;
       const scores = { left: 0, center: 0, right: 0 };
       objs.forEach(o => {
         const br = o.getBoundingRect ? o.getBoundingRect(true) : { left: o.left || 0, width: o.width || 0 };
@@ -1294,14 +1344,15 @@ function buildSurfaceTextureMap(img, catId, preset) {
 }
 
 function updateThreeLabelTextureFromCanvas(immediate = false) {
-  if (!isLiveSyncEnabled || !canvaCanvas || !threeLabelMeshes.length) return;
+  const activeCanvas = _getActiveLabelCanvas();
+  if (!isLiveSyncEnabled || (!activeCanvas && !window._externalLabelDataUrl) || !threeLabelMeshes.length) return;
+  if (activeCanvas?.getActiveObject?.()?.isEditing) return;
   if (!immediate) {
     clearTimeout(_syncTexTimer);
     _syncTexTimer = setTimeout(() => updateThreeLabelTextureFromCanvas(true), 60);
     return;
   }
-  if (typeof getCleanCanvasDataURL !== 'function') return;
-  const cleanUrl = getCleanCanvasDataURL(1);
+  const cleanUrl = _getActiveCleanLabelUrl(1);
   if (!cleanUrl) return;
 
   const targetCatAtReq = currentPackagingCat;
@@ -1368,10 +1419,31 @@ function applyPbrMaterialFinish(finishId) {
       if (m.material.normalScale) m.material.normalScale.set(surfNMap ? 0.18 : 0, surfNMap ? 0.18 : 0);
     }
     m.material.metalness = isFoilCat ? Math.max(0.75, cfg.metalness ?? 0.85) : (cfg.metalness ?? 0.02);
-    m.material.transparent = Boolean(cfg.transmission);
-    m.material.opacity = cfg.transmission ? (cfg.opacity ?? 0.65) : 1.0;
+    if (cfg.transmission) {
+      m.material.transparent = true;
+      m.material.transmission = cfg.id === 'frosted' ? 0.65 : 0.88;
+      m.material.opacity = cfg.id === 'frosted' ? 0.78 : 0.42;
+      m.material.ior = 1.49;
+      m.material.thickness = 0.35;
+      m.material.roughness = cfg.id === 'frosted' ? 0.38 : 0.08;
+      m.material.clearcoat = 1.0;
+      m.material.clearcoatRoughness = 0.06;
+      m.material.envMapIntensity = 1.2;
+      m.material.depthWrite = false;
+      m.renderOrder = 1;
+    } else {
+      m.material.transparent = false;
+      m.material.transmission = 0;
+      m.material.opacity = 1.0;
+      m.material.depthWrite = true;
+      m.renderOrder = 0;
+    }
     m.material.needsUpdate = true;
   });
+  const lidBox = document.getElementById('threeLidColorBox');
+  if (lidBox) {
+    lidBox.style.display = (currentPackagingCat === 'jar' || currentPackagingCat === 'bottle') ? '' : 'none';
+  }
   threeLidMeshes.forEach(m => {
     if (!m.material) return;
     if (isJarOrBottle) {
@@ -1544,4 +1616,49 @@ function export3DMockup(format = 'png_transparent', resolution = 2048) {
   a.click();
   a.remove();
   showToast('Exported 3D Packaging Mockup cleanly', 'success');
+}
+
+if (typeof window !== 'undefined') {
+  window.exportPackagingGlb = function () {
+    if (typeof THREE === 'undefined' || !THREE.GLTFExporter || !threeJarGroup) {
+      alert('GLB exporter is unavailable.');
+      return;
+    }
+    const exporter = new THREE.GLTFExporter();
+    exporter.parse(
+      threeJarGroup,
+      (result) => {
+        const blob = result instanceof ArrayBuffer
+          ? new Blob([result], { type: 'model/gltf-binary' })
+          : new Blob([JSON.stringify(result)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `gomzi-${currentPackagingCat || 'packaging'}-${currentPackagingPreset || 'model'}.glb`;
+        a.click();
+      },
+      { binary: true }
+    );
+  };
+  window.exportThreeHighRes = function (w, h, transparent) {
+    if (!threeRenderer || !threeScene || !threeCamera) return;
+    const prevSize = new THREE.Vector2();
+    threeRenderer.getSize(prevSize);
+    const prevAspect = threeCamera.aspect;
+    const prevBg = threeScene.background;
+    if (transparent) threeScene.background = null;
+    threeRenderer.setSize(w, h, false);
+    threeCamera.aspect = w / h;
+    threeCamera.updateProjectionMatrix();
+    threeRenderer.render(threeScene, threeCamera);
+    const url = threeRenderer.domElement.toDataURL('image/png');
+    threeScene.background = prevBg;
+    threeRenderer.setSize(prevSize.x, prevSize.y, false);
+    threeCamera.aspect = prevAspect;
+    threeCamera.updateProjectionMatrix();
+    threeRenderer.render(threeScene, threeCamera);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gomzi-3d-${w}x${h}.png`;
+    a.click();
+  };
 }

@@ -1,0 +1,48 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Account Status | GOMZI BOB PRO®{% endblock %}
+
+{% block content %}
+<div class="auth-card">
+  <div style="width:48px;height:48px;border-radius:14px;background:var(--lime-tab-active);display:flex;align-items:center;justify-content:center;margin-bottom:16px;color:#4D6610;">
+    <i data-lucide="clock" style="width:24px;height:24px;"></i>
+  </div>
+
+  {% if user.status == 'pending_approval' %}
+    <h2 class="auth-card-title">Account Pending Approval</h2>
+    <p class="auth-card-sub">
+      Thank you for verifying your email, <strong>{{ user.full_name or user.email }}</strong>.
+      Your <strong>Customer Workspace</strong> account ({{ user.company_name or 'Company' }}) is awaiting administrator approval.
+    </p>
+  {% elif user.status == 'active' and user.role == 'CUSTOMER' %}
+    <h2 class="auth-card-title">Customer Workspace Coming Soon</h2>
+    <p class="auth-card-sub">
+      Your account (<strong>{{ user.email }}</strong>) is <strong>Active</strong>. Your dedicated Customer Workspace is being prepared and you will have access as soon as it launches.
+    </p>
+  {% else %}
+    <h2 class="auth-card-title">Account {{ user.status | replace('_', ' ') | title }}</h2>
+    <p class="auth-card-sub">
+      Your account status is currently <strong>{{ user.status }}</strong>. Please contact a GOMZI administrator for assistance.
+    </p>
+  {% endif %}
+
+  <div style="background:#F5F8EF;border:1px solid #E2E8DA;border-radius:12px;padding:14px 16px;font-size:13px;color:var(--text-secondary);margin-bottom:20px;">
+    <div><strong>Email:</strong> {{ user.email or user.username }}</div>
+    <div><strong>Role:</strong> {{ user.role }}</div>
+    <div><strong>Status:</strong> {{ user.status | replace('_', ' ') | title }}</div>
+  </div>
+
+  <button type="button" class="btn-outline-auth" onclick="logoutNow()">
+    <i data-lucide="log-out" style="width:16px;height:16px;"></i>
+    <span>Sign Out</span>
+  </button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function logoutNow() {
+    await window.authFetch('/api/auth/logout', {});
+    window.location.href = '/login';
+  }
+</script>
+{% endblock %}

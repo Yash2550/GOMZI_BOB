@@ -64,6 +64,8 @@ def detect_file_type_strict(file_bytes: bytes, filename: str = "") -> str:
         return "webp"
     if header[:4] in (b"II*\x00", b"MM\x00*"):
         return "tiff"
+    if header[:2] == b"BM":
+        return "bmp"
 
     try:
         dec = file_bytes[:200].decode("utf-8", errors="ignore").strip()
@@ -177,7 +179,7 @@ def _svg_points_to_path(pts_str: str, closed: bool) -> str:
     return " ".join(segs)
 
 
-def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg") -> dict:
+def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_dims: dict = None) -> dict:
     """
     Imports SVG natively into editable Fabric.js JSON layers without flattening vectors
     into a bitmap. Preserves paths, geometric shapes, gradients, text, groups, and embedded rasters.
@@ -206,12 +208,42 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg") -> dict:
     width_mm = round(_parse_len_mm(root.attrib.get("width", ""), vw * 25.4 / 96.0), 2)
     height_mm = round(_parse_len_mm(root.attrib.get("height", ""), vh * 25.4 / 96.0), 2)
 
+    def _lname(t):
+        return t.split("}", 1)[-1].lower() if "}" in t else t.lower()
+
+    # Auto-detect if artwork extends significantly outside the declared viewBox (e.g. wrap label centered on A4 portrait CDR page)
+    art_xs, art_ys = [], []
+    for elem in root.iter():
+        eln = _lname(elem.tag)
+        if eln == "image":
+            try:
+                ix0 = float(elem.attrib.get("x", 0))
+                iy0 = float(elem.attrib.get("y", 0))
+                iw0 = float(elem.attrib.get("width", 0))
+                ih0 = float(elem.attrib.get("height", 0))
+                if iw0 > 0 and ih0 > 0:
+                    art_xs.extend([ix0, ix0 + iw0])
+                    art_ys.extend([iy0, iy0 + ih0])
+            except Exception:
+                pass
+        elif eln == "path":
+            d0 = elem.attrib.get("d", "")
+            nums = [float(v) for v in re.findall(r"[-+]?[0-9]*\.?[0-9]+", d0[:300])]
+            for k in range(0, len(nums) - 1, 2):
+                art_xs.append(nums[k])
+                art_ys.append(nums[k + 1])
+    if art_xs and art_ys:
+        ax_min, ax_max = min(art_xs), max(art_xs)
+        ay_min, ay_max = min(art_ys), max(art_ys)
+        aw, ah = ax_max - ax_min, ay_max - ay_min
+        if aw > 20 and ah > 20 and (ax_min < vx - 15 or ax_max > vx + vw + 15 or ay_min < vy - 15 or ay_max > vy + vh + 15):
+            vx, vy, vw, vh = ax_min, ay_min, aw, ah
+            width_mm = round(vw * 25.4 / 72.0, 2)
+            height_mm = round(vh * 25.4 / 72.0, 2)
+
     target_w = 1536
     scale = target_w / max(1.0, vw)
     target_h = max(120, int(round(vh * scale)))
-
-    def _lname(t):
-        return t.split("}", 1)[-1].lower() if "}" in t else t.lower()
 
     # Collect gradients in <defs>
     gradients = {}
@@ -242,18 +274,19 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg") -> dict:
     objects = []
     stats = {"text": 0, "vectors": 0, "rasters": 0}
 
-    def _walk(node, parent_m, group_label="Imported Layer"):
+    def _walk(node, parent_m, group_label="Imported Layer", inherited_st=None):
         ln = _lname(node.tag)
-        if ln in ("defs", "title", "desc", "metadata"):
+        if ln in ("defs", "title", "desc", "metadata", "clippath", "mask", "pattern", "namedview"):
             return
         local_m = _parse_svg_transform(node.attrib.get("transform", ""))
         cur_m = _mul_affine(parent_m, local_m)
-        st = _parse_style_dict(node)
+        st = dict(inherited_st or {})
+        st.update(_parse_style_dict(node))
         name_hint = node.attrib.get("id") or node.attrib.get("inkscape:label") or group_label
 
         if ln == "g":
             for ch in node:
-                _walk(ch, cur_m, node.attrib.get("id") or group_label)
+                _walk(ch, cur_m, node.attrib.get("id") or group_label, st)
             return
 
         if ln == "rect":
@@ -399,24 +432,28 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg") -> dict:
 
         elif ln == "image":
             href = node.attrib.get("{http://www.w3.org/1999/xlink}href") or node.attrib.get("href") or ""
-            if href.startswith("data:image/"):
+            if href.startswith("data:image/") or href.startswith("/static/cdr_assets/"):
                 ix, iy = _apply_pt(cur_m, float(node.attrib.get("x", 0)) - vx, float(node.attrib.get("y", 0)) - vy)
                 sx = math.hypot(cur_m[0], cur_m[1]) * scale
                 sy = math.hypot(cur_m[2], cur_m[3]) * scale
                 iw = float(node.attrib.get("width", 100)) * sx
                 ih = float(node.attrib.get("height", 100)) * sy
-                objects.append({
+                nat_dims = (asset_dims or {}).get(href)
+                img_obj = {
                     "type": "image",
                     "src": href,
                     "left": round(ix * scale, 2),
                     "top": round(iy * scale, 2),
-                    "width": round(iw, 2),
-                    "height": round(ih, 2),
+                    "width": nat_dims[0] if nat_dims else round(iw, 2),
+                    "height": nat_dims[1] if nat_dims else round(ih, 2),
+                    "scaleX": round(iw / max(1, nat_dims[0]), 6) if nat_dims else 1.0,
+                    "scaleY": round(ih / max(1, nat_dims[1]), 6) if nat_dims else 1.0,
                     "selectable": True,
                     "assetType": "retained_raster",
                     "layerCategory": "Retained Raster Assets",
                     "name": f"Embedded Raster ({group_label})",
-                })
+                }
+                objects.append(img_obj)
                 stats["rasters"] += 1
 
         for ch in node:

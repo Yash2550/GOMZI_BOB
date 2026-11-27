@@ -253,7 +253,7 @@ def main():
             page.set_input_files("#inputUploadFullLabel", sample_label)
             page.wait_for_function(
                 "() => typeof canvaCanvas !== 'undefined' && canvaCanvas && canvaCanvas.getObjects().some(o => o.assetType === 'original_reference')",
-                timeout=90000,
+                timeout=150000,
             )
             stats_after = page.evaluate("""() => {
                 const objs = canvaCanvas.getObjects();

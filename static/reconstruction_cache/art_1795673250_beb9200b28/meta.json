@@ -1,0 +1,14 @@
+{
+  "artifact_id": "art_1795673250_beb9200b28",
+  "original_filename": "biotin_test.bmp",
+  "format": "bmp",
+  "sha256": "beb9200b28ab31ce0b5e39c564f232e1c9f01e87137ae4514be016a4d0af50eb",
+  "byte_size": 396054,
+  "original_rel_path": "/static/reconstruction_cache/art_1795673250_beb9200b28/original.bmp",
+  "created_at": 1795673250,
+  "safe_filename": "biotin_test.bmp",
+  "pixel_width": 600,
+  "pixel_height": 220,
+  "color_mode": "RGB",
+  "icc_profile": false
+}

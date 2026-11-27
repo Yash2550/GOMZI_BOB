@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 ---
 title: Label Editor AI
 emoji: 🎨
@@ -42,3 +43,6 @@ At least one key is required. Both can coexist — you pick the provider per req
 | CGS | Object Styles panel → Import Styles |
 | SVG | Universal vector — CorelDRAW, Illustrator, Inkscape |
 | PDF | Print-ready 300 DPI — any CorelDRAW version |
+=======
+# GOMZI_BOB
+>>>>>>> 2a2d1de8937272c459d04cb62ae8f2f5d3e495d3

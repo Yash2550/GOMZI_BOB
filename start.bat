@@ -53,7 +53,7 @@ if not exist "static\results" mkdir static\results
 echo.
 echo =========================================
 echo  Setup complete! Starting Flask server...
-echo  Open http://127.0.0.1:5000 in browser
+echo  Open http://127.0.0.1:5050 in browser
 echo =========================================
 echo.
 

@@ -32,9 +32,30 @@ def _allowed_origins() -> set[str]:
     return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
 
 
+def discover_coreldraw_progids() -> list[str]:
+    """Discovers registered CorelDRAW.Application* ProgIDs in HKCR (version-specific & generic)."""
+    if os.name != "nt":
+        return []
+    import winreg
+    found: list[str] = []
+    i = 0
+    while True:
+        try:
+            sk = winreg.EnumKey(winreg.HKEY_CLASSES_ROOT, i)
+            if sk.lower().startswith("coreldraw.application"):
+                found.append(sk)
+            i += 1
+        except OSError:
+            break
+    # Prefer highest versioned ProgID first, then generic CorelDRAW.Application
+    found.sort(key=lambda s: (0 if "." in s.replace("CorelDRAW.Application", "") else 1, s), reverse=False)
+    return found
+
+
 def probe_coreldraw_com() -> Dict[str, Any]:
     """
     Probes Windows COM for an installed CorelDRAW desktop instance.
+    Tries discovered version-specific ProgIDs as well as CorelDRAW.Application.
     Returns honest capability metadata without throwing.
     """
     if os.name != "nt":
@@ -43,6 +64,7 @@ def probe_coreldraw_com() -> Dict[str, Any]:
             "pywin32": False,
             "coreldraw_installed": False,
             "coreldraw_version": None,
+            "prog_id": None,
             "message": "CorelDRAW COM automation is only supported on Windows.",
         }
     try:
@@ -54,34 +76,42 @@ def probe_coreldraw_com() -> Dict[str, Any]:
             "pywin32": False,
             "coreldraw_installed": False,
             "coreldraw_version": None,
+            "prog_id": None,
             "message": f"pywin32 is not available: {exc}",
         }
 
+    candidates = discover_coreldraw_progids() or ["CorelDRAW.Application"]
     pythoncom.CoInitialize()
+    last_err = ""
     try:
-        try:
-            app = win32com.client.GetActiveObject("CorelDRAW.Application")
-        except Exception:
-            app = win32com.client.Dispatch("CorelDRAW.Application")
-        version = None
-        try:
-            version = str(getattr(app, "VersionMajor", "")) or str(getattr(app, "Version", ""))
-        except Exception:
-            version = "Detected"
-        return {
-            "os": os.name,
-            "pywin32": True,
-            "coreldraw_installed": True,
-            "coreldraw_version": version,
-            "message": f"CorelDRAW COM ready (version {version}).",
-        }
-    except Exception as exc:
+        for pid in candidates:
+            try:
+                try:
+                    app = win32com.client.GetActiveObject(pid)
+                except Exception:
+                    app = win32com.client.Dispatch(pid)
+                version = None
+                try:
+                    version = str(getattr(app, "VersionMajor", "")) or str(getattr(app, "Version", ""))
+                except Exception:
+                    version = "Detected"
+                return {
+                    "os": os.name,
+                    "pywin32": True,
+                    "coreldraw_installed": True,
+                    "coreldraw_version": version,
+                    "prog_id": pid,
+                    "message": f"CorelDRAW COM ready via {pid} (version {version}).",
+                }
+            except Exception as exc:
+                last_err = str(exc)
         return {
             "os": os.name,
             "pywin32": True,
             "coreldraw_installed": False,
             "coreldraw_version": None,
-            "message": f"CorelDRAW desktop application is not installed or registered for COM: {exc}",
+            "prog_id": None,
+            "message": f"CorelDRAW desktop application is not installed or registered for COM: {last_err}",
         }
     finally:
         try:
@@ -209,6 +239,154 @@ def _com_import_cdr(cdr_b64: str, filename: str) -> Tuple[int, Dict[str, Any]]:
             pass
 
 
+def _vgcore_walk_shape(shape, page_name: str, layer_name: str, depth: int = 0) -> Dict[str, Any]:
+    """Recursively extracts VGCore Shape, Group & PowerClip hierarchy."""
+    stype = int(getattr(shape, "Type", 0))
+    # VGCore cdrShapeType: 6=Text, 7=Group, 1=Rectangle, 2=Ellipse, 3=Curve, 5=Bitmap
+    type_map = {1: "rectangle", 2: "ellipse", 3: "curve", 4: "polygon", 5: "bitmap", 6: "text", 7: "group"}
+    item: Dict[str, Any] = {
+        "native_id": str(getattr(shape, "StaticID", "")),
+        "name": str(getattr(shape, "Name", "") or type_map.get(stype, "shape")),
+        "type": type_map.get(stype, f"vgcore_{stype}"),
+        "page": page_name,
+        "layer": layer_name,
+        "depth": depth,
+        "visible": bool(getattr(shape, "Visible", True)),
+        "locked": bool(getattr(shape, "Locked", False)),
+        "bbox": {
+            "x": round(float(getattr(shape, "LeftX", 0.0)), 3),
+            "y": round(float(getattr(shape, "BottomY", 0.0)), 3),
+            "width": round(float(getattr(shape, "SizeWidth", 0.0)), 3),
+            "height": round(float(getattr(shape, "SizeHeight", 0.0)), 3),
+        },
+        "is_powerclip": False,
+        "children": [],
+    }
+    if stype == 6:
+        try:
+            item["text"] = str(shape.Text.Story.Text)
+        except Exception:
+            pass
+    if stype == 7:
+        try:
+            for child in shape.Shapes:
+                item["children"].append(_vgcore_walk_shape(child, page_name, layer_name, depth + 1))
+        except Exception:
+            pass
+    try:
+        pc = shape.PowerClip
+        if pc is not None:
+            item["is_powerclip"] = True
+            for pc_child in pc.Shapes:
+                item["children"].append(_vgcore_walk_shape(pc_child, page_name, f"{layer_name} (PowerClip)", depth + 1))
+    except Exception:
+        pass
+    return item
+
+
+def _com_inventory_cdr(cdr_b64: str, filename: str) -> Tuple[int, Dict[str, Any]]:
+    """Opens .cdr in CorelDRAW VGCore COM and extracts complete Pages -> Layers -> Shapes/PowerClip inventory."""
+    probe = probe_coreldraw_com()
+    if not probe["coreldraw_installed"]:
+        return 503, {"success": False, "error": probe["message"], **probe}
+    import pythoncom  # type: ignore
+    import win32com.client  # type: ignore
+
+    stem = _safe_stem(filename.rsplit(".", 1)[0])
+    pythoncom.CoInitialize()
+    try:
+        app = win32com.client.Dispatch("CorelDRAW.Application")
+        with tempfile.TemporaryDirectory(prefix="gomzi_vg_inv_") as tmpdir:
+            cdr_path = os.path.join(tmpdir, f"{stem}.cdr")
+            ref_png = os.path.join(tmpdir, f"{stem}_ref.png")
+            with open(cdr_path, "wb") as f:
+                f.write(base64.b64decode(cdr_b64))
+            doc = app.OpenDocument(cdr_path)
+            pages = []
+            for p_idx, page in enumerate(doc.Pages, 1):
+                pname = str(getattr(page, "Name", f"Page {p_idx}"))
+                layers = []
+                for layer in page.Layers:
+                    lname = str(getattr(layer, "Name", "Layer"))
+                    objs = [_vgcore_walk_shape(sh, pname, lname) for sh in layer.Shapes]
+                    layers.append({"name": lname, "visible": bool(layer.Visible), "editable": bool(layer.Editable), "objects": objs})
+                pages.append({"name": pname, "width": float(page.SizeWidth), "height": float(page.SizeHeight), "layers": layers})
+            # Render trusted reference PNG
+            doc.ExportBitmap(ref_png, 802, 0, 4, 0, 0, 150, 150).Finish()
+            ref_b64 = ""
+            if os.path.isfile(ref_png):
+                with open(ref_png, "rb") as rf:
+                    ref_b64 = base64.b64encode(rf.read()).decode("ascii")
+            doc.Close()
+            return 200, {
+                "success": True,
+                "coreldraw_version": probe.get("coreldraw_version"),
+                "pages": pages,
+                "reference_png_b64": ref_b64,
+            }
+    except Exception as exc:
+        return 500, {"success": False, "error": f"VGCore inventory failed: {exc}"}
+    finally:
+        try:
+            pythoncom.CoUninitialize()
+        except Exception:
+            pass
+
+
+def _com_execute_command(cdr_b64: str, command: Dict[str, Any], filename: str) -> Tuple[int, Dict[str, Any]]:
+    """Executes an approved native VGCore command on a working copy of the .cdr and returns updated .cdr bytes."""
+    probe = probe_coreldraw_com()
+    if not probe["coreldraw_installed"]:
+        return 503, {"success": False, "error": probe["message"], **probe}
+    allowed_cmds = {"UpdateText", "MoveObject", "ResizeObject", "RotateObject", "SetLayerVisibility", "SetObjectLock", "DeleteObject"}
+    ctype = str(command.get("type") or "")
+    if ctype not in allowed_cmds:
+        return 400, {"success": False, "error": f"Unsupported or disallowed VGCore command: {ctype}"}
+
+    import pythoncom  # type: ignore
+    import win32com.client  # type: ignore
+
+    stem = _safe_stem(filename.rsplit(".", 1)[0])
+    pythoncom.CoInitialize()
+    try:
+        app = win32com.client.Dispatch("CorelDRAW.Application")
+        with tempfile.TemporaryDirectory(prefix="gomzi_vg_cmd_") as tmpdir:
+            cdr_path = os.path.join(tmpdir, f"{stem}_work.cdr")
+            with open(cdr_path, "wb") as f:
+                f.write(base64.b64decode(cdr_b64))
+            doc = app.OpenDocument(cdr_path)
+            target_id = str(command.get("native_id") or "")
+            shape = doc.ActivePage.FindShape(StaticID=int(target_id)) if target_id.isdigit() else None
+            if shape is None:
+                doc.Close()
+                return 404, {"success": False, "error": f"Target native object '{target_id}' not found."}
+            params = command.get("params") or {}
+            if ctype == "UpdateText":
+                shape.Text.Story.Text = str(params.get("text", ""))
+            elif ctype == "MoveObject":
+                shape.SetPosition(float(params.get("x", shape.LeftX)), float(params.get("y", shape.BottomY)))
+            elif ctype == "ResizeObject":
+                shape.SetSize(float(params.get("width", shape.SizeWidth)), float(params.get("height", shape.SizeHeight)))
+            elif ctype == "RotateObject":
+                shape.Rotate(float(params.get("angle", 0.0)))
+            elif ctype == "SetObjectLock":
+                shape.Locked = bool(params.get("locked", False))
+            elif ctype == "DeleteObject":
+                shape.Delete()
+            doc.Save()
+            doc.Close()
+            with open(cdr_path, "rb") as out_f:
+                updated_b64 = base64.b64encode(out_f.read()).decode("ascii")
+            return 200, {"success": True, "cdr_b64": updated_b64, "command": ctype}
+    except Exception as exc:
+        return 500, {"success": False, "error": f"VGCore command '{ctype}' failed: {exc}"}
+    finally:
+        try:
+            pythoncom.CoUninitialize()
+        except Exception:
+            pass
+
+
 def make_bridge_handler(token: str, allowed_origins: Optional[set[str]] = None):
     origins = allowed_origins if allowed_origins is not None else _allowed_origins()
 
@@ -292,6 +470,26 @@ def make_bridge_handler(token: str, allowed_origins: Optional[set[str]] = None):
                     return self._send_json(400, {"success": False, "error": "Missing cdr_b64 payload."})
                 status, payload = _com_import_cdr(
                     cdr_b64=cdr_b64,
+                    filename=str(data.get("filename") or "design.cdr"),
+                )
+                return self._send_json(status, payload)
+            if path == "/bridge/inventory":
+                cdr_b64 = str(data.get("cdr_b64") or "")
+                if not cdr_b64:
+                    return self._send_json(400, {"success": False, "error": "Missing cdr_b64 payload."})
+                status, payload = _com_inventory_cdr(
+                    cdr_b64=cdr_b64,
+                    filename=str(data.get("filename") or "design.cdr"),
+                )
+                return self._send_json(status, payload)
+            if path == "/bridge/command":
+                cdr_b64 = str(data.get("cdr_b64") or "")
+                cmd = data.get("command") or {}
+                if not cdr_b64 or not cmd:
+                    return self._send_json(400, {"success": False, "error": "Missing cdr_b64 or command payload."})
+                status, payload = _com_execute_command(
+                    cdr_b64=cdr_b64,
+                    command=cmd,
                     filename=str(data.get("filename") or "design.cdr"),
                 )
                 return self._send_json(status, payload)

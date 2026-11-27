@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+    <svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="65mm" viewBox="0 0 1600 650">
+      <defs>
+        <linearGradient id="g1"><stop offset="0%" stop-color="#192E22"/><stop offset="100%" stop-color="#70883A"/></linearGradient>
+        <filter id="blur1"><feGaussianBlur stdDeviation="2"/></filter>
+      </defs>
+      <g id="Layer_Background"><rect width="1600" height="650" fill="url(#g1)"/></g>
+      <g id="Layer_Text"><text x="100" y="200" font-size="48" fill="#ffffff">CREATINE 250G</text></g>
+    </svg>

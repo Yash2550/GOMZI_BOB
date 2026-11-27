@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>Customer Portal | GOMZI BOB PRO®</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="/static/css/customer_portal.css?v=2.0" />
+  <script>
+    (function () {
+      const origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        const opts = Object.assign({}, init || {});
+        const method = (opts.method || 'GET').toUpperCase();
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        const isSameOrigin = !url || url.startsWith('/') || url.startsWith(window.location.origin);
+        if (isSameOrigin && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          const token = meta ? meta.getAttribute('content') : '';
+          if (token) {
+            const headers = new Headers(opts.headers || {});
+            if (!headers.has('X-CSRFToken')) headers.set('X-CSRFToken', token);
+            opts.headers = headers;
+          }
+        }
+        return origFetch.call(this, input, opts);
+      };
+    })();
+  </script>
+</head>
+<body>
+  <div class="portal-shell">
+    <!-- Customer Portal Sidebar -->
+    <aside class="portal-sidebar" id="customerSidebar">
+      <div>
+        <div class="sidebar-top">
+          <img src="/static/assets/gomzi_logo.svg" onerror="this.src='/static/assets/gomzi_logo.png'" alt="GOMZI" class="sidebar-logo" />
+          <div class="brand-meta">
+            <span class="brand-name">GOMZI BOB PRO<sup>®</sup></span>
+            <span class="brand-tag">Customer Portal</span>
+          </div>
+        </div>
+
+        <nav class="portal-nav" aria-label="Customer Navigation">
+          <button type="button" class="portal-nav-btn" data-cview="dashboard" onclick="switchCustomerView('dashboard')"><i data-lucide="home" style="width:17px;height:17px;"></i><span class="nav-label">Home</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="create-design" onclick="switchCustomerView('create-design')"><i data-lucide="sparkles" style="width:17px;height:17px;"></i><span class="nav-label">Create Design</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="studio" onclick="window.location.href='/customer/studio'"><i data-lucide="pen-tool" style="width:17px;height:17px;"></i><span class="nav-label">Design Studio</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="templates" onclick="switchCustomerView('templates')"><i data-lucide="layout-template" style="width:17px;height:17px;"></i><span class="nav-label">Templates</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="designs" onclick="switchCustomerView('designs')"><i data-lucide="layers" style="width:17px;height:17px;"></i><span class="nav-label">My Designs</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="projects" onclick="switchCustomerView('projects')"><i data-lucide="folder-kanban" style="width:17px;height:17px;"></i><span class="nav-label">My Projects</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="mockups" onclick="switchCustomerView('mockups')"><i data-lucide="box" style="width:17px;height:17px;"></i><span class="nav-label">3D Mockups</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="brand-kit" onclick="switchCustomerView('brand-kit')"><i data-lucide="palette" style="width:17px;height:17px;"></i><span class="nav-label">Brand Kit</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="support" onclick="switchCustomerView('support')"><i data-lucide="message-square" style="width:17px;height:17px;"></i><span class="nav-label">Designer Support</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="approvals" onclick="switchCustomerView('approvals')"><i data-lucide="check-circle-2" style="width:17px;height:17px;"></i><span class="nav-label">Approvals</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="downloads" onclick="switchCustomerView('downloads')"><i data-lucide="download" style="width:17px;height:17px;"></i><span class="nav-label">Downloads</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="settings" onclick="switchCustomerView('settings')"><i data-lucide="settings" style="width:17px;height:17px;"></i><span class="nav-label">Settings</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="co-avatar">{{ ((company.name if company else user.company_name or 'C')[0]) | upper }}</div>
+        <div class="co-footer-meta" style="min-width:0;">
+          <div style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ company.name if company else user.company_name or 'Customer' }}</div>
+          <div style="font-size:11px;color:var(--c-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ user.full_name }}</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="topbar-left">
+          <button type="button" class="hamburger-btn" onclick="toggleCustomerSidebar()" aria-label="Toggle sidebar">
+            <i data-lucide="menu" style="width:18px;height:18px;"></i>
+          </button>
+          <span id="portalBreadcrumb" style="font-size:14px;font-weight:600;">Customer Home</span>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:12px;position:relative;" id="custProfileWrap">
+          <button type="button" class="btn-soft-outline" onclick="switchCustomerView('create-design')">
+            <i data-lucide="plus" style="width:15px;height:15px;"></i> New Design
+          </button>
+          <button type="button" class="user-avatar-btn" onclick="toggleCustProfileMenu(event)" title="{{ user.full_name or user.email }}">
+            {{ ((user.full_name or user.email or 'C')[0]) | upper }}
+          </button>
+          <div id="custProfileMenu" style="display:none;position:absolute;right:0;top:46px;width:236px;background:#fff;border:1px solid var(--c-border);border-radius:14px;box-shadow:0 12px 30px rgba(32,40,32,0.1);padding:8px;z-index:100;">
+            <div style="padding:8px 10px;border-bottom:1px solid var(--c-border);margin-bottom:6px;">
+              <div style="font-size:13px;font-weight:700;">{{ user.full_name }}</div>
+              <div style="font-size:11.5px;color:var(--c-muted);word-break:break-all;">{{ user.email }}</div>
+            </div>
+            <button type="button" class="portal-nav-btn" onclick="switchCustomerView('settings')">Settings &amp; Security</button>
+            <button type="button" class="portal-nav-btn" style="color:var(--c-error);font-weight:600;" onclick="customerLogout()">Logout</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="portal-content">
+        <div id="custToast" style="display:none;position:fixed;bottom:22px;right:22px;padding:12px 16px;border-radius:12px;background:#202820;color:#fff;font-size:13px;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,0.15);"></div>
+
+        <!-- 1. HOME DASHBOARD -->
+        <section id="cview-dashboard" class="view-section">
+          <div class="p-card" style="background:linear-gradient(135deg,#FFFFFF 0%,#F2F5ED 100%);margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;">
+            <div>
+              <h1 style="margin:0 0 6px;font-size:24px;font-weight:800;">Welcome, {{ user.full_name or (company.name if company else 'Partner') }}</h1>
+              <p style="margin:0;color:var(--c-muted);font-size:14px;">Create, edit and manage your packaging designs easily.</p>
+            </div>
+            <div style="display:flex;gap:10px;">
+              <button type="button" class="btn-lime-primary" onclick="switchCustomerView('create-design')"><i data-lucide="sparkles" style="width:16px;height:16px;"></i> Create with AI</button>
+              <button type="button" class="btn-soft-outline" onclick="switchCustomerView('support')"><i data-lucide="message-square" style="width:15px;height:15px;"></i> Contact Designer</button>
+            </div>
+          </div>
+
+          <!-- 4 Quick Action Cards -->
+          <div class="grid-4" style="margin-bottom:20px;">
+            <div class="p-card" style="cursor:pointer;" onclick="switchCustomerView('create-design')">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--c-nav-active);display:flex;align-items:center;justify-content:center;margin-bottom:10px;"><i data-lucide="sparkles" style="width:18px;height:18px;"></i></div>
+              <div style="font-weight:700;font-size:14.5px;">Create with AI</div>
+              <div style="font-size:12.5px;color:var(--c-muted);margin-top:4px;">Guided 4-step label generator</div>
+            </div>
+            <div class="p-card" style="cursor:pointer;" onclick="switchCustomerView('templates')">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--c-nav-active);display:flex;align-items:center;justify-content:center;margin-bottom:10px;"><i data-lucide="layout-template" style="width:18px;height:18px;"></i></div>
+              <div style="font-weight:700;font-size:14.5px;">Use a Template</div>
+              <div style="font-size:12.5px;color:var(--c-muted);margin-top:4px;">Ready-made supplement layouts</div>
+            </div>
+            <div class="p-card" style="cursor:pointer;" onclick="switchCustomerView('studio')">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--c-nav-active);display:flex;align-items:center;justify-content:center;margin-bottom:10px;"><i data-lucide="upload" style="width:18px;height:18px;"></i></div>
+              <div style="font-weight:700;font-size:14.5px;">Upload &amp; Edit</div>
+              <div style="font-size:12.5px;color:var(--c-muted);margin-top:4px;">OCR text editing on your artwork</div>
+            </div>
+            <div class="p-card" style="cursor:pointer;" onclick="switchCustomerView('mockups')">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--c-nav-active);display:flex;align-items:center;justify-content:center;margin-bottom:10px;"><i data-lucide="box" style="width:18px;height:18px;"></i></div>
+              <div style="font-weight:700;font-size:14.5px;">Create 3D Mockup</div>
+              <div style="font-size:12.5px;color:var(--c-muted);margin-top:4px;">Live 360° jar, pouch &amp; bottle</div>
+            </div>
+          </div>
+
+          <!-- Choose Your Product -->
+          <h3 style="margin:0 0 12px;font-size:15px;font-weight:700;">Choose Your Product</h3>
+          <div class="grid-5" style="margin-bottom:22px;">
+            {% for prod in [('Protein Jar', 'package'), ('Pouch', 'shopping-bag'), ('Bottle', 'flask-conical'), ('Sachet', 'file-badge'), ('Box', 'box')] %}
+            <div class="p-card" style="text-align:center;cursor:pointer;padding:16px;" onclick="startProductWizard('{{ prod[0] }}')">
+              <div style="width:40px;height:40px;border-radius:12px;background:var(--c-secondary-bg);margin:0 auto 10px;display:flex;align-items:center;justify-content:center;"><i data-lucide="{{ prod[1] }}" style="width:18px;height:18px;"></i></div>
+              <div style="font-weight:600;font-size:13.5px;">{{ prod[0] }}</div>
+            </div>
+            {% endfor %}
+          </div>
+
+          <!-- Metrics & Recent Activity -->
+          <div class="grid-4" style="margin-bottom:20px;" id="custMetricsRow"></div>
+          <div class="grid-2">
+            <div class="p-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h3 style="margin:0;font-size:15px;font-weight:700;">Recent Designs &amp; Projects</h3>
+                <button type="button" class="btn-soft-outline" style="padding:5px 10px;font-size:12px;" onclick="switchCustomerView('projects')">View All</button>
+              </div>
+              <div id="custRecentProjects"></div>
+            </div>
+            <div class="p-card">
+              <h3 style="margin:0 0 12px;font-size:15px;font-weight:700;">Recent Notifications</h3>
+              <div id="custNotificationsList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. CREATE DESIGN (ADVANCED AI LABEL GENERATOR) -->
+        <section id="cview-create-design" class="view-section">
+          <!-- 4-Step Workflow Indicator -->
+          <div class="ai-gen-workflow-bar">
+            <button type="button" class="ai-step-pill active" id="wfStep1" onclick="jumpAiSection(1)"><span>1. Product Details</span></button>
+            <button type="button" class="ai-step-pill" id="wfStep2" onclick="jumpAiSection(2)"><span>2. Packaging &amp; Style</span></button>
+            <button type="button" class="ai-step-pill" id="wfStep3" onclick="jumpAiSection(3)"><span>3. Design Content</span></button>
+            <button type="button" class="ai-step-pill" id="wfStep4" onclick="jumpAiSection(4)"><span>4. Generate Design</span></button>
+          </div>
+
+          <div class="ai-gen-grid">
+            <!-- Left Configuration Panel -->
+            <div class="p-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <i data-lucide="sparkles" style="width:18px;height:18px;color:#9BC028;"></i>
+                <div>
+                  <h2 style="margin:0;font-size:17px;font-weight:700;">AI Label Generator</h2>
+                  <p style="margin:2px 0 0;font-size:12px;color:var(--c-muted);">Tell us about your product and let AI create a flat print-ready label.</p>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div>
+                  <label class="p-label">Product Category</label>
+                  <select id="wizCategory" class="p-select" onchange="onAiCategoryChange()">
+                    <optgroup label="Sports Nutrition">
+                      <option value="Whey Protein">Whey Protein</option>
+                      <option value="Whey Protein Isolate">Whey Protein Isolate</option>
+                      <option value="Mass Gainer">Mass Gainer</option>
+                      <option value="Creatine Monohydrate">Creatine Monohydrate</option>
+                      <option value="BCAA">BCAA</option>
+                      <option value="Pre-Workout">Pre-Workout</option>
+                      <option value="Electrolytes">Electrolytes</option>
+                      <option value="Plant Protein">Plant Protein</option>
+                    </optgroup>
+                    <optgroup label="Vitamins &amp; Minerals">
+                      <option value="Multivitamin">Multivitamin</option>
+                      <option value="Biotin">Biotin</option>
+                      <option value="Vitamin C">Vitamin C</option>
+                      <option value="Vitamin D3">Vitamin D3</option>
+                      <option value="Calcium">Calcium</option>
+                    </optgroup>
+                    <optgroup label="Wellness &amp; Health">
+                      <option value="Omega 3">Omega 3</option>
+                      <option value="Collagen">Collagen</option>
+                      <option value="Ashwagandha">Ashwagandha</option>
+                      <option value="PCOS Support">PCOS Support</option>
+                      <option value="Custom Product">Custom Product</option>
+                    </optgroup>
+                  </select>
+                </div>
+                <div>
+                  <label class="p-label">Packaging Type</label>
+                  <select id="wizPackaging" class="p-select" onchange="onAiPackagingChange()">
+                    <option value="jar">Protein / Supplement Jar</option>
+                    <option value="bottle">Capsule / Tablet Bottle</option>
+                    <option value="pouch">Stand-Up Pouch</option>
+                    <option value="sachet">Sachet</option>
+                    <option value="box">Folding Carton Box</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="p-label">Capacity &amp; Model</label>
+                  <select id="wizCapacity" class="p-select" onchange="onAiCapacityChange()"></select>
+                </div>
+                <div>
+                  <label class="p-label">Flavour</label>
+                  <input id="wizFlavour" class="p-input" list="flavourOptions" placeholder="e.g. Unflavoured / Chocolate" />
+                  <datalist id="flavourOptions">
+                    <option value="Unflavoured"><option value="Chocolate"><option value="Belgian Chocolate"><option value="Vanilla"><option value="Strawberry"><option value="Mango"><option value="Blue Raspberry"><option value="Fruit Punch"><option value="Watermelon"><option value="Cookies & Cream">
+                  </datalist>
+                </div>
+              </div>
+
+              <!-- Automatic Label Dimension Bar -->
+              <div class="ai-dim-banner">
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#465A25;text-transform:uppercase;">Automatic Label Dimensions</div>
+                  <div id="wizDimText" style="font-size:13.5px;font-weight:700;color:#20271E;">245 × 95 mm · 300 DPI (2894 × 1122 px)</div>
+                </div>
+                <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick="openCustomSizeModal()">Custom Size</button>
+              </div>
+              <input type="hidden" id="wizDimensions" value="45.2 × 14.2 cm" />
+              <input type="hidden" id="wizAspect" value="16:9" />
+
+              <div class="grid-2">
+                <div><label class="p-label">Product Name *</label><input id="wizProductName" class="p-input" value="Whey Protein Isolate" required /></div>
+                <div><label class="p-label">Brand Name *</label><input id="wizBrandName" class="p-input" value="{{ company.name if company else user.company_name }}" required /></div>
+                <div><label class="p-label">Net Weight</label><input id="wizWeight" class="p-input" value="1 kg" /></div>
+                <div><label class="p-label">Servings</label><input id="wizServings" class="p-input" placeholder="e.g. 33 Servings" /></div>
+              </div>
+
+              <!-- Design Style Cards -->
+              <div>
+                <label class="p-label">Design Style</label>
+                <input type="hidden" id="wizStyle" value="Minimal" />
+                <div class="style-card-grid" id="wizStyleGrid">
+                  <button type="button" class="style-mini-card active" onclick="selectAiStyle('Minimal', this)">Minimal</button>
+                  <button type="button" class="style-mini-card" onclick="selectAiStyle('Premium', this)">Premium</button>
+                  <button type="button" class="style-mini-card" onclick="selectAiStyle('Sporty', this)">Sporty</button>
+                  <button type="button" class="style-mini-card" onclick="selectAiStyle('Bold', this)">Bold</button>
+                  <button type="button" class="style-mini-card" onclick="selectAiStyle('Natural', this)">Natural</button>
+                </div>
+              </div>
+
+              <!-- Color Palette & Variations -->
+              <div class="grid-2">
+                <div>
+                  <label class="p-label">Color Palette</label>
+                  <select id="wizPalette" class="p-select">
+                    <option value="AI Recommended">AI Recommended</option>
+                    <option value="Black and Gold">Black &amp; Gold</option>
+                    <option value="Black and Red">Black &amp; Red</option>
+                    <option value="Black and Electric Blue">Black &amp; Electric Blue</option>
+                    <option value="Black and Lime">Black &amp; Lime</option>
+                    <option value="White and Gold">White &amp; Gold</option>
+                    <option value="White and Navy">White &amp; Navy</option>
+                    <option value="Cream and Forest Green">Cream &amp; Forest Green</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="p-label">Variations</label>
+                  <select id="wizVarCount" class="p-select">
+                    <option value="1">1 Design</option>
+                    <option value="2">2 Variations</option>
+                    <option value="3">3 Variations</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Expandable Product Content -->
+              <details style="border:1px solid var(--c-border);border-radius:10px;padding:10px 12px;background:#FCFDFB;">
+                <summary style="font-size:12.5px;font-weight:700;cursor:pointer;color:var(--c-text);">Product Content &amp; Nutrition Facts (Optional)</summary>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+                  <div><label class="p-label">Ingredients</label><textarea id="wizIngredients" rows="2" class="p-textarea" placeholder="Enter exact ingredients (never auto-invented)"></textarea></div>
+                  <div><label class="p-label">Nutrition / Supplement Facts</label><textarea id="wizNutrition" rows="2" class="p-textarea" placeholder="Protein: 24g, BCAA: 5.5g..."></textarea></div>
+                  <div><label class="p-label">Directions, Warnings &amp; Manufacturer</label><textarea id="wizMfg" rows="2" class="p-textarea" placeholder="Recommended use, warnings, manufactured by..."></textarea></div>
+                </div>
+              </details>
+
+              <!-- AI Prompt & Enhance -->
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <label class="p-label" style="margin:0;">AI Prompt</label>
+                  <button type="button" class="btn-soft-outline" style="padding:3px 9px;font-size:11.5px;" onclick="enhanceCustomerPrompt()">Enhance Prompt</button>
+                </div>
+                <textarea id="wizPromptInput" rows="3" maxlength="1000" class="p-textarea" placeholder="Describe your ideal label (e.g. modern matte black and gold supplement label with bold typography)..." oninput="document.getElementById('wizPromptCount').textContent=this.value.length+'/1000'"></textarea>
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--c-muted);margin-top:4px;">
+                  <span>Supports English, Hindi &amp; Gujarati</span>
+                  <span id="wizPromptCount">0/1000</span>
+                </div>
+              </div>
+
+              <!-- Optional Reference Artwork Upload -->
+              <label style="border:1.5px dashed var(--c-border);border-radius:10px;padding:10px;text-align:center;font-size:12.5px;color:var(--c-muted);cursor:pointer;background:#FCFDFB;">
+                <span id="wizRefLabel">Upload Reference Artwork (Optional · PNG, JPG, WEBP, SVG)</span>
+                <input type="file" id="wizRefInput" accept="image/*" style="display:none;" onchange="handleWizRefUpload(event)" />
+              </label>
+
+              <button type="button" id="wizGenerateBtn" class="btn-lime-primary" style="width:100%;height:46px;font-size:14px;" onclick="runCustomerAiGenerate()">
+                <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+                <span>Generate Label</span>
+                <i data-lucide="arrow-right" style="width:16px;height:16px;"></i>
+              </button>
+            </div>
+
+            <!-- Right Large Label Preview Panel -->
+            <div class="p-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <i data-lucide="eye" style="width:17px;height:17px;color:#9BC028;"></i>
+                  <h3 style="margin:0;font-size:16px;font-weight:700;">Label Preview</h3>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn-soft-outline" style="padding:5px 12px;font-size:12px;background:#E7F5D1;border-color:#A6C94A;">2D View</button>
+                  <button type="button" class="btn-soft-outline" style="padding:5px 12px;font-size:12px;" onclick="previewGeneratedIn3d()">3D View</button>
+                </div>
+              </div>
+
+              <div id="wizPreviewStage" style="min-height:420px;background:#F1F2EF;border:1px solid var(--c-border);border-radius:12px;display:flex;align-items:center;justify-content:center;padding:16px;position:relative;overflow:hidden;">
+                <div id="wizEmptyState" style="text-align:center;max-width:340px;color:var(--c-muted);font-size:13px;">
+                  <div style="width:44px;height:44px;border-radius:12px;background:#E7F5D1;color:#354B20;display:flex;align-items:center;justify-content:center;margin:0 auto 10px;"><i data-lucide="sparkles" style="width:20px;height:20px;"></i></div>
+                  <strong style="color:var(--c-text);display:block;margin-bottom:4px;">Ready to Generate Your Label</strong>
+                  Select your product, packaging, and capacity on the left, then click <strong>Generate Label</strong>.
+                </div>
+                <img id="wizGenImg" src="" alt="Generated Flat Label" style="display:none;max-width:100%;max-height:440px;object-fit:contain;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.08);" />
+              </div>
+
+              <!-- Design Variations Strip -->
+              <div id="wizVariationsWrap" style="display:none;">
+                <div style="font-size:12px;font-weight:700;color:var(--c-muted);margin-bottom:4px;">Design Variations</div>
+                <div id="wizVariationsGrid" class="variation-strip"></div>
+              </div>
+
+              <!-- Bottom Actions -->
+              <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--c-border);">
+                <button type="button" id="wizSaveBtn" class="btn-lime-primary" disabled onclick="saveWizardToProject(false)">Save Design</button>
+                <button type="button" id="wizEditBtn" class="btn-soft-outline" disabled onclick="saveWizardToProject(true)">Edit in Design Studio</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Custom Label Size Modal -->
+          <div id="customSizeModal" style="display:none;position:fixed;inset:0;background:rgba(32,39,30,0.45);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+            <div class="p-card" style="width:100%;max-width:420px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h3 style="margin:0;font-size:16px;font-weight:700;">Custom Label Size</h3>
+                <button type="button" onclick="document.getElementById('customSizeModal').style.display='none'" style="border:none;background:none;font-size:20px;cursor:pointer;">&times;</button>
+              </div>
+              <div class="grid-2" style="margin-bottom:10px;">
+                <div><label class="p-label">Width</label><input type="number" id="csWidth" class="p-input" value="245" oninput="updateCustomSizeCalc()" /></div>
+                <div><label class="p-label">Height</label><input type="number" id="csHeight" class="p-input" value="95" oninput="updateCustomSizeCalc()" /></div>
+                <div><label class="p-label">Unit</label><select id="csUnit" class="p-select" onchange="updateCustomSizeCalc()"><option value="mm">mm</option><option value="cm">cm</option><option value="inch">inch</option><option value="px">px</option></select></div>
+                <div><label class="p-label">Print DPI</label><select id="csDpi" class="p-select" onchange="updateCustomSizeCalc()"><option value="300">300 DPI</option><option value="600">600 DPI</option></select></div>
+              </div>
+              <div id="csCalcSummary" style="background:#EFF8E2;padding:10px;border-radius:8px;font-size:12px;color:#20271E;margin-bottom:12px;">245 × 95 mm · 2894 × 1122 px</div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;">
+                <button type="button" class="btn-soft-outline" onclick="document.getElementById('customSizeModal').style.display='none'">Cancel</button>
+                <button type="button" class="btn-lime-primary" onclick="applyCustomLabelSize()">Apply Size</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. EASY DESIGN STUDIO (Shared Fabric.js + OCR + 3D) -->
+        <section id="cview-studio" class="view-section">
+          <div class="p-card" style="padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <input id="studioProjTitle" class="p-input" value="Untitled Packaging Design" style="width:240px;font-weight:600;" />
+              <span id="studioSaveStatus" style="font-size:12px;color:var(--c-muted);">Ready</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-soft-outline" onclick="studioUndo()">Undo</button>
+              <button type="button" class="btn-soft-outline" onclick="studioRedo()">Redo</button>
+              <button type="button" class="btn-soft-outline" onclick="studioFitZoom()">Fit</button>
+              <button type="button" class="btn-soft-outline" onclick="saveCustomerStudioProject()">Save</button>
+              <button type="button" class="btn-soft-outline" onclick="switchCustomerView('mockups')">3D Preview</button>
+              <button type="button" class="btn-soft-outline" onclick="exportCustomerStudio('png')">Export PNG</button>
+              <button type="button" class="btn-lime-primary" onclick="submitCurrentProjectReview()">Submit for Review</button>
+            </div>
+          </div>
+
+          <div class="easy-studio-wrap">
+            <!-- Left Easy Toolbar -->
+            <div class="p-card" style="padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <button type="button" class="btn-soft-outline" style="justify-content:flex-start;" onclick="studioAddText()"><i data-lucide="type" style="width:15px;height:15px;"></i> Add Text</button>
+              <label class="btn-soft-outline" style="justify-content:flex-start;cursor:pointer;">
+                <i data-lucide="upload" style="width:15px;height:15px;"></i> Upload Artwork (OCR)
+                <input type="file" id="studioUploadInput" accept="image/*" style="display:none;" onchange="handleStudioArtworkUpload(event)" />
+              </label>
+              <button type="button" class="btn-soft-outline" style="justify-content:flex-start;" onclick="studioAddNutritionBox()"><i data-lucide="table" style="width:15px;height:15px;"></i> Nutrition Table</button>
+              <button type="button" class="btn-soft-outline" style="justify-content:flex-start;" onclick="studioApplyBrandKit()"><i data-lucide="palette" style="width:15px;height:15px;"></i> Apply Brand Kit</button>
+              <button type="button" class="btn-soft-outline" style="justify-content:flex-start;" onclick="switchCustomerView('templates')"><i data-lucide="layout-template" style="width:15px;height:15px;"></i> Templates</button>
+              <div style="border-top:1px solid var(--c-border);padding-top:10px;">
+                <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Layers</div>
+                <div id="studioLayersList" style="font-size:12px;color:var(--c-muted);max-height:200px;overflow-y:auto;"></div>
+              </div>
+            </div>
+
+            <!-- Center Fabric Canvas + OCR Overlays -->
+            <div class="easy-canvas-stage" id="easyCanvasStage">
+              <canvas id="customerStudioCanvas" width="840" height="360"></canvas>
+              <div id="ocrOverlayLayer" style="position:absolute;inset:0;pointer-events:none;"></div>
+            </div>
+
+            <!-- Right Properties -->
+            <div class="p-card" style="padding:14px;">
+              <div style="font-size:13px;font-weight:700;margin-bottom:12px;">Selected Object</div>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <div><label class="p-label">Text / Content</label><input id="propTextVal" class="p-input" oninput="updateSelectedProp('text', this.value)" /></div>
+                <div><label class="p-label">Font</label><select id="propFontFamily" class="p-select" onchange="updateSelectedProp('fontFamily', this.value)"><option>Inter</option><option>Montserrat</option><option>Oswald</option><option>Arial</option></select></div>
+                <div class="grid-2">
+                  <div><label class="p-label">Size</label><input type="number" id="propFontSize" class="p-input" value="24" oninput="updateSelectedProp('fontSize', Number(this.value))" /></div>
+                  <div><label class="p-label">Color</label><input type="color" id="propFillColor" class="p-input" value="#202820" style="height:38px;padding:3px;" oninput="updateSelectedProp('fill', this.value)" /></div>
+                </div>
+                <button type="button" class="btn-soft-outline" onclick="deleteSelectedStudioObject()" style="color:var(--c-error);">Delete Selected</button>
+                <div id="ocrRepairBox" style="display:none;border-top:1px solid var(--c-border);padding-top:10px;">
+                  <div style="font-size:12px;font-weight:700;margin-bottom:6px;">OCR Text Repair</div>
+                  <input id="ocrEditInput" class="p-input" placeholder="Replacement text" style="margin-bottom:8px;" />
+                  <button type="button" class="btn-lime-primary" style="width:100%;" onclick="applyOcrRegionEdit()">Apply Text Edit</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. TEMPLATES -->
+        <section id="cview-templates" class="view-section">
+          <div class="p-card" style="margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input id="tplSearchInput" class="p-input" style="width:220px;" placeholder="Search templates..." oninput="loadCustomerTemplates()" />
+            <select id="tplCatFilter" class="p-select" style="width:190px;" onchange="loadCustomerTemplates()"><option value="">All Categories</option><option>Whey Protein</option><option>Mass Gainer</option><option>Creatine</option><option>Pre-Workout</option><option>BCAA</option><option>EAA</option><option>Glutathione</option><option>Multivitamin</option><option>Calcium</option><option>Biotin</option><option>Omega 3</option><option>Vitamin C</option><option>Vitamin D3</option><option>Single Serving Sachets</option><option>Other Products</option></select>
+            <select id="tplPkgFilter" class="p-select" style="width:170px;" onchange="loadCustomerTemplates()"><option value="">All Packaging</option><option>Protein Jar</option><option>Supplement Bottle</option><option>Stand-Up Pouch</option><option>Sachet</option><option>Carton Box</option></select>
+            <select id="tplStyleFilter" class="p-select" style="width:140px;" onchange="loadCustomerTemplates()"><option value="">All Styles</option><option>Minimal</option><option>Premium</option><option>Sports</option><option>Luxury</option><option>Clinical</option><option>Natural</option></select>
+          </div>
+          <div id="templatesGrid" class="grid-3"></div>
+
+          <!-- Template Artwork Preview Modal -->
+          <div id="tplPreviewModal" style="display:none;position:fixed;inset:0;background:rgba(32,39,30,0.5);z-index:10000;align-items:center;justify-content:center;padding:20px;">
+            <div class="p-card" style="width:100%;max-width:780px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <div>
+                  <h3 id="tplModalTitle" style="margin:0;font-size:17px;font-weight:700;">Template Preview</h3>
+                  <div id="tplModalMeta" style="font-size:12px;color:var(--c-muted);"></div>
+                </div>
+                <button type="button" onclick="document.getElementById('tplPreviewModal').style.display='none'" style="border:none;background:none;font-size:22px;cursor:pointer;">&times;</button>
+              </div>
+              <div style="background:#F1F2EF;border:1px solid var(--c-border);border-radius:12px;padding:16px;text-align:center;margin-bottom:14px;">
+                <img id="tplModalImg" src="" alt="Template Preview" style="max-width:100%;max-height:420px;object-fit:contain;" />
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button type="button" class="btn-soft-outline" onclick="document.getElementById('tplPreviewModal').style.display='none'">Close</button>
+                <button type="button" id="tplModalUseBtn" class="btn-lime-primary">Use This Template</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MY DESIGNS & 6. MY PROJECTS -->
+        <section id="cview-designs" class="view-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h2 style="margin:0;font-size:18px;font-weight:700;">My Designs</h2>
+            <button type="button" class="btn-lime-primary" onclick="switchCustomerView('create-design')">+ New Design</button>
+          </div>
+          <div id="designsGrid" class="grid-3"></div>
+        </section>
+
+        <section id="cview-projects" class="view-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <h2 style="margin:0;font-size:18px;font-weight:700;">My Projects</h2>
+            <select id="projStatusFilter" class="p-select" style="width:190px;" onchange="loadCustomerProjects()"><option value="">Active Projects</option><option>Draft</option><option>In Design</option><option>Pending Approval</option><option>Revision Requested</option><option>Approved</option><option>Completed</option><option>Archived</option></select>
+          </div>
+          <div id="projectsListContainer" class="grid-3"></div>
+        </section>
+
+        <!-- 7. 3D MOCKUPS (Shared Professional studio_3d.js Engine) -->
+        <section id="cview-mockups" class="view-section">
+          <!-- Compact Header & Project Selection Bar -->
+          <div class="p-card" style="padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;flex-shrink:0;">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <img id="custMockupThumb" src="/static/models/packaging/thumbnails/jar.png" alt="Label" style="width:40px;height:40px;object-fit:cover;border-radius:8px;border:1px solid var(--c-border);background:#FAFCF8;" />
+              <div>
+                <div style="font-size:13px;font-weight:700;color:var(--c-text);">3D Packaging Studio</div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
+                  <select id="custMockupProjectSelect" class="p-select" style="min-width:220px;padding:4px 8px;font-size:12.5px;" onchange="onCustMockupProjectChange()"></select>
+                  <span id="custMockupSyncBadge" class="status-badge">Ready</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" class="btn-soft-outline" style="padding:7px 12px;font-size:12.5px;" onclick="if(document.getElementById('custMockupProjectSelect').value){openProjectInStudio(document.getElementById('custMockupProjectSelect').value);}else{switchCustomerView('studio');}">Edit Label</button>
+              <label class="btn-soft-outline" style="padding:7px 12px;font-size:12.5px;cursor:pointer;">
+                <i data-lucide="upload" style="width:14px;height:14px;"></i> Upload Label
+                <input type="file" id="mockupUploadLabelInput" accept="image/*" style="display:none;" onchange="handleMockupLabelUpload(event)" />
+              </label>
+              <button type="button" class="btn-lime-primary" style="padding:7px 14px;font-size:12.5px;" onclick="switchCustomerView('create-design')">
+                <i data-lucide="plus" style="width:14px;height:14px;"></i> New Mockup
+              </button>
+            </div>
+          </div>
+
+          <!-- Compact Visual Packaging Model Selector Strip -->
+          <div id="pkgVisualSelectorStrip" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:10px;flex-shrink:0;"></div>
+
+          <!-- Main Full-Height 3D Workspace -->
+          <div class="mockup-workspace-grid">
+            <div id="threeStageWrapper" class="p-card mockup-viewport-card" style="padding:0;overflow:hidden;position:relative;background:#EEF0F2;">
+              <div id="pacdoraThreeContainer" style="width:100%;height:100%;min-height:460px;position:relative;"></div>
+              <!-- Vertical Camera View Rail -->
+              <div class="cam-rail" aria-label="Camera views">
+                <button type="button" class="cam-rail-btn active" onclick="document.getElementById('btnViewFront')?.click();setCamRailActive(this);">Front</button>
+                <button type="button" class="cam-rail-btn" onclick="document.getElementById('btnViewBack')?.click();setCamRailActive(this);">Back</button>
+                <button type="button" class="cam-rail-btn" onclick="document.getElementById('btnViewLeft')?.click();setCamRailActive(this);">Left</button>
+                <button type="button" class="cam-rail-btn" onclick="document.getElementById('btnViewSide')?.click();setCamRailActive(this);">Right</button>
+                <button type="button" class="cam-rail-btn" onclick="document.getElementById('btnViewTop')?.click();setCamRailActive(this);">Top</button>
+                <button type="button" class="cam-rail-btn" onclick="document.getElementById('canvaAutoSpinBtn')?.click();setCamRailActive(this);">360°</button>
+              </div>
+              <div style="position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:10;">
+                <button type="button" id="threeResetCameraBtn" class="viewport-icon-btn" title="Reset Camera"><i data-lucide="rotate-ccw" style="width:15px;height:15px;"></i></button>
+                <button type="button" class="viewport-icon-btn" onclick="custZoom3d(0.85)" title="Zoom In"><i data-lucide="zoom-in" style="width:15px;height:15px;"></i></button>
+                <button type="button" class="viewport-icon-btn" onclick="custZoom3d(1.18)" title="Zoom Out"><i data-lucide="zoom-out" style="width:15px;height:15px;"></i></button>
+                <button type="button" id="canvaAutoSpinBtn" class="viewport-icon-btn" title="360° Rotation"><i data-lucide="refresh-cw" style="width:15px;height:15px;"></i></button>
+                <button type="button" id="threeQuickSnapshotBtn" class="viewport-icon-btn" title="Snapshot PNG"><i data-lucide="camera" style="width:15px;height:15px;"></i></button>
+                <button type="button" id="threeFullscreenBtn" class="viewport-icon-btn" title="Fullscreen"><i data-lucide="maximize-2" style="width:15px;height:15px;"></i></button>
+              </div>
+              <div id="threePkgDimsTag" style="position:absolute;bottom:12px;left:104px;background:rgba(255,255,255,0.92);border:1px solid var(--c-border);border-radius:8px;padding:4px 10px;font-size:11.5px;font-weight:600;color:var(--c-text);"></div>
+              <div id="threeDimensionWarning" style="display:none;position:absolute;bottom:12px;right:12px;background:#FFF4DA;color:#926414;border:1px solid #F3D999;border-radius:8px;padding:5px 10px;font-size:11px;"></div>
+            </div>
+
+            <!-- Right Customization Panel -->
+            <div class="p-card mockup-customizer-panel" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <h3 style="margin:0;font-size:15px;font-weight:700;">Customize Packaging</h3>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--c-muted);cursor:pointer;">
+                  <input type="checkbox" id="threeLiveSyncToggle" checked /> Live Sync
+                </label>
+              </div>
+
+              <select id="threeSelectCategory" style="display:none;"></select>
+
+              <div style="border-top:1px solid var(--c-border);padding-top:10px;">
+                <label class="p-label">Capacity &amp; Size</label>
+                <select id="threeSelectPreset" class="p-select" style="margin-bottom:8px;"></select>
+                <label class="p-label">Material Finish</label>
+                <select id="threeSelectMaterialFinish" class="p-select"></select>
+              </div>
+
+              <div style="border-top:1px solid var(--c-border);padding-top:10px;display:flex;flex-direction:column;gap:10px;">
+                <div id="threeBodyColorBox">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="p-label" style="margin:0;">Body Color</span>
+                    <span id="bodyColorHexLabel" class="color-swatch-hex">#181A1C</span>
+                  </div>
+                  <div class="swatch-circle-row" id="bodySwatchRow">
+                    <button type="button" class="swatch-dot active" style="background:#181A1C;" title="Matte Black" onclick="setCustBodyColor('#181A1C', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#F5F7F5;" title="White" onclick="setCustBodyColor('#F5F7F5', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#1E325C;" title="Navy Blue" onclick="setCustBodyColor('#1E325C', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#B92B2B;" title="Red" onclick="setCustBodyColor('#B92B2B', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#4D6133;" title="Olive Green" onclick="setCustBodyColor('#4D6133', this)"></button>
+                    <label class="swatch-dot custom-dot" title="Custom Color">
+                      +<input type="color" id="threeBodyColorPicker" value="#181A1C" style="position:absolute;opacity:0;width:1px;height:1px;" oninput="setCustBodyColor(this.value, this.parentElement)" />
+                    </label>
+                  </div>
+                </div>
+                <div id="threeLidColorBox">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="p-label" style="margin:0;">Cap Color</span>
+                    <span id="lidColorHexLabel" class="color-swatch-hex">#141618</span>
+                  </div>
+                  <div class="swatch-circle-row" id="lidSwatchRow">
+                    <button type="button" class="swatch-dot active" style="background:#141618;" title="Black" onclick="setCustLidColor('#141618', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#F5F7F5;" title="White" onclick="setCustLidColor('#F5F7F5', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#C8CFD6;" title="Silver" onclick="setCustLidColor('#C8CFD6', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#C9A449;" title="Gold" onclick="setCustLidColor('#C9A449', this)"></button>
+                    <button type="button" class="swatch-dot" style="background:#B92B2B;" title="Red" onclick="setCustLidColor('#B92B2B', this)"></button>
+                    <label class="swatch-dot custom-dot" title="Custom Color">
+                      +<input type="color" id="threeLidColorPicker" value="#141618" style="position:absolute;opacity:0;width:1px;height:1px;" oninput="setCustLidColor(this.value, this.parentElement)" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div style="border-top:1px solid var(--c-border);padding-top:10px;">
+                <label class="p-label">Camera View</label>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+                  <button type="button" id="btnViewFront" class="btn-soft-outline" style="padding:6px;font-size:12px;">Front</button>
+                  <button type="button" id="btnViewBack" class="btn-soft-outline" style="padding:6px;font-size:12px;">Back</button>
+                  <button type="button" id="btnViewLeft" class="btn-soft-outline" style="padding:6px;font-size:12px;">Left</button>
+                  <button type="button" id="btnViewSide" class="btn-soft-outline" style="padding:6px;font-size:12px;">Right</button>
+                  <button type="button" id="btnViewTop" class="btn-soft-outline" style="padding:6px;font-size:12px;">Top</button>
+                  <button type="button" class="btn-soft-outline" style="padding:6px;font-size:12px;" onclick="document.getElementById('canvaAutoSpinBtn')?.click()">360°</button>
+                </div>
+              </div>
+
+              <div style="border-top:1px solid var(--c-border);padding-top:10px;" class="grid-2">
+                <div>
+                  <label class="p-label">Lighting</label>
+                  <select id="threeSelectLighting" class="p-select">
+                    <option value="studio">Studio</option>
+                    <option value="soft">Soft</option>
+                    <option value="natural">Natural</option>
+                    <option value="dramatic">Dramatic</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="p-label">Background</label>
+                  <select id="threeSelectBackground" class="p-select" onchange="setCustStudioBg(this.value)">
+                    <option value="#EEF0F2">Soft Gray</option>
+                    <option value="#FFFFFF">Pure White</option>
+                    <option value="#FAF8F4">Warm White</option>
+                    <option value="#F0F9E2">Soft Lime</option>
+                    <option value="#222723">Charcoal</option>
+                    <option value="transparent">Transparent</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--c-border);">
+                <button type="button" class="btn-lime-primary" style="width:100%;" onclick="saveCustomerMockupConfig()">Save Mockup</button>
+                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;">
+                  <button type="button" class="btn-soft-outline" style="padding:8px 6px;font-size:12px;" onclick="custExportHighRes(1920, 1080, false)">Export HD</button>
+                  <button type="button" class="btn-soft-outline" style="padding:8px 6px;font-size:12px;" onclick="custExportHighRes(3840, 2160, false)">Export 4K</button>
+                  <button type="button" id="threeExportMockupBtn" class="btn-soft-outline" style="padding:8px 10px;font-size:12px;" title="More Export Options (PNG / Transparent / GLB)">&hellip;</button>
+                </div>
+                <button type="button" class="btn-soft-outline" style="width:100%;font-size:12px;" onclick="if(typeof exportPackagingGlb==='function'){exportPackagingGlb();}">Download 3D Model (.GLB)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- High-Resolution 3D Export Modal (used by studio_3d.js) -->
+          <div id="mockupExportModal" style="display:none;position:fixed;inset:0;background:rgba(38,51,33,0.45);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+            <div class="p-card" style="width:100%;max-width:400px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h3 style="margin:0;font-size:16px;font-weight:700;">Export 3D Mockup</h3>
+                <button type="button" id="closeMockupExportModalBtn" style="border:none;background:none;font-size:20px;cursor:pointer;">&times;</button>
+              </div>
+              <label class="p-label">Resolution</label>
+              <select id="mockupExportRes" class="p-select" style="margin-bottom:10px;">
+                <option value="1280x960">Standard (1280×960)</option>
+                <option value="1920x1080" selected>Full HD (1920×1080)</option>
+                <option value="3840x2160">4K Ultra HD (3840×2160)</option>
+              </select>
+              <label class="p-label">Format</label>
+              <select id="mockupExportFmt" class="p-select" style="margin-bottom:16px;">
+                <option value="png">PNG (Opaque Studio)</option>
+                <option value="png_transparent">PNG (Transparent Background)</option>
+              </select>
+              <div style="display:flex;gap:8px;justify-content:flex-end;">
+                <button type="button" id="cancelMockupExportBtn" class="btn-soft-outline">Cancel</button>
+                <button type="button" id="confirmMockupExportBtn" class="btn-lime-primary">Download</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. BRAND KIT -->
+        <section id="cview-brand-kit" class="view-section">
+          <div class="p-card" style="max-width:760px;">
+            <h2 style="margin:0 0 14px;font-size:18px;font-weight:700;">Company Brand Kit (Private)</h2>
+            <form onsubmit="saveCustomerBrandKit(event)">
+              <div class="grid-2" style="margin-bottom:12px;">
+                <div><label class="p-label">Brand Name</label><input id="bkName" class="p-input" required /></div>
+                <div><label class="p-label">Brand Font</label><select id="bkFont" class="p-select"><option>Inter</option><option>Montserrat</option><option>Oswald</option><option>Plus Jakarta Sans</option></select></div>
+                <div><label class="p-label">Primary Color</label><input type="color" id="bkPrimary" class="p-input" style="height:40px;padding:4px;" /></div>
+                <div><label class="p-label">Secondary Color</label><input type="color" id="bkSecondary" class="p-input" style="height:40px;padding:4px;" /></div>
+              </div>
+              <div style="margin-bottom:12px;"><label class="p-label">Manufacturer Details</label><textarea id="bkMfg" rows="2" class="p-textarea"></textarea></div>
+              <div style="margin-bottom:12px;"><label class="p-label">Contact &amp; Guidelines</label><textarea id="bkGuidelines" rows="2" class="p-textarea"></textarea></div>
+              <button type="submit" class="btn-lime-primary">Save Brand Kit</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- 9. DESIGNER SUPPORT -->
+        <section id="cview-support" class="view-section">
+          <div class="p-card" style="max-width:860px;">
+            <h2 style="margin:0 0 12px;font-size:18px;font-weight:700;">Designer Support &amp; Messages</h2>
+            <div style="margin-bottom:12px;"><label class="p-label">Select Project</label><select id="supportProjSelect" class="p-select" onchange="loadCustomerMessages()"></select></div>
+            <div id="supportMessagesBox" style="background:var(--c-secondary-bg);border:1px solid var(--c-border);border-radius:12px;padding:14px;min-height:240px;max-height:360px;overflow-y:auto;margin-bottom:12px;"></div>
+            <form onsubmit="sendCustomerMessage(event)" style="display:flex;gap:8px;">
+              <input id="supportMsgInput" class="p-input" placeholder="Write feedback or revision instructions for your designer..." required />
+              <button type="submit" class="btn-lime-primary">Send</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- 10. APPROVALS -->
+        <section id="cview-approvals" class="view-section">
+          <h2 style="margin:0 0 14px;font-size:18px;font-weight:700;">Approvals &amp; Revisions</h2>
+          <div id="approvalsListContainer" class="grid-2"></div>
+        </section>
+
+        <!-- 11. DOWNLOADS -->
+        <section id="cview-downloads" class="view-section">
+          <h2 style="margin:0 0 14px;font-size:18px;font-weight:700;">Authorized Downloads</h2>
+          <div id="downloadsTableWrap" class="p-card"></div>
+        </section>
+
+        <!-- 12. SETTINGS -->
+        <section id="cview-settings" class="view-section">
+          <div class="grid-2">
+            <div class="p-card">
+              <h3 style="margin:0 0 14px;font-size:16px;font-weight:700;">Profile &amp; Company</h3>
+              <form onsubmit="saveCustProfile(event)">
+                <label class="p-label">Full Name</label><input id="setFullName" class="p-input" value="{{ user.full_name }}" style="margin-bottom:10px;" />
+                <label class="p-label">Company Name</label><input id="setCompany" class="p-input" value="{{ user.company_name }}" style="margin-bottom:10px;" />
+                <label class="p-label">Email</label><input id="setEmail" class="p-input" value="{{ user.email }}" style="margin-bottom:14px;" />
+                <button type="submit" class="btn-lime-primary">Save Changes</button>
+              </form>
+            </div>
+            <div class="p-card">
+              <h3 style="margin:0 0 14px;font-size:16px;font-weight:700;">Password &amp; Security</h3>
+              <form onsubmit="saveCustPassword(event)">
+                <label class="p-label">Current Password</label><input type="password" id="setCurrPw" class="p-input" style="margin-bottom:10px;" required />
+                <label class="p-label">New Password</label><input type="password" id="setNewPw" class="p-input" style="margin-bottom:10px;" required />
+                <label class="p-label">Confirm Password</label><input type="password" id="setConfPw" class="p-input" style="margin-bottom:14px;" required />
+                <button type="submit" class="btn-lime-primary">Update Password</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>window.CUSTOMER_INITIAL_VIEW = {{ initial_view | tojson }};</script>
+  <script src="/static/js/studio_3d.js?v=4.0"></script>
+  <script src="/static/js/customer_portal.js?v=3.0"></script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+{
+  "engines": {
+    "rapidocr": false,
+    "easyocr": true,
+    "paddleocr": false,
+    "tesseract": false,
+    "tesseract_langs": []
+  },
+  "benchmarks": [
+    {
+      "file": "label_essential_whey.jpg",
+      "elapsed_s": 11.9,
+      "rss_mb": 608.2,
+      "rss_delta_mb": -200.0,
+      "total_objects": 55,
+      "text_objects": 40,
+      "engines": [
+        "easyocr_tiled"
+      ]
+    },
+    {
+      "file": "label_gomzi_creatine.jpg",
+      "elapsed_s": 10.71,
+      "rss_mb": 617.9,
+      "rss_delta_mb": 5.4,
+      "total_objects": 54,
+      "text_objects": 38,
+      "engines": [
+        "easyocr_tiled"
+      ]
+    },
+    {
+      "file": "label_volt_preworkout.jpg",
+      "elapsed_s": 12.18,
+      "rss_mb": 642.6,
+      "rss_delta_mb": 23.9,
+      "total_objects": 26,
+      "text_objects": 23,
+      "engines": [
+        "easyocr_tiled"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "name": "Runtime OCR engine & capability probe",
+      "passed": true,
+      "detail": "engines={'rapidocr': False, 'easyocr': True, 'paddleocr': False, 'tesseract': False, 'tesseract_langs': []}"
+    },
+    {
+      "name": "Multi-engine OCR fusion deduplicates overlapping detections",
+      "passed": true,
+      "detail": "fused=[{'region_id': 'a93d54dad2', 'text': '15 mg', 'left': 10, 'top': 10, 'width': 80, 'height': 24, 'polygon': [[10, 10], [90, 10], [90, 34], [10, 34]], 'rotation': 0.0, 'reading_order': 1, 'engine': 'rapidocr+easyocr_tiled', 'rec_conf': 0.91, 'det_conf': 0.9, 'conf': 0.91, 'language': 'en', 'semantic_role': 'other', 'review_required': True, 'alternatives': [{'engine': 'easyocr_tiled', 'text': '15 mg', 'conf': 0.91}]}]"
+    },
+    {
+      "name": "Malformed SVG with control chars cleanly rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "BMP magic detection & Smart Import",
+      "passed": true,
+      "detail": "objs=3"
+    },
+    {
+      "name": "Benchmark label_essential_whey.jpg",
+      "passed": true,
+      "detail": "time=11.90s, rss=608.2MB, objs=55, texts=40, engines=['easyocr_tiled']"
+    },
+    {
+      "name": "Benchmark label_gomzi_creatine.jpg",
+      "passed": true,
+      "detail": "time=10.71s, rss=617.9MB, objs=54, texts=38, engines=['easyocr_tiled']"
+    },
+    {
+      "name": "Benchmark label_volt_preworkout.jpg",
+      "passed": true,
+      "detail": "time=12.18s, rss=642.6MB, objs=26, texts=23, engines=['easyocr_tiled']"
+    },
+    {
+      "name": "Example Editable SVG export valid XML with <text> nodes",
+      "passed": true,
+      "detail": "text_elements=40, saved=D:\\NEWWWW - Copy - Copy\\docs\\examples\\reconstructed_editable_sample.svg"
+    },
+    {
+      "name": "Playwright automatic OCR + live text edit + screenshot",
+      "passed": true,
+      "detail": "edit={'before': 'RECOMMENDED USE:\\n1 SCOOP\\n(Approx 33g)\\n200-250ml\\nCold Water\\nor Milk\\nShake Well\\nBefore Use\\nMix 1 scoop with 200-250ml of cold water or milk\\nand consume 15-30 minutes before workout.\\nStart with 1/2 scoop to assess tolerance.', 'after': 'RECOMMENDED USE:\\n1 SCOOP\\n(Approx 33g)\\n200-250ml\\nCold Water\\nor Milk\\nShake Well\\nBefore Use\\nMix 1 scoop with 200-250ml of cold water or milk\\nand consume 15-30 minutes before workout.\\nStart with 1/2 scoop to assess tolerance. (EDITED)', 'total': 34}, screenshot=D:\\NEWWWW - Copy - Copy\\docs\\screenshots\\auto_ocr_editable_canvas.png"
+    }
+  ]
+}

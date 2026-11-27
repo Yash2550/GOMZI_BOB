@@ -1,0 +1,125 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Verify Your Email | GOMZI BOB PRO®{% endblock %}
+
+{% block content %}
+<div class="auth-card">
+  <h2 class="auth-card-title">Verify Your Email</h2>
+  <p class="auth-card-sub">
+    We sent a 6-digit verification code to <strong style="color:var(--text-primary);">{{ masked_email }}</strong>.
+    Enter it below within 5 minutes.
+  </p>
+
+  <div id="otpAlert" class="auth-alert" role="alert"></div>
+
+  <form id="otpForm" onsubmit="handleOtpVerify(event)">
+    <div class="otp-boxes" id="otpBoxes">
+      {% for i in range(6) %}
+      <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" data-idx="{{ i }}" aria-label="Digit {{ i + 1 }}" />
+      {% endfor %}
+    </div>
+
+    <button type="submit" id="verifyOtpBtn" class="btn-lime">
+      <span>Verify &amp; Continue</span>
+      <i data-lucide="check-circle-2" style="width:16px;height:16px;"></i>
+    </button>
+  </form>
+
+  <div class="form-meta-row" style="margin-top:18px;margin-bottom:0;">
+    <button type="button" id="resendOtpBtn" class="auth-link" style="background:none;border:none;padding:0;cursor:pointer;" disabled onclick="handleResendOtp()">
+      Resend OTP (<span id="resendTimer">60</span>s)
+    </button>
+    <a href="/login" class="auth-link">Change Email</a>
+  </div>
+
+  <div class="security-badge">
+    <i data-lucide="lock" style="width:15px;height:15px;color:#4D6610;"></i>
+    <span>Single-use encrypted OTP · Max 5 attempts</span>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const OTP_EMAIL = {{ email | tojson }};
+  const OTP_PURPOSE = {{ purpose | tojson }};
+  const digits = Array.from(document.querySelectorAll('.otp-digit'));
+
+  function showOtpAlert(msg, type = 'error') {
+    const el = document.getElementById('otpAlert');
+    el.textContent = msg;
+    el.className = 'auth-alert show ' + type;
+  }
+
+  digits[0].focus();
+  digits.forEach((inp, idx) => {
+    inp.addEventListener('input', (e) => {
+      const val = e.target.value.replace(/\D/g, '');
+      e.target.value = val.slice(0, 1);
+      if (val && idx < digits.length - 1) digits[idx + 1].focus();
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !inp.value && idx > 0) {
+        digits[idx - 1].focus();
+      }
+    });
+    inp.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const pasted = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+      pasted.split('').forEach((ch, i) => { if (digits[i]) digits[i].value = ch; });
+      const nextIdx = Math.min(pasted.length, 5);
+      digits[nextIdx].focus();
+    });
+  });
+
+  let secondsLeft = 60;
+  const timerEl = document.getElementById('resendTimer');
+  const resendBtn = document.getElementById('resendOtpBtn');
+  const countdown = setInterval(() => {
+    secondsLeft -= 1;
+    if (secondsLeft <= 0) {
+      clearInterval(countdown);
+      resendBtn.disabled = false;
+      resendBtn.textContent = 'Resend OTP';
+    } else {
+      timerEl.textContent = String(secondsLeft);
+    }
+  }, 1000);
+
+  async function handleOtpVerify(e) {
+    e.preventDefault();
+    const code = digits.map(d => d.value).join('');
+    if (code.length !== 6) {
+      showOtpAlert('Please enter all 6 digits.');
+      return;
+    }
+    const btn = document.getElementById('verifyOtpBtn');
+    btn.disabled = true;
+    const { ok, data } = await window.authFetch('/api/auth/otp/verify', {
+      email: OTP_EMAIL,
+      purpose: OTP_PURPOSE,
+      code,
+    });
+    btn.disabled = false;
+    if (!ok) {
+      showOtpAlert(data.error || 'Verification failed.');
+      return;
+    }
+    showOtpAlert('Verified! Redirecting...', 'success');
+    window.location.href = data.redirect_url || '/';
+  }
+
+  async function handleResendOtp() {
+    resendBtn.disabled = true;
+    const { ok, data } = await window.authFetch('/api/auth/otp/request', {
+      email: OTP_EMAIL,
+      purpose: OTP_PURPOSE,
+    });
+    if (!ok) {
+      showOtpAlert(data.error || 'Failed to resend OTP.');
+      resendBtn.disabled = false;
+      return;
+    }
+    showOtpAlert('A new verification code has been sent.', 'success');
+  }
+</script>
+{% endblock %}

@@ -467,10 +467,14 @@ function initAiComposerAndToolActions() {
 function showGeneratedResultModal(imgUrl, prompt, provider, model) {
   const modal = document.getElementById('aiResultWorkflowModal');
   if (!modal) {
-    openImageAsFullLabel(imgUrl, `AI Generated (${provider})`, { skipConfirm: true });
-    if (typeof runAutoSmartReconstructFromUrl === 'function') {
-      runAutoSmartReconstructFromUrl(imgUrl, `ai_${provider}.png`);
-    }
+    openImageAsFullLabel(imgUrl, `AI Generated (${provider})`, {
+      skipConfirm: true,
+      onLoaded: () => {
+        if (typeof runDetectionOnlyOcrFromUrl === 'function') {
+          runDetectionOnlyOcrFromUrl(imgUrl, `ai_${provider}.png`);
+        }
+      },
+    });
     return;
   }
   document.getElementById('aiResultPreviewImg').src = imgUrl;
@@ -479,10 +483,14 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model) {
 
   document.getElementById('aiResultOpenEditorBtn').onclick = () => {
     modal.style.display = 'none';
-    openImageAsFullLabel(imgUrl, `AI Generated ${provider}`, { skipConfirm: true });
-    if (typeof runAutoSmartReconstructFromUrl === 'function') {
-      runAutoSmartReconstructFromUrl(imgUrl, `ai_${provider}.png`);
-    }
+    openImageAsFullLabel(imgUrl, `AI Generated ${provider}`, {
+      skipConfirm: true,
+      onLoaded: () => {
+        if (typeof runDetectionOnlyOcrFromUrl === 'function') {
+          runDetectionOnlyOcrFromUrl(imgUrl, `ai_${provider}.png`);
+        }
+      },
+    });
   };
   document.getElementById('aiResultDownloadBtn').onclick = () => {
     const a = document.createElement('a');
@@ -575,70 +583,20 @@ async function runConvertToVector() {
 
 async function runGrabTextOcr() {
   if (!canvaCanvas) return;
-  showToast('Detecting text regions & repairing Clean Plate underneath...', 'info', 5000);
-  const dataUrl = getCleanCanvasDataURL(1);
-  try {
-    const res = await fetch('/api/canva/grab-text', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: dataUrl })
-    });
-    const d = await res.json();
-    const detected = d.regions || d.text_elements || [];
-    if (detected.length && d.clean_background_url) {
-      fabric.Image.fromURL(d.clean_background_url, (bgImg) => {
-        const logW = canvaCanvas._logicalWidth || 1536;
-        const logH = canvaCanvas._logicalHeight || 512;
-        const srcW = d.image_width || bgImg.width || logW;
-        const srcH = d.image_height || bgImg.height || logH;
-        const scX = logW / srcW;
-        const scY = logH / srcH;
-
-        isHistoryLocked = true;
-        bgImg.set({
-          left: 0, top: 0,
-          scaleX: logW / (bgImg.width || logW),
-          scaleY: logH / (bgImg.height || logH),
-          selectable: false, evented: true,
-          assetType: 'clean_plate_base',
-          layerCategory: 'Background',
-          name: 'Clean Plate Background',
-        });
-        canvaCanvas.clear();
-        canvaCanvas.add(bgImg);
-        canvaCanvas.sendToBack(bgImg);
-        detected.forEach((reg, idx) => {
-          const tb = new fabric.Textbox(reg.text || '', {
-            left: (reg.left || 40) * scX,
-            top: (reg.top || 40) * scY,
-            width: Math.max(48, (reg.width || 160) * scX * 1.12),
-            fontSize: Math.max(9, Math.round((reg.fontSize || reg.font_size || 20) * scY)),
-            fill: reg.color || '#1e293b',
-            fontFamily: reg.fontFamily || 'Montserrat',
-            fontWeight: reg.fontWeight || reg.font_weight || '700',
-            textAlign: reg.align || 'left',
-            lineHeight: reg.lineHeight || 1.14,
-            editable: true,
-            isImportedText: true,
-            assetType: 'editable_text',
-            layerCategory: reg.role || 'Typography',
-            name: `Grab Text: ${(reg.text || '').split('\n')[0].slice(0, 24) || idx + 1}`,
-          });
-          canvaCanvas.add(tb);
-        });
-        isHistoryLocked = false;
-        canvaCanvas.renderAll();
-        pushCanvasHistory();
-        refreshLayersList();
-        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-        showToast(`Extracted ${detected.length} editable text layers!`, 'success');
-      });
-    } else {
-      document.getElementById('grabTextReviewBox').style.display = 'flex';
-      showToast('Double-click existing vector text on canvas to edit inline.', 'info');
+  // Unify with non-destructive Pixel-Locked Detection-Only OCR so original artwork is never replaced
+  if (typeof runDetectionOnlyOcr === 'function') {
+    const refObj = canvaCanvas.getObjects().find(o => o.assetType === 'original_reference');
+    const refUrl = refObj?.getSrc?.() || canvaCanvas._originalReferenceUrl || getCleanCanvasDataURL(1);
+    try {
+      const resp = await fetch(refUrl);
+      const blob = await resp.blob();
+      return await runDetectionOnlyOcr(blob, canvaCanvas._originalFilename || 'label.png');
+    } catch (e) {
+      showToast(`OCR detection error: ${e.message}`, 'error');
+      return;
     }
-  } catch (e) {
-    showToast(`Grab Text error: ${e.message}`, 'error');
   }
+  showToast('Detection-only OCR engine is not loaded.', 'error');
 }
 
 async function runGrabObjectLayer() {

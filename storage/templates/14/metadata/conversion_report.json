@@ -1,0 +1,12 @@
+{
+  "template_id": 14,
+  "source_format": "cdr",
+  "conversion_engine": "inkscape_libcdr",
+  "conversion_status": "ready",
+  "editability_status": "vector_editable",
+  "width_mm": 297.0,
+  "height_mm": 210.0,
+  "missing_fonts": [],
+  "unsupported_features": [],
+  "verified_at": "2026-11-27T11:46:21.266115"
+}

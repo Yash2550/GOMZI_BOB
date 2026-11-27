@@ -26,13 +26,16 @@ Image.MAX_IMAGE_PIXELS = 80_000_000  # 80 MP guard against decompression bombs
 
 MAX_UPLOAD_BYTES = 35 * 1024 * 1024  # 35 MB
 ALLOWED_EXTENSIONS = {
-    "png", "jpg", "jpeg", "webp", "tif", "tiff", "svg", "pdf", "cdr", "ai", "eps", "json"
+    "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "svg", "pdf", "cdr", "ai", "eps", "json"
 }
 
 SVG_DISALLOWED_TAGS = {
     "script", "foreignobject", "iframe", "object", "embed", "applet", "audio", "video", "meta", "link"
 }
-SVG_SAFE_URL_RE = re.compile(r"^\s*(#|data:image/(png|jpeg|jpg|webp|gif);base64,)", re.IGNORECASE)
+SVG_SAFE_URL_RE = re.compile(
+    r"^\s*(#|/static/cdr_assets/[a-zA-Z0-9_./-]+|data:image/(png|jpeg|jpg|webp|gif|bmp);base64,)",
+    re.IGNORECASE,
+)
 
 CACHE_ROOT = os.path.abspath(os.path.join("static", "reconstruction_cache"))
 
@@ -59,13 +62,14 @@ def validate_uploaded_file(file_bytes: bytes, filename: str) -> dict:
         "icc_profile": False,
     }
 
-    # If raster bytes look like PNG/JPG/WEBP/TIFF, verify image integrity & bounds
+    # If raster bytes look like PNG/JPG/WEBP/TIFF/BMP, verify image integrity & bounds
     head = file_bytes[:16]
     is_raster_sig = (
         head[:8] == b"\x89PNG\r\n\x1a\n"
         or head[:2] == b"\xff\xd8"
         or (head[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP")
         or head[:4] in (b"II*\x00", b"MM\x00*")
+        or head[:2] == b"BM"
     )
     if is_raster_sig:
         try:
@@ -92,8 +96,8 @@ def sanitize_svg_strict(svg_text: str) -> tuple[str, list[str]]:
     Returns (sanitized_svg_string, warnings_list).
     """
     warnings: list[str] = []
-    # Strip UTF-8/UTF-16 BOM, leading non-XML preamble, DOCTYPE, and ENTITY before XML parse
-    cleaned = (svg_text or "").lstrip("\ufeff\ufffe \t\r\n")
+    # Strip UTF-8/UTF-16 BOM, XML-invalid control chars, leading non-XML preamble, DOCTYPE, and ENTITY before XML parse
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", (svg_text or "")).lstrip("\ufeff\ufffe \t\r\n")
     first_lt = cleaned.find("<")
     if first_lt > 0:
         cleaned = cleaned[first_lt:]
@@ -145,11 +149,7 @@ def sanitize_svg_strict(svg_text: str) -> tuple[str, list[str]]:
             raise ValueError("Invalid serialized SVG")
         return serialized, warnings
     except Exception as exc:
-        warnings.append(f"Strict XML parser fallback engaged ({exc}); regex sanitization applied")
-        fallback = re.sub(r"<(script|foreignObject|iframe|object|embed)[^>]*>.*?</\1>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
-        fallback = re.sub(r"\s+on\w+\s*=\s*([\"']).*?\1", "", fallback, flags=re.IGNORECASE | re.DOTALL)
-        fallback = re.sub(r"(href|xlink:href)\s*=\s*([\"'])\s*(javascript:|https?://|file://).*?\2", r'\1="#"', fallback, flags=re.IGNORECASE)
-        return fallback, warnings
+        raise ValueError(f"Malformed or unsafe SVG/XML content: {exc}") from exc
 
 
 def store_original_artifact(

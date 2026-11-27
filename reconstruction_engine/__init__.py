@@ -25,11 +25,18 @@ from .vector_exporter import (
     build_coreldraw_exchange_zip,
 )
 from .print_exporter import render_print_export
+from .local_text_repair import repair_local_text_region, verify_pixel_integrity
+from .worker_client import is_node_worker_available, analyze_svg_with_worker
+from .cdr_inspector import inspect_cdr_document, import_cdr_hybrid
+from .svg_asset_optimizer import optimize_svg_extract_assets
+from .designer_handoff import build_designer_handoff_zip, build_font_report
 from .coreldraw_bridge_client import (
     get_coreldraw_bridge_status,
     bridge_open_in_coreldraw,
     bridge_export_native_cdr,
     bridge_import_native_cdr,
+    bridge_inventory_cdr,
+    bridge_execute_cdr_command,
 )
 from .job_queue import submit_reconstruction_job, get_job_status, cancel_job
 

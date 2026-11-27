@@ -48,6 +48,12 @@ def probe_system_capabilities(force_refresh: bool = False) -> dict:
     has_pypdf = _has_mod("pypdf")
     has_vtracer = _has_mod("vtracer")
     has_easyocr = _has_mod("easyocr")
+    has_rapidocr = _has_mod("rapidocr_onnxruntime")
+    has_paddleocr = _has_mod("paddleocr")
+    has_tesseract = bool(
+        _has_mod("pytesseract")
+        and (shutil.which("tesseract") or os.path.exists(r"C:\Program Files\Tesseract-OCR\tesseract.exe"))
+    )
     has_fonttools = _has_mod("fontTools")
     has_reportlab = _has_mod("reportlab")
     has_skimage = _has_mod("skimage")
@@ -78,7 +84,10 @@ def probe_system_capabilities(force_refresh: bool = False) -> dict:
         "libreoffice_installed": bool(has_soffice),
         "inkscape_installed": bool(has_inkscape),
         "ocr_engines": {
+            "rapidocr_onnx": bool(has_rapidocr),
             "easyocr_tiled": bool(has_easyocr),
+            "paddleocr": bool(has_paddleocr),
+            "tesseract": bool(has_tesseract),
             "ai_vision": vision_providers,
         },
         "vectorizers": {

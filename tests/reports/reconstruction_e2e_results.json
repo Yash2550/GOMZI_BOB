@@ -8,7 +8,7 @@
     {
       "test": "Biotin Full Reconstruction & Elements Recall",
       "status": "PASS",
-      "detail": "summary={'total': 44, 'textCount': 26, 'vectorCount': 18, 'imageCount': 0, 'hasBiotin': True, 'has15mg': True, 'has60Caps': True, 'hasNutrition': True, 'hasDescription': True, 'hasManufacturer': True, 'hasMarketed': True, 'hasBatch': True, 'hasIllustration': True, 'hasVegMark': True, 'hasWave': True, 'benefitIcons': 3}, modal=187 (1 illust., 3 icons, 0 raster)"
+      "detail": "summary={'total': 45, 'textCount': 26, 'vectorCount': 18, 'imageCount': 1, 'hasBiotin': True, 'has15mg': True, 'has60Caps': True, 'hasNutrition': True, 'hasDescription': True, 'hasManufacturer': True, 'hasMarketed': True, 'hasBatch': True, 'hasIllustration': True, 'hasVegMark': True, 'hasWave': True, 'benefitIcons': 3}, modal=187 (1 illust., 3 icons, 0 raster)"
     },
     {
       "test": "Section 19 All 11 Independent Edits + 3D Live Sync",
@@ -48,7 +48,7 @@
     {
       "test": "Project Save & Reopen Editable Layers",
       "status": "PASS",
-      "detail": "proj=proj_1795666574_f3d561, restored={'total': 44, 'texts': 26}"
+      "detail": "proj=proj_1795673615_1f71c7, restored={'total': 44, 'texts': 26}"
     },
     {
       "test": "Native SVG Preserves Editable Vectors & Text",

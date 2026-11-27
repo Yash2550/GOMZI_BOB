@@ -965,6 +965,24 @@ def reconstruct_flattened_label(
 
     avg_conf = float(np.mean([tb["conf"] for tb in text_blocks])) if text_blocks else 0.0
 
+    # Non-hallucinating QR Code detection & verification
+    qr_codes = []
+    try:
+        qr_det = cv2.QRCodeDetector()
+        q_val, q_pts, _ = qr_det.detectAndDecode(img_bgr)
+        if q_val and q_pts is not None:
+            xs = [float(p[0]) for p in q_pts[0]]
+            ys = [float(p[1]) for p in q_pts[0]]
+            qr_codes.append({
+                "decoded_value": q_val,
+                "left": int(round(min(xs) * scale)),
+                "top": int(round(min(ys) * scale)),
+                "width": int(round((max(xs) - min(xs)) * scale)),
+                "height": int(round((max(ys) - min(ys)) * scale)),
+            })
+    except Exception:
+        pass
+
     return {
         "success": True,
         "native_vector_mode": False,
@@ -977,6 +995,9 @@ def reconstruct_flattened_label(
         "clean_background_data_url": clean_plate_b64,
         "raw_objects": objects,
         "text_elements": text_blocks,
+        "qr_codes": qr_codes,
+        "ocr_engines_used": ocr_res.get("ocr_engines_used", []),
+        "ocr_quality": ocr_res.get("ocr_quality", {}),
         "vision_provider": ocr_res.get("vision_provider"),
         "confidence_score": round(avg_conf, 3),
         "stats": {

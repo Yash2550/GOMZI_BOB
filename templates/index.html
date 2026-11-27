@@ -1,14 +1,48 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GOMZI BOB — AI Packaging Design Studio</title>
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>{% if workspace_mode == 'customer' %}Customer Design Studio | GOMZI BOB PRO®{% else %}GOMZI BOB PRO v2.0 | AI-Powered Professional Graphic Design Studio{% endif %}</title>
+  <script>
+    window.WORKSPACE_MODE = {{ (workspace_mode or 'admin') | tojson }};
+    window.INITIAL_PROJECT_ID = {{ (initial_project_id or '') | tojson }};
+    (function () {
+      const origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        const opts = Object.assign({}, init || {});
+        const method = (opts.method || 'GET').toUpperCase();
+        let url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (window.WORKSPACE_MODE === 'customer' && typeof url === 'string') {
+          if (url === '/api/projects' || url.startsWith('/api/projects/')) {
+            url = url.replace('/api/projects', '/api/customer/projects');
+          } else if (url === '/api/brand-kits') {
+            url = '/api/customer/brand-kit';
+          }
+        }
+        const isSameOrigin = !url || url.startsWith('/') || url.startsWith(window.location.origin);
+        if (isSameOrigin && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          const token = meta ? meta.getAttribute('content') : '';
+          if (token) {
+            const headers = new Headers(opts.headers || {});
+            if (!headers.has('X-CSRFToken')) headers.set('X-CSRFToken', token);
+            opts.headers = headers;
+          }
+        }
+        return origFetch.call(this, url || input, opts);
+      };
+    })();
+  </script>
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@500;600;700;800;900&family=Oswald:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@500;600;700;800;900&family=Oswald:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet" />
 
   <!-- Core Libraries: Fabric.js, Three.js + OrbitControls + GLTFLoader, JsBarcode, Lucide SVG Icons -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
@@ -21,6 +55,7 @@
   <!-- Design Tokens & Layout System -->
   <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=3.0" />
 </head>
+
 <body>
   <div class="app-shell">
 
@@ -29,30 +64,57 @@
          ====================================================================== -->
     <aside class="app-sidebar" id="mainAppSidebar">
       <div>
-        <div class="sidebar-brand-top" onclick="switchMainView('dashboard')">
+        <div class="sidebar-brand-top" onclick="{% if workspace_mode == 'customer' %}window.location.href='/customer/home'{% else %}switchMainView('dashboard'){% endif %}">
           <div class="sidebar-logo-mark">
             <i data-lucide="package" style="width:18px;height:18px;"></i>
           </div>
           <div class="sidebar-brand-text">
             <span class="sidebar-brand-title">GOMZI BOB<sup style="font-size:8px;opacity:0.8;">®</sup></span>
-            <span class="sidebar-brand-sub">AI Packaging Studio</span>
+            <span class="sidebar-brand-sub">{% if workspace_mode == 'customer' %}Customer Studio{% else %}AI Packaging Studio{% endif %}</span>
           </div>
         </div>
 
         <nav class="sidebar-menu">
-          <a class="sidebar-item" data-view="dashboard" id="sidebarNavDashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
-          <a class="sidebar-item" data-view="ai-generator" id="sidebarNavAiGen"><i data-lucide="sparkles"></i><span>AI Design Generator</span></a>
-          <a class="sidebar-item active" data-view="studio" id="sidebarNavStudio"><i data-lucide="pen-tool"></i><span>Design Studio</span></a>
-          <a class="sidebar-item" data-view="my-designs" id="sidebarNavMyDesigns"><i data-lucide="folder-kanban"></i><span>My Designs</span></a>
-          <a class="sidebar-item" data-view="3d-studio" id="sidebarNav3dStudio"><i data-lucide="box"></i><span>3D Packaging Studio</span></a>
-          <a class="sidebar-item" data-view="templates" id="sidebarNavTemplates"><i data-lucide="layout-grid"></i><span>Templates</span></a>
-          <a class="sidebar-item" data-view="brand-kit" id="sidebarNavBrandKit"><i data-lucide="award"></i><span>Brand Kit</span></a>
-          <a class="sidebar-item" data-view="asset-library" id="sidebarNavAssets"><i data-lucide="image"></i><span>Asset Library</span></a>
-          <a class="sidebar-item" data-view="prompt-library" id="sidebarNavPrompts"><i data-lucide="message-square-text"></i><span>Prompt Library</span></a>
-          <a class="sidebar-item" data-view="nutrition-facts" id="sidebarNavNutrition"><i data-lucide="table-2"></i><span>Nutrition Facts</span></a>
-          <a class="sidebar-item" data-view="api-management" id="sidebarNavApiMgmt"><i data-lucide="cpu"></i><span>API Management</span></a>
-          <a class="sidebar-item" data-view="settings" id="sidebarNavSettings"><i data-lucide="settings"></i><span>Settings</span></a>
-          <a class="sidebar-item" data-view="help" id="sidebarNavHelp"><i data-lucide="help-circle"></i><span>Help</span></a>
+          {% if workspace_mode == 'customer' %}
+          <a class="sidebar-item" href="/customer/home"><i data-lucide="home"></i><span>Home</span></a>
+          <a class="sidebar-item" href="/customer/create-design"><i data-lucide="sparkles"></i><span>Create Design</span></a>
+          <a class="sidebar-item active" href="/customer/studio" data-view="studio" id="sidebarNavStudio"><i data-lucide="pen-tool"></i><span>Design Studio</span></a>
+          <a class="sidebar-item" href="/customer/templates"><i data-lucide="layout-grid"></i><span>Templates</span></a>
+          <a class="sidebar-item" href="/customer/designs"><i data-lucide="layers"></i><span>My Designs</span></a>
+          <a class="sidebar-item" href="/customer/projects"><i data-lucide="folder-kanban"></i><span>My Projects</span></a>
+          <a class="sidebar-item" href="/customer/mockups"><i data-lucide="box"></i><span>3D Mockups</span></a>
+          <a class="sidebar-item" href="/customer/brand-kit"><i data-lucide="award"></i><span>Brand Kit</span></a>
+          <a class="sidebar-item" href="/customer/approvals"><i data-lucide="check-circle-2"></i><span>Approvals</span></a>
+          <a class="sidebar-item" href="/customer/downloads"><i data-lucide="download"></i><span>Downloads</span></a>
+          <a class="sidebar-item" href="/customer/settings"><i data-lucide="settings"></i><span>Settings</span></a>
+          {% else %}
+          <a class="sidebar-item" data-view="dashboard" id="sidebarNavDashboard"><i
+              data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+          <a class="sidebar-item" data-view="ai-generator" id="sidebarNavAiGen"><i data-lucide="sparkles"></i><span>AI
+              Design Generator</span></a>
+          <a class="sidebar-item active" data-view="studio" id="sidebarNavStudio"><i
+              data-lucide="pen-tool"></i><span>Design Studio</span></a>
+          <a class="sidebar-item" data-view="my-designs" id="sidebarNavMyDesigns"><i
+              data-lucide="folder-kanban"></i><span>My Designs</span></a>
+          <a class="sidebar-item" data-view="3d-studio" id="sidebarNav3dStudio"><i data-lucide="box"></i><span>3D
+              Packaging Studio</span></a>
+          <a class="sidebar-item" data-view="templates" id="sidebarNavTemplates"><i
+              data-lucide="layout-grid"></i><span>Templates</span></a>
+          <a class="sidebar-item" data-view="brand-kit" id="sidebarNavBrandKit"><i data-lucide="award"></i><span>Brand
+              Kit</span></a>
+          <a class="sidebar-item" data-view="asset-library" id="sidebarNavAssets"><i data-lucide="image"></i><span>Asset
+              Library</span></a>
+          <a class="sidebar-item" data-view="prompt-library" id="sidebarNavPrompts"><i
+              data-lucide="message-square-text"></i><span>Prompt Library</span></a>
+          <a class="sidebar-item" data-view="nutrition-facts" id="sidebarNavNutrition"><i
+              data-lucide="table-2"></i><span>Nutrition Facts</span></a>
+          <a class="sidebar-item" data-view="api-management" id="sidebarNavApiMgmt"><i data-lucide="cpu"></i><span>API
+              Management</span></a>
+          <a class="sidebar-item" data-view="settings" id="sidebarNavSettings"><i
+              data-lucide="settings"></i><span>Settings</span></a>
+          <a class="sidebar-item" data-view="help" id="sidebarNavHelp"><i
+              data-lucide="help-circle"></i><span>Help</span></a>
+          {% endif %}
         </nav>
       </div>
 
@@ -64,6 +126,7 @@
         </div>
       </div>
     </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 
     <!-- RIGHT WORKSPACE COLUMN -->
     <div class="app-workspace-col">
@@ -73,16 +136,24 @@
            ==================================================================== -->
       <header class="app-topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn" id="topSidebarToggleBtn" title="Toggle Main Sidebar">
-            <i data-lucide="panel-left"></i>
+          <button type="button" class="icon-btn" id="topSidebarToggleBtn" title="Hide Sidebar" aria-label="Hide Sidebar" aria-expanded="true">
+            <i data-lucide="menu"></i>
           </button>
 
-          <div class="breadcrumb-nav">
-            <span>Design Studio</span>
-            <i data-lucide="chevron-right" style="width:14px;height:14px;"></i>
+          <div class="pro-title-badge" style="display:flex;align-items:center;gap:8px;">
+            {% if workspace_mode == 'customer' %}
+            <img src="/static/assets/gomzi_logo.svg" onerror="this.src='/static/assets/gomzi_logo.png'" alt="GOMZI" style="height:22px;width:auto;" />
+            <span>GOMZI BOB PRO</span>
+            <span class="pro-v-tag">Customer Studio</span>
+            {% else %}
+            <span>GOMZI BOB PRO</span>
+            <span class="pro-v-tag">v2.0</span>
+            <span style="font-weight:500;color:#5A6459;">| AI-Powered Professional Graphic Design Studio</span>
+            {% endif %}
           </div>
 
-          <input class="studio-doc-title-input" id="canvaDocTitleInput" value="Whey Protein 1kg" aria-label="Project Name" />
+          <input class="studio-doc-title-input" id="canvaDocTitleInput" value="Whey Protein 1kg"
+            aria-label="Project Name" />
 
           <div class="save-status-pill unsaved" id="topSaveStatusPill" title="Actual persistence status">
             <i data-lucide="cloud" style="width:13px;height:13px;"></i>
@@ -91,14 +162,18 @@
         </div>
 
         <div class="topbar-center">
-          <button type="button" class="icon-btn" id="canvaUndoBtn" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
-          <button type="button" class="icon-btn" id="canvaRedoBtn" title="Redo (Ctrl+Y)"><i data-lucide="redo-2"></i></button>
+          <button type="button" class="icon-btn" id="canvaUndoBtn" title="Undo (Ctrl+Z)"><i
+              data-lucide="undo-2"></i></button>
+          <button type="button" class="icon-btn" id="canvaRedoBtn" title="Redo (Ctrl+Y)"><i
+              data-lucide="redo-2"></i></button>
           <div class="topbar-divider"></div>
-          <button type="button" class="icon-btn" id="canvaZoomOutBtn" title="Zoom Out"><i data-lucide="minus"></i></button>
+          <button type="button" class="icon-btn" id="canvaZoomOutBtn" title="Zoom Out"><i
+              data-lucide="minus"></i></button>
           <span class="zoom-readout" id="canvaZoomVal">100%</span>
           <button type="button" class="icon-btn" id="canvaZoomInBtn" title="Zoom In"><i data-lucide="plus"></i></button>
           <div class="topbar-divider"></div>
-          <button type="button" class="icon-btn" id="topFullscreenBtn" title="Fullscreen Workspace"><i data-lucide="maximize"></i></button>
+          <button type="button" class="icon-btn" id="topFullscreenBtn" title="Fullscreen Workspace"><i
+              data-lucide="maximize"></i></button>
         </div>
 
         <div class="topbar-right">
@@ -118,36 +193,453 @@
           </button>
 
           <div style="position:relative;">
-            <button type="button" class="btn-olive-primary" id="canvaExportMenuBtn">
+            <button type="button" class="btn-soft-lime" id="canvaExportMenuBtn">
               <i data-lucide="download" style="width:14px;height:14px;"></i>
               <span>Export</span>
               <i data-lucide="chevron-down" style="width:13px;height:13px;"></i>
             </button>
-            <div id="canvaExportDropdown" style="display:none;position:absolute;right:0;top:40px;background:#FFFFFF;border:1px solid #E0E5E7;border-radius:10px;width:270px;box-shadow:0 8px 24px rgba(0,0,0,0.12);z-index:120;padding:8px;flex-direction:column;gap:3px;">
-              <div style="display:flex;gap:6px;align-items:center;padding:4px 6px 6px;border-bottom:1px solid #EEF1F3;margin-bottom:2px;font-size:10.5px;color:#526058;">
-                <label>DPI <select id="exportPrintDpiSelect" style="border:1px solid #D5DCE0;border-radius:4px;font-size:10.5px;padding:1px 4px;"><option value="300" selected>300</option><option value="600">600</option></select></label>
-                <label>Bleed <select id="exportPrintBleedSelect" style="border:1px solid #D5DCE0;border-radius:4px;font-size:10.5px;padding:1px 4px;"><option value="0" selected>0 mm</option><option value="3">3 mm</option><option value="5">5 mm</option></select></label>
+            <div id="canvaExportDropdown"
+              style="display:none;position:absolute;right:0;top:40px;background:#FFFFFF;border:1px solid #E0E5E7;border-radius:10px;width:270px;box-shadow:0 8px 24px rgba(0,0,0,0.12);z-index:120;padding:8px;flex-direction:column;gap:3px;">
+              <button type="button" id="openProductionExportBtn" class="btn-outline-clean"
+                style="border:1px solid #D8EBAE;background:#E5F4C8;color:#233020;font-weight:700;justify-content:space-between;margin-bottom:4px;">
+                <span>Export Your Design...</span>
+                <span style="font-size:10px;background:#FFFFFF;padding:1px 6px;border-radius:99px;">PRO</span>
+              </button>
+              <div
+                style="display:flex;gap:6px;align-items:center;padding:4px 6px 6px;border-bottom:1px solid #EEF1F3;margin-bottom:2px;font-size:10.5px;color:#526058;">
+                <label>DPI <select id="exportPrintDpiSelect"
+                    style="border:1px solid #D5DCE0;border-radius:4px;font-size:10.5px;padding:1px 4px;">
+                    <option value="300" selected>300</option>
+                    <option value="600">600</option>
+                  </select></label>
+                <label>Bleed <select id="exportPrintBleedSelect"
+                    style="border:1px solid #D5DCE0;border-radius:4px;font-size:10.5px;padding:1px 4px;">
+                    <option value="0" selected>0 mm</option>
+                    <option value="3">3 mm</option>
+                    <option value="5">5 mm</option>
+                  </select></label>
               </div>
-              <button type="button" id="canvaExportPngBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">PNG Print Master</button>
-              <button type="button" id="canvaExportPngTransBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">PNG Transparent</button>
-              <button type="button" id="canvaExportJpgBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">JPG High Resolution</button>
-              <button type="button" id="canvaExportTiffBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">TIFF Print Master (LZW)</button>
-              <button type="button" id="canvaExportSvgBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">SVG Vector (Editable Text)</button>
-              <button type="button" id="canvaExportSvgOutlinedBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">SVG Outlined Curves (Corel)</button>
-              <button type="button" id="canvaExportPdfBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">Vector PDF Print Package</button>
-              <button type="button" id="canvaExportCdrBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;background:#EDF1DF;color:#3E4D1C;">CorelDRAW Exchange (SVG + PDF)</button>
-              <button type="button" id="canvaOpenCorelBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;" disabled title="Requires Windows CorelDRAW Desktop Bridge">Open in CorelDRAW (Bridge)</button>
-              <button type="button" id="canvaDownloadNativeCdrBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;" disabled title="Requires licensed CorelDRAW installation + Windows Bridge">Download Editable CDR</button>
-              <button type="button" id="canvaExportJsonBtn" class="btn-outline-clean" style="border:none;justify-content:flex-start;">Editable Project JSON</button>
+              <button type="button" id="canvaExportPngBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">PNG Print Master</button>
+              <button type="button" id="canvaExportPngTransBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">PNG Transparent</button>
+              <button type="button" id="canvaExportJpgBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">JPG High Resolution</button>
+              <button type="button" id="canvaExportTiffBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">TIFF Print Master (LZW)</button>
+              <button type="button" id="canvaExportSvgBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">SVG Vector (Editable Text)</button>
+              <button type="button" id="canvaExportSvgOutlinedBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">SVG Outlined Curves (Corel)</button>
+              <button type="button" id="canvaExportPdfBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">Vector PDF Print Package</button>
+              <button type="button" id="canvaExportCdrBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;background:#EDF1DF;color:#3E4D1C;">CorelDRAW Exchange (SVG
+                + PDF)</button>
+              <button type="button" id="canvaExportDesignerPkgBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;background:#E7EFCF;color:#20251F;font-weight:600;">Export
+                for CorelDRAW Designer (ZIP)</button>
+              <button type="button" id="canvaOpenCorelBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;" disabled
+                title="Requires Windows CorelDRAW Desktop Bridge">Open in CorelDRAW (Bridge)</button>
+              <button type="button" id="canvaDownloadNativeCdrBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;" disabled
+                title="Requires licensed CorelDRAW installation + Windows Bridge">Download Editable CDR</button>
+              <button type="button" id="canvaExportJsonBtn" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">Editable Project JSON</button>
             </div>
           </div>
 
+          {% if workspace_mode == 'customer' %}
+          <a href="/customer/dashboard" class="btn-outline-clean" style="padding:6px 11px;font-size:12px;text-decoration:none;">
+            <i data-lucide="arrow-left" style="width:14px;height:14px;"></i> Customer Portal
+          </a>
+          <button type="button" class="btn-soft-lime" style="padding:6px 12px;font-size:12px;" onclick="submitStudioProjectForReview()">
+            <i data-lucide="send" style="width:13px;height:13px;"></i> Submit for Review
+          </button>
+          {% else %}
+          <button type="button" class="btn-outline-clean" style="padding:6px 11px;font-size:12px;" onclick="openAdminPlatformModal('customers')" title="Customers, Projects, Approvals & Team">
+            <i data-lucide="users" style="width:14px;height:14px;"></i> Platform
+          </button>
           <button type="button" class="icon-btn" onclick="switchMainView('api-management')" title="API & Job Status">
             <i data-lucide="bell"></i>
           </button>
-          <button type="button" class="user-avatar-btn" onclick="switchMainView('settings')" title="GOMZI NUTRITION Settings">G</button>
+          {% endif %}
+          <div id="adminProfileWrap" style="position:relative;">
+            <button type="button" id="userAvatarBtn" class="user-avatar-btn" onclick="toggleAdminProfileMenu(event)"
+              title="{{ current_user.full_name or current_user.username }}">
+              {{ ((current_user.full_name or current_user.username or 'G')[0]) | upper }}
+            </button>
+            <div id="adminProfileMenu" class="floating-profile-menu" role="menu" aria-label="Account menu" style="display:none;">
+              <div style="display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #E4E9DE;margin-bottom:6px;">
+                <div style="width:36px;height:36px;border-radius:999px;background:#E2F3BC;color:#263321;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  {{ ((current_user.full_name or current_user.username or 'G')[0]) | upper }}
+                </div>
+                <div style="min-width:0;">
+                  <div style="font-size:13.5px;font-weight:700;color:#263321;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ current_user.full_name or current_user.username }}</div>
+                  <div style="font-size:11.5px;color:#697565;word-break:break-all;">{{ current_user.email or current_user.username }}</div>
+                  <span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#EDF6D9;color:#263321;font-size:10.5px;font-weight:700;">{{ current_user.role | replace('_', ' ') }}</span>
+                </div>
+              </div>
+              <button type="button" class="floating-menu-item" role="menuitem" onclick="openAccountModal('profile')"><i data-lucide="user" style="width:15px;height:15px;color:#697565;"></i><span>My Profile</span></button>
+              <button type="button" class="floating-menu-item" role="menuitem" onclick="openAccountModal('password')"><i data-lucide="key-round" style="width:15px;height:15px;color:#697565;"></i><span>Change Password</span></button>
+              <button type="button" class="floating-menu-item" role="menuitem" onclick="openAccountModal('security')"><i data-lucide="shield-check" style="width:15px;height:15px;color:#697565;"></i><span>Security Settings</span></button>
+              <button type="button" class="floating-menu-item" role="menuitem" onclick="openAccountModal('sessions')"><i data-lucide="monitor-smartphone" style="width:15px;height:15px;color:#697565;"></i><span>Active Sessions</span></button>
+              <div style="height:1px;background:#E4E9DE;margin:6px 0;"></div>
+              <button type="button" class="floating-menu-item danger" role="menuitem" onclick="adminLogout()"><i data-lucide="log-out" style="width:15px;height:15px;"></i><span>Logout</span></button>
+            </div>
+          </div>
         </div>
       </header>
+
+      <!-- ====================================================================
+           PRO v2.0 MENU BAR (File | Edit | View | Layout | Object | Effects | Bitmaps | Text | Table | Tools | Window | Help)
+           ==================================================================== -->
+      <nav class="pro-menubar" id="proMenuBar" aria-label="Studio Menu Bar">
+        <div class="pro-menubar-left">
+          <div class="pro-menu-wrap" data-menu="file">
+            <button type="button" class="pro-menu-trigger">File</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="new_doc"><span>New Document</span><span
+                  class="pro-menu-shortcut">Ctrl+N</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_file"><span>Open / Import
+                  Design...</span><span class="pro-menu-shortcut">Ctrl+O</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="save_doc"><span>Save Project</span><span
+                  class="pro-menu-shortcut">Ctrl+S</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="export_png"><span>Export PNG (Print
+                  Master)</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="export_svg"><span>Export SVG
+                  (Editable)</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="export_pdf"><span>Export PDF Print
+                  Package</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="export_tiff"><span>Export TIFF (300/600
+                  DPI)</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="export_designer_zip"><span>Export for
+                  CorelDRAW Designer (ZIP)</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="print_doc"><span>Print Preview...</span><span
+                  class="pro-menu-shortcut">Ctrl+P</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="edit">
+            <button type="button" class="pro-menu-trigger">Edit</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="undo"><span>Undo</span><span
+                  class="pro-menu-shortcut">Ctrl+Z</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="redo"><span>Redo</span><span
+                  class="pro-menu-shortcut">Ctrl+Y</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="cut"><span>Cut</span><span
+                  class="pro-menu-shortcut">Ctrl+X</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="copy"><span>Copy</span><span
+                  class="pro-menu-shortcut">Ctrl+C</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="paste"><span>Paste</span><span
+                  class="pro-menu-shortcut">Ctrl+V</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="duplicate"><span>Duplicate</span><span
+                  class="pro-menu-shortcut">Ctrl+D</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="delete"><span>Delete</span><span
+                  class="pro-menu-shortcut">Del</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="select_all"><span>Select All</span><span
+                  class="pro-menu-shortcut">Ctrl+A</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="find_replace"><span>Find &amp; Replace
+                  Text</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="view">
+            <button type="button" class="pro-menu-trigger">View</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="zoom_fit"><span>Fit Page to Window</span><span
+                  class="pro-menu-shortcut">F4</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="zoom_100"><span>Zoom 100%</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="zoom_in"><span>Zoom In</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="zoom_out"><span>Zoom Out</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_grid"><span>Toggle Grid</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_snap"><span>Toggle Snap to
+                  Objects</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_ocr_boxes"><span>Toggle OCR Text
+                  Boxes</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_3d"><span>Toggle 3D
+                  Preview</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="layout">
+            <button type="button" class="pro-menu-trigger">Layout</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="add_page"><span>Insert Page</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="dup_page"><span>Duplicate Page</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="del_page"><span>Delete Current
+                  Page</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="preset_wrap"><span>Page: 3:1 Wrap Label
+                  (1536x512)</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="preset_a4"><span>Page: A4
+                  Portrait</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="preset_square"><span>Page: 1:1 Square Jar
+                  (1024x1024)</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="object">
+            <button type="button" class="pro-menu-trigger">Object</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="group"><span>Group Objects</span><span
+                  class="pro-menu-shortcut">Ctrl+G</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="ungroup"><span>Ungroup Objects</span><span
+                  class="pro-menu-shortcut">Ctrl+U</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="bring_front"><span>Bring to
+                  Front</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="send_back"><span>Send to Back</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="lock_toggle"><span>Lock / Unlock
+                  Selected</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="align_left"><span>Align Left</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="align_center"><span>Align
+                  Center</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="align_right"><span>Align Right</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="align_middle"><span>Align
+                  Middle</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="effects">
+            <button type="button" class="pro-menu-trigger">Effects</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="effect_shadow"><span>Toggle Drop
+                  Shadow</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="effect_opacity_50"><span>Set 50%
+                  Transparency</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="effect_opacity_100"><span>Restore 100%
+                  Opacity</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="flip_h"><span>Flip Horizontal</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="rotate_90"><span>Rotate 90°
+                  Clockwise</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="bitmaps">
+            <button type="button" class="pro-menu-trigger">Bitmaps</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="ocr_detect"><span>Non-Destructive OCR Detect
+                  Text</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="convert_vector"><span>Trace Bitmap to
+                  Vector</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="restore_original"><span>Restore Original
+                  Artwork</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="text">
+            <button type="button" class="pro-menu-trigger">Text</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="add_artistic_text"><span>Add Artistic
+                  Text</span><span class="pro-menu-shortcut">F8</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="add_paragraph_text"><span>Add Paragraph
+                  Textbox</span></button>
+              <div class="pro-menu-sep"></div>
+              <button type="button" class="pro-menu-action" data-pro-cmd="text_bold"><span>Toggle Bold</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="text_italic"><span>Toggle
+                  Italic</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="text_underline"><span>Toggle
+                  Underline</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="table">
+            <button type="button" class="pro-menu-trigger">Table</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="insert_nutrition_table"><span>Insert Nutrition
+                  Facts Table</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_nutrition_drawer"><span>Open Nutrition
+                  Builder</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="tools">
+            <button type="button" class="pro-menu-trigger">Tools</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_ai_drawer"><span>AI Design
+                  Assistant</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_smart_drawer"><span>Smart Text
+                  Editor</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_brand_drawer"><span>Brand Kit &amp;
+                  Fonts</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_settings"><span>Studio
+                  Settings</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="window">
+            <button type="button" class="pro-menu-trigger">Window</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_left_drawer"><span>Toggle Left Tool
+                  Drawer</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_inspector"><span>Focus Objects / Layers
+                  Inspector</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="toggle_3d"><span>Toggle 3D Packaging
+                  Preview</span></button>
+            </div>
+          </div>
+
+          <div class="pro-menu-wrap" data-menu="help">
+            <button type="button" class="pro-menu-trigger">Help</button>
+            <div class="pro-menu-dropdown">
+              <button type="button" class="pro-menu-action" data-pro-cmd="shortcuts_help"><span>Keyboard
+                  Shortcuts</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="open_help"><span>GOMZI BOB PRO v2.0
+                  Guide</span></button>
+            </div>
+          </div>
+        </div>
+        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag">Engine: Vector +
+          Pixel-Locked OCR</span>
+      </nav>
+
+      <!-- ====================================================================
+           PRO v2.0 STANDARD COMMAND TOOLBAR
+           ==================================================================== -->
+      <div class="pro-std-toolbar" id="proStdToolbar">
+        <button type="button" class="pro-tb-btn" data-pro-cmd="new_doc" title="New Document (Ctrl+N)"><i
+            data-lucide="file-plus"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="open_file" title="Open / Import (Ctrl+O)"><i
+            data-lucide="folder-open"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="save_doc" title="Save (Ctrl+S)"><i
+            data-lucide="save"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="print_doc" title="Print (Ctrl+P)"><i
+            data-lucide="printer"></i></button>
+        <div class="pro-tb-sep"></div>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="open_file" title="Import Artwork / CDR / SVG"><i
+            data-lucide="file-input"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="export_designer_zip" title="Export Designer Package"><i
+            data-lucide="file-output"></i></button>
+        <div class="pro-tb-sep"></div>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="cut" title="Cut (Ctrl+X)"><i
+            data-lucide="scissors"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="copy" title="Copy (Ctrl+C)"><i
+            data-lucide="copy"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="paste" title="Paste (Ctrl+V)"><i
+            data-lucide="clipboard-paste"></i></button>
+        <div class="pro-tb-sep"></div>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="undo" title="Undo (Ctrl+Z)"><i
+            data-lucide="undo-2"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="redo" title="Redo (Ctrl+Y)"><i
+            data-lucide="redo-2"></i></button>
+        <div class="pro-tb-sep"></div>
+        <select class="pro-tb-select" id="proZoomSelect" title="Zoom Level">
+          <option value="fit">Fit Page</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1" selected>100%</option>
+          <option value="1.5">150%</option>
+          <option value="2">200%</option>
+        </select>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="zoom_fit" title="Fit Page (F4)"><i
+            data-lucide="maximize-2"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="zoom_selection" title="Fit Selection"><i
+            data-lucide="focus"></i></button>
+        <div class="pro-tb-sep"></div>
+        <button type="button" class="pro-tb-btn" id="proGridToggleBtn" data-pro-cmd="toggle_grid" title="Toggle Grid"><i
+            data-lucide="grid-3x3"></i></button>
+        <button type="button" class="pro-tb-btn active" id="proSnapToggleBtn" data-pro-cmd="toggle_snap"
+          title="Snap to Objects"><i data-lucide="magnet"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="align_center" title="Align Center"><i
+            data-lucide="align-center-horizontal"></i></button>
+        <button type="button" class="pro-tb-btn" data-pro-cmd="open_settings" title="Settings"><i
+            data-lucide="sliders-horizontal"></i></button>
+        <button type="button" class="pro-ai-assist-btn" id="proAiAssistToggleBtn" data-pro-cmd="open_ai_drawer"><i
+            data-lucide="sparkles" style="width:13px;height:13px;"></i><span>AI Assistant</span></button>
+      </div>
+
+      <!-- ====================================================================
+           PRO v2.0 CONTEXT-SENSITIVE PROPERTY TOOLBAR
+           ==================================================================== -->
+      <div class="pro-prop-bar" id="proPropBar">
+        <!-- Page Properties (when no object selected) -->
+        <div class="pro-prop-group" id="proPropPageGroup">
+          <span class="pro-prop-badge">Page</span>
+          <select class="pro-prop-select" id="proPagePresetSelect" title="Page Preset">
+            <option value="custom">Custom</option>
+            <option value="wrap" selected>3:1 Wrap Label</option>
+            <option value="square">1:1 Jar Square</option>
+            <option value="a4">A4 Portrait</option>
+          </select>
+          <span class="pro-prop-label">W:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proPageWInput" value="1536" />
+          <span class="pro-prop-label">H:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proPageHInput" value="512" />
+          <span class="pro-prop-label">Bleed:</span>
+          <input type="number" step="0.5" min="0" class="pro-prop-input" id="proBleedInput" value="3"
+            style="width:46px;" />
+          <span class="pro-prop-label">Nudge:</span>
+          <input type="number" step="1" min="1" class="pro-prop-input" id="proNudgeInput" value="5"
+            style="width:46px;" />
+        </div>
+
+        <!-- Persistent Units Selector -->
+        <div class="pro-prop-group" id="proPropUnitsGroup">
+          <span class="pro-prop-label">Units:</span>
+          <select class="pro-prop-select" id="proUnitsSelect">
+            <option value="px" selected>pixels</option>
+            <option value="mm">millimeters</option>
+            <option value="cm">centimeters</option>
+            <option value="in">inches</option>
+            <option value="pt">points</option>
+          </select>
+        </div>
+
+        <!-- Object Properties (when object is selected) -->
+        <div class="pro-prop-group" id="proPropObjGroup" style="display:none;">
+          <span class="pro-prop-badge" id="proObjTypeBadge">Object</span>
+          <span class="pro-prop-label">X:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proObjXInput" />
+          <span class="pro-prop-label">Y:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proObjYInput" />
+          <span class="pro-prop-label">W:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proObjWInput" />
+          <span class="pro-prop-label">H:</span>
+          <input type="number" step="0.1" class="pro-prop-input" id="proObjHInput" />
+          <span class="pro-prop-label">Angle:</span>
+          <input type="number" step="1" class="pro-prop-input" id="proObjAngleInput" style="width:50px;" />
+          <span class="pro-prop-label">Fill:</span>
+          <input type="color" id="proObjFillInput" value="#788D43"
+            style="width:24px;height:22px;border:1px solid #DADDD5;border-radius:4px;padding:0;cursor:pointer;" />
+          <span class="pro-prop-label">Stroke:</span>
+          <input type="color" id="proObjStrokeInput" value="#142D19"
+            style="width:24px;height:22px;border:1px solid #DADDD5;border-radius:4px;padding:0;cursor:pointer;" />
+          <input type="number" step="0.5" min="0" class="pro-prop-input" id="proObjStrokeWInput" value="0"
+            style="width:44px;" title="Outline Width" />
+          <span class="pro-prop-label">Opacity:</span>
+          <input type="number" min="0" max="100" class="pro-prop-input" id="proObjOpacityInput" value="100"
+            style="width:48px;" />
+          <span class="pro-prop-label" id="proObjRadiusLabel" style="display:none;">R:</span>
+          <input type="number" min="0" class="pro-prop-input" id="proObjRadiusInput" value="0"
+            style="width:44px;display:none;" title="Corner Radius" />
+        </div>
+
+        <!-- Text-specific sub-group -->
+        <div class="pro-prop-group" id="proPropTextGroup" style="display:none;">
+          <div class="pro-tb-sep"></div>
+          <select class="pro-prop-select" id="proTextFontSelect" style="max-width:120px;">
+            <option value="Montserrat">Montserrat</option>
+            <option value="Inter">Inter</option>
+            <option value="Oswald">Oswald</option>
+            <option value="Anton">Anton</option>
+            <option value="Bebas Neue">Bebas Neue</option>
+            <option value="Cinzel">Cinzel</option>
+          </select>
+          <input type="number" min="6" max="260" class="pro-prop-input" id="proTextSizeInput" value="24"
+            style="width:48px;" />
+          <button type="button" class="pro-tb-btn" id="proTextBoldBtn" title="Bold"><b>B</b></button>
+          <button type="button" class="pro-tb-btn" id="proTextItalicBtn" title="Italic"><i>I</i></button>
+          <button type="button" class="pro-tb-btn" id="proTextUnderBtn" title="Underline"><u>U</u></button>
+        </div>
+      </div>
 
       <!-- MAIN MULTIPAGE VIEWPORT -->
       <main class="app-main">
@@ -160,17 +652,30 @@
 
             <!-- REGION 3: VERTICAL EDITING TOOL RAIL -->
             <nav class="tool-rail" id="studioToolRail">
-              <button type="button" class="rail-btn active" data-drawer="aitools" title="AI Tools & Generation"><i data-lucide="wand-2"></i><span>AI Tools</span></button>
-              <button type="button" class="rail-btn" data-drawer="import" title="Import Label / CDR / SVG"><i data-lucide="upload"></i><span>Import</span></button>
-              <button type="button" class="rail-btn" data-drawer="text" title="Typography & Headings"><i data-lucide="type"></i><span>Text</span></button>
-              <button type="button" class="rail-btn" data-drawer="images" title="Barcode & Stickers"><i data-lucide="image"></i><span>Images</span></button>
-              <button type="button" class="rail-btn" data-drawer="shapes" title="Vector Shapes"><i data-lucide="shapes"></i><span>Shapes</span></button>
-              <button type="button" class="rail-btn" data-drawer="brand" title="Merchant Brand Kit"><i data-lucide="award"></i><span>Brand Kit</span></button>
-              <button type="button" class="rail-btn" data-drawer="layers" title="Canvas Layers Stack"><i data-lucide="layers"></i><span>Layers</span></button>
-              <button type="button" class="rail-btn" data-drawer="nutrition" title="Nutrition & Regulatory"><i data-lucide="table-2"></i><span>Nutrition</span></button>
-              <button type="button" class="rail-btn" data-drawer="background" title="Canvas Background"><i data-lucide="palette"></i><span>Background</span></button>
-              <button type="button" class="rail-btn" data-drawer="uploads" title="Media Gallery"><i data-lucide="folder-up"></i><span>Uploads</span></button>
-              <button type="button" class="rail-btn" data-drawer="history" title="Edit History"><i data-lucide="history"></i><span>History</span></button>
+              <button type="button" class="rail-btn active" data-drawer="aitools" title="AI Tools & Generation"><i
+                  data-lucide="wand-2"></i><span>AI Tools</span></button>
+              <button type="button" class="rail-btn" data-drawer="smartedit" title="Smart Text Edit Tools"><i
+                  data-lucide="scan-text"></i><span>Smart Edit</span></button>
+              <button type="button" class="rail-btn" data-drawer="import" title="Import Label / CDR / SVG"><i
+                  data-lucide="upload"></i><span>Import</span></button>
+              <button type="button" class="rail-btn" data-drawer="text" title="Typography & Headings"><i
+                  data-lucide="type"></i><span>Text</span></button>
+              <button type="button" class="rail-btn" data-drawer="images" title="Barcode & Stickers"><i
+                  data-lucide="image"></i><span>Images</span></button>
+              <button type="button" class="rail-btn" data-drawer="shapes" title="Vector Shapes"><i
+                  data-lucide="shapes"></i><span>Shapes</span></button>
+              <button type="button" class="rail-btn" data-drawer="brand" title="Merchant Brand Kit"><i
+                  data-lucide="award"></i><span>Brand Kit</span></button>
+              <button type="button" class="rail-btn" data-drawer="layers" title="Canvas Layers Stack"><i
+                  data-lucide="layers"></i><span>Layers</span></button>
+              <button type="button" class="rail-btn" data-drawer="nutrition" title="Nutrition & Regulatory"><i
+                  data-lucide="table-2"></i><span>Nutrition</span></button>
+              <button type="button" class="rail-btn" data-drawer="background" title="Canvas Background"><i
+                  data-lucide="palette"></i><span>Background</span></button>
+              <button type="button" class="rail-btn" data-drawer="uploads" title="Media Gallery"><i
+                  data-lucide="folder-up"></i><span>Uploads</span></button>
+              <button type="button" class="rail-btn" data-drawer="history" title="Edit History"><i
+                  data-lucide="history"></i><span>History</span></button>
             </nav>
 
             <!-- REGION 4: CONTEXTUAL AI & TOOLS PANEL -->
@@ -180,7 +685,8 @@
               <div class="drawer-view active" id="drawerAiTools">
                 <div class="drawer-header">
                   <span class="drawer-title"><i data-lucide="sparkles"></i>AI Design Assistant</span>
-                  <button type="button" class="drawer-collapse-btn" title="Collapse Panel"><i data-lucide="panel-left-close" style="width:15px;height:15px;"></i></button>
+                  <button type="button" class="drawer-collapse-btn" title="Collapse Panel"><i
+                      data-lucide="panel-left-close" style="width:15px;height:15px;"></i></button>
                 </div>
 
                 <!-- Primary Mode Tabs + Secondary Edit Tools -->
@@ -214,13 +720,15 @@
                 </div>
 
                 <!-- Mode-Specific Targets for Edit/Remove/Add/Replace/Perfect Text -->
-                <div id="aiEditTargetFieldsWrap" style="display:none;flex-direction:column;gap:8px;background:#FAF8F1;border:1px solid #DFDEC7;border-radius:8px;padding:9px;">
+                <div id="aiEditTargetFieldsWrap"
+                  style="display:none;flex-direction:column;gap:8px;background:#FAF8F1;border:1px solid #DFDEC7;border-radius:8px;padding:9px;">
                   <div id="aiEditTargetInputGroup">
                     <label class="field-label" id="aiEditTargetLabel" for="aiEditTargetInput">Target Element</label>
                     <input id="aiEditTargetInput" class="studio-input" placeholder="e.g. Belgian Chocolate badge" />
                   </div>
                   <div id="aiEditReplaceInputGroup">
-                    <label class="field-label" id="aiEditReplaceLabel" for="aiEditReplaceInput">Replacement / New Element</label>
+                    <label class="field-label" id="aiEditReplaceLabel" for="aiEditReplaceInput">Replacement / New
+                      Element</label>
                     <input id="aiEditReplaceInput" class="studio-input" placeholder="e.g. Alphonso Mango badge" />
                   </div>
                 </div>
@@ -230,7 +738,8 @@
                   <div>
                     <div class="field-label">
                       <span>Describe your design</span>
-                      <select id="aiLanguageSelect" style="border:1px solid #E0E5E7;border-radius:4px;font-size:10px;padding:1px 4px;background:#F5F6F8;">
+                      <select id="aiLanguageSelect"
+                        style="border:1px solid #E0E5E7;border-radius:4px;font-size:10px;padding:1px 4px;background:#F5F6F8;">
                         <option value="gu-IN" selected>Gujarati (gu-IN)</option>
                         <option value="hi-IN">Hindi (hi-IN)</option>
                         <option value="en-IN">English (IN)</option>
@@ -238,37 +747,50 @@
                       </select>
                     </div>
                     <div class="prompt-box-wrap">
-                      <textarea id="aiPromptInput" class="prompt-textarea" placeholder="Create a premium whey protein label for GOMZI NUTRITION, Belgian Chocolate flavour, 1 kg, modern bold look with soft cream and green theme. Or speak in Gujarati / Hindi..."></textarea>
+                      <textarea id="aiPromptInput" class="prompt-textarea"
+                        placeholder="Create a premium whey protein label for GOMZI NUTRITION, Belgian Chocolate flavour, 1 kg, modern bold look with soft cream and green theme. Or speak in Gujarati / Hindi..."></textarea>
                       <input type="hidden" id="canvaAiPromptInput" />
                       <button type="button" id="canvaAiPromptBtn" style="display:none;"></button>
                       <div class="prompt-box-footer">
                         <div style="display:flex;gap:4px;">
-                          <button type="button" id="btnClearPrompt" class="icon-btn" style="width:24px;height:24px;" title="Clear Prompt"><i data-lucide="eraser" style="width:13px;height:13px;"></i></button>
-                          <button type="button" id="btnCopyPrompt" class="icon-btn" style="width:24px;height:24px;" title="Copy Prompt"><i data-lucide="copy" style="width:13px;height:13px;"></i></button>
+                          <button type="button" id="btnClearPrompt" class="icon-btn" style="width:24px;height:24px;"
+                            title="Clear Prompt"><i data-lucide="eraser" style="width:13px;height:13px;"></i></button>
+                          <button type="button" id="btnCopyPrompt" class="icon-btn" style="width:24px;height:24px;"
+                            title="Copy Prompt"><i data-lucide="copy" style="width:13px;height:13px;"></i></button>
                         </div>
-                        <button type="button" id="btnVoiceInput" class="mic-inline-btn" title="Voice-to-Prompt Microphone"><i data-lucide="mic" style="width:14px;height:14px;"></i></button>
+                        <button type="button" id="btnVoiceInput" class="mic-inline-btn"
+                          title="Voice-to-Prompt Microphone"><i data-lucide="mic"
+                            style="width:14px;height:14px;"></i></button>
                       </div>
                     </div>
                   </div>
 
                   <!-- Live Voice Recording Status -->
-                  <div id="voiceRecordingTray" style="display:none;flex-direction:column;gap:5px;background:#FDECEC;border:1px solid #F5BDBD;border-radius:8px;padding:8px;">
+                  <div id="voiceRecordingTray"
+                    style="display:none;flex-direction:column;gap:5px;background:#FDECEC;border:1px solid #F5BDBD;border-radius:8px;padding:8px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;">
                       <span style="font-size:11px;font-weight:700;color:#9B2C2C;">Recording active...</span>
                       <div style="display:flex;gap:4px;">
-                        <button type="button" id="btnStopVoice" class="btn-olive-primary" style="padding:2px 7px;font-size:10px;background:#D65D5D;">Stop</button>
-                        <button type="button" id="btnCancelVoice" class="btn-outline-clean" style="padding:2px 6px;font-size:10px;">Cancel</button>
-                        <button type="button" id="btnClearTranscript" class="btn-outline-clean" style="padding:2px 6px;font-size:10px;">Clear</button>
+                        <button type="button" id="btnStopVoice" class="btn-olive-primary"
+                          style="padding:2px 7px;font-size:10px;background:#D65D5D;">Stop</button>
+                        <button type="button" id="btnCancelVoice" class="btn-outline-clean"
+                          style="padding:2px 6px;font-size:10px;">Cancel</button>
+                        <button type="button" id="btnClearTranscript" class="btn-outline-clean"
+                          style="padding:2px 6px;font-size:10px;">Clear</button>
                       </div>
                     </div>
-                    <div id="interimTranscript" style="font-size:11px;color:#202820;font-style:italic;">Listening...</div>
+                    <div id="interimTranscript" style="font-size:11px;color:#202820;font-style:italic;">Listening...
+                    </div>
                   </div>
 
                   <!-- Reference Attachments -->
                   <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                    <button type="button" id="btnAttachCanvas" class="btn-outline-clean" style="padding:4px 7px;font-size:10.5px;">Use Current Artwork</button>
-                    <button type="button" id="btnAttachLogo" class="btn-outline-clean" style="padding:4px 7px;font-size:10.5px;">Brand Logo</button>
-                    <button type="button" id="btnAttachUpload" class="btn-outline-clean" style="padding:4px 7px;font-size:10.5px;">Reference</button>
+                    <button type="button" id="btnAttachCanvas" class="btn-outline-clean"
+                      style="padding:4px 7px;font-size:10.5px;">Use Current Artwork</button>
+                    <button type="button" id="btnAttachLogo" class="btn-outline-clean"
+                      style="padding:4px 7px;font-size:10.5px;">Brand Logo</button>
+                    <button type="button" id="btnAttachUpload" class="btn-outline-clean"
+                      style="padding:4px 7px;font-size:10.5px;">Reference</button>
                     <input type="file" id="aiReferenceFileInput" accept="image/*" style="display:none;" />
                   </div>
                   <div id="aiAttachmentsThumbnails" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
@@ -280,14 +802,18 @@
                   </button>
 
                   <!-- Review Card -->
-                  <div id="aiEnhancedReviewCard" style="display:none;flex-direction:column;gap:6px;background:#EDF1DF;border:1px solid #C4D29F;border-radius:8px;padding:9px;">
+                  <div id="aiEnhancedReviewCard"
+                    style="display:none;flex-direction:column;gap:6px;background:#EDF1DF;border:1px solid #C4D29F;border-radius:8px;padding:9px;">
                     <div style="font-size:11px;font-weight:700;color:#3E4D1C;">Enhanced Flat 2D Packaging Prompt</div>
                     <div id="aiOriginalTranscriptPreview" style="font-size:10px;color:#68736D;"></div>
                     <div id="aiDetectedPills" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
-                    <textarea id="aiReviewPromptTextarea" rows="4" class="studio-input" style="font-size:11px;"></textarea>
+                    <textarea id="aiReviewPromptTextarea" rows="4" class="studio-input"
+                      style="font-size:11px;"></textarea>
                     <div style="display:flex;gap:6px;justify-content:flex-end;">
-                      <button type="button" id="btnDismissEnhancedReview" class="btn-outline-clean" style="padding:4px 8px;font-size:10.5px;">Keep Original</button>
-                      <button type="button" id="btnApplyEnhancedPrompt" class="btn-olive-primary" style="padding:4px 10px;font-size:10.5px;">Apply Prompt</button>
+                      <button type="button" id="btnDismissEnhancedReview" class="btn-outline-clean"
+                        style="padding:4px 8px;font-size:10.5px;">Keep Original</button>
+                      <button type="button" id="btnApplyEnhancedPrompt" class="btn-olive-primary"
+                        style="padding:4px 10px;font-size:10.5px;">Apply Prompt</button>
                     </div>
                   </div>
                 </div>
@@ -310,21 +836,31 @@
                 <div id="aiCustomDimsWrap" style="display:none;grid-template-columns:1fr 1fr 64px;gap:5px;">
                   <input type="number" id="aiCustomWidthInput" class="studio-input" value="315" placeholder="Width" />
                   <input type="number" id="aiCustomHeightInput" class="studio-input" value="110" placeholder="Height" />
-                  <select id="aiCustomUnitSelect" class="studio-select" style="padding:5px;"><option value="mm">mm</option><option value="cm">cm</option><option value="in">in</option></select>
+                  <select id="aiCustomUnitSelect" class="studio-select" style="padding:5px;">
+                    <option value="mm">mm</option>
+                    <option value="cm">cm</option>
+                    <option value="in">in</option>
+                  </select>
                 </div>
 
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div>
                     <label class="field-label" for="aiOutputsSelect">Outputs</label>
-                    <select id="aiOutputsSelect" class="studio-select"><option value="1">1</option></select>
+                    <select id="aiOutputsSelect" class="studio-select">
+                      <option value="1">1</option>
+                    </select>
                   </div>
                   <div>
                     <label class="field-label" for="aiQualitySelect">Quality</label>
-                    <select id="aiQualitySelect" class="studio-select"><option value="High">High</option><option value="Standard">Standard</option></select>
+                    <select id="aiQualitySelect" class="studio-select">
+                      <option value="High">High</option>
+                      <option value="Standard">Standard</option>
+                    </select>
                   </div>
                 </div>
 
-                <button type="button" id="btnGenerateArtwork" class="btn-olive-primary" style="width:100%;padding:10px 14px;font-size:12.5px;">
+                <button type="button" id="btnGenerateArtwork" class="btn-olive-primary"
+                  style="width:100%;padding:10px 14px;font-size:12.5px;">
                   <i data-lucide="sparkles" style="width:15px;height:15px;"></i>
                   <span id="btnGenerateArtworkLabel">Generate Design</span>
                 </button>
@@ -333,16 +869,25 @@
                 <div style="border-top:1px solid #E0E5E7;padding-top:10px;">
                   <div class="field-label">Extraction &amp; Clean Plate Tools</div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                    <button type="button" id="canvaToolGrabTextBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Grab Text</button>
-                    <button type="button" id="canvaToolConvertVectorBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Convert to Vector</button>
-                    <button type="button" id="canvaToolMagicGrabBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Grab Object</button>
-                    <button type="button" id="canvaToolCleanPlateBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Background Repair</button>
-                    <button type="button" id="canvaToolBgRemoverBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">BG Remover</button>
-                    <button type="button" id="canvaToolMagicEraserBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Magic Eraser</button>
-                    <button type="button" id="canvaToolUpscaleBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;">Upscale 2x</button>
-                    <button type="button" id="canvaToolRestoreOriginalBtn" class="btn-outline-clean" style="justify-content:center;font-size:11px;grid-column:span 2;">Restore Original</button>
+                    <button type="button" id="canvaToolGrabTextBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Grab Text</button>
+                    <button type="button" id="canvaToolConvertVectorBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Convert to Vector</button>
+                    <button type="button" id="canvaToolMagicGrabBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Grab Object</button>
+                    <button type="button" id="canvaToolCleanPlateBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Background Repair</button>
+                    <button type="button" id="canvaToolBgRemoverBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">BG Remover</button>
+                    <button type="button" id="canvaToolMagicEraserBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Magic Eraser</button>
+                    <button type="button" id="canvaToolUpscaleBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;">Upscale 2x</button>
+                    <button type="button" id="canvaToolRestoreOriginalBtn" class="btn-outline-clean"
+                      style="justify-content:center;font-size:11px;grid-column:span 2;">Restore Original</button>
                   </div>
-                  <div id="grabTextReviewBox" style="display:none;margin-top:8px;background:#EDF1DF;border:1px solid #C4D29F;border-radius:6px;padding:8px;font-size:11px;color:#3E4D1C;">
+                  <div id="grabTextReviewBox"
+                    style="display:none;margin-top:8px;background:#EDF1DF;border:1px solid #C4D29F;border-radius:6px;padding:8px;font-size:11px;color:#3E4D1C;">
                     Double-click any vector text directly on the canvas to edit inline.
                   </div>
                 </div>
@@ -350,30 +895,37 @@
 
               <!-- DRAWER 2: IMPORT & MEDIA (Upload Full Label vs Import CDR vs Add Sticker) -->
               <div class="drawer-view" id="drawerImport">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="upload"></i>Import Label &amp; Designs</span></div>
-                <button type="button" id="btnUploadFullLabel" class="btn-olive-primary" style="width:100%;padding:10px;justify-content:flex-start;">
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="upload"></i>Import Label &amp;
+                    Designs</span></div>
+                <button type="button" id="btnUploadFullLabel" class="btn-soft-lime"
+                  style="width:100%;padding:10px;justify-content:flex-start;">
                   <i data-lucide="image" style="width:16px;height:16px;"></i>
                   <div style="text-align:left;">
                     <div>Upload Full Label</div>
-                    <div style="font-size:10px;opacity:0.85;font-weight:400;">Replaces current artwork &amp; preserves aspect ratio</div>
+                    <div class="btn-soft-lime-sub">Replaces current artwork &amp; preserves aspect ratio</div>
                   </div>
                 </button>
-                <input type="file" id="inputUploadFullLabel" accept="image/*,.tif,.tiff" style="display:none;" />
+                <input type="file" id="inputUploadFullLabel" accept="image/*,.tif,.tiff,.bmp" style="display:none;" />
 
-                <button type="button" id="btnDrawerImportVector" class="btn-outline-clean" style="width:100%;padding:10px;justify-content:flex-start;">
+                <button type="button" id="btnDrawerImportVector" class="btn-outline-clean"
+                  style="width:100%;padding:10px;justify-content:flex-start;">
                   <i data-lucide="file-code" style="width:16px;height:16px;color:#74883D;"></i>
                   <div style="text-align:left;">
                     <div>Import CDR / SVG / PDF / AI</div>
-                    <div style="font-size:10px;color:#68736D;font-weight:400;">Extracts editable layers &amp; metadata</div>
+                    <div style="font-size:10px;color:#68736D;font-weight:400;">Extracts editable layers &amp; metadata
+                    </div>
                   </div>
                 </button>
-                <input type="file" id="universalDesignFileInput" accept=".cdr,.svg,.pdf,.ai,.eps,.png,.jpg,.jpeg,.webp,.tif,.tiff,.json" style="display:none;" />
+                <input type="file" id="universalDesignFileInput"
+                  accept=".cdr,.svg,.pdf,.ai,.eps,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.json" style="display:none;" />
 
-                <button type="button" id="btnAddSticker" class="btn-outline-clean" style="width:100%;padding:10px;justify-content:flex-start;">
+                <button type="button" id="btnAddSticker" class="btn-outline-clean"
+                  style="width:100%;padding:10px;justify-content:flex-start;">
                   <i data-lucide="plus-square" style="width:16px;height:16px;"></i>
                   <div style="text-align:left;">
                     <div>Add Image or Sticker Layer</div>
-                    <div style="font-size:10px;color:#68736D;font-weight:400;">Inserts graphic onto existing design</div>
+                    <div style="font-size:10px;color:#68736D;font-weight:400;">Inserts graphic onto existing design
+                    </div>
                   </div>
                 </button>
                 <input type="file" id="canvaDrawerUploadInput" accept="image/*" style="display:none;" />
@@ -382,32 +934,43 @@
               <!-- DRAWER 3: TEXT -->
               <div class="drawer-view" id="drawerText">
                 <div class="drawer-header"><span class="drawer-title"><i data-lucide="type"></i>Typography</span></div>
-                <button type="button" id="canvaAddHeadingBtn" class="btn-outline-clean" style="justify-content:flex-start;font-size:15px;font-weight:800;">+ Add Heading</button>
-                <button type="button" id="canvaAddSubheadingBtn" class="btn-outline-clean" style="justify-content:flex-start;font-size:13px;font-weight:700;">+ Add Subheading</button>
-                <button type="button" id="canvaAddBodyBtn" class="btn-outline-clean" style="justify-content:flex-start;font-size:12px;">+ Add Body Text</button>
+                <button type="button" id="canvaAddHeadingBtn" class="btn-outline-clean"
+                  style="justify-content:flex-start;font-size:15px;font-weight:800;">+ Add Heading</button>
+                <button type="button" id="canvaAddSubheadingBtn" class="btn-outline-clean"
+                  style="justify-content:flex-start;font-size:13px;font-weight:700;">+ Add Subheading</button>
+                <button type="button" id="canvaAddBodyBtn" class="btn-outline-clean"
+                  style="justify-content:flex-start;font-size:12px;">+ Add Body Text</button>
               </div>
 
               <!-- DRAWER 4: IMAGES & BARCODE -->
               <div class="drawer-view" id="drawerImages">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="image"></i>Images &amp; Barcode</span></div>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="image"></i>Images &amp;
+                    Barcode</span></div>
                 <div>
                   <label class="field-label" for="barcodeValueInput">EAN / CODE128 Barcode</label>
                   <div style="display:flex;gap:6px;">
                     <input id="barcodeValueInput" class="studio-input" value="8901234567890" />
-                    <button type="button" id="btnInsertBarcode" class="btn-olive-primary" style="padding:6px 10px;">Add</button>
+                    <button type="button" id="btnInsertBarcode" class="btn-olive-primary"
+                      style="padding:6px 10px;">Add</button>
                   </div>
                 </div>
-                <button type="button" class="btn-outline-clean" onclick="document.getElementById('btnAddSticker').click()">Upload Graphic Layer</button>
+                <button type="button" class="btn-outline-clean"
+                  onclick="document.getElementById('btnAddSticker').click()">Upload Graphic Layer</button>
               </div>
 
               <!-- DRAWER 5: SHAPES -->
               <div class="drawer-view" id="drawerShapes">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="shapes"></i>Vector Shapes</span></div>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="shapes"></i>Vector Shapes</span>
+                </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <button type="button" id="shapeAddRectBtn" class="btn-outline-clean" style="justify-content:center;">Rectangle</button>
-                  <button type="button" id="shapeAddCircleBtn" class="btn-outline-clean" style="justify-content:center;">Circle Badge</button>
-                  <button type="button" id="shapeAddBadgeBtn" class="btn-outline-clean" style="justify-content:center;">Flavour Pill</button>
-                  <button type="button" id="shapeAddDividerBtn" class="btn-outline-clean" style="justify-content:center;">Divider Line</button>
+                  <button type="button" id="shapeAddRectBtn" class="btn-outline-clean"
+                    style="justify-content:center;">Rectangle</button>
+                  <button type="button" id="shapeAddCircleBtn" class="btn-outline-clean"
+                    style="justify-content:center;">Circle Badge</button>
+                  <button type="button" id="shapeAddBadgeBtn" class="btn-outline-clean"
+                    style="justify-content:center;">Flavour Pill</button>
+                  <button type="button" id="shapeAddDividerBtn" class="btn-outline-clean"
+                    style="justify-content:center;">Divider Line</button>
                 </div>
               </div>
 
@@ -421,17 +984,33 @@
                     <button type="button" id="canvaInsertBrandNameBtn" class="btn-olive-primary">Insert</button>
                   </div>
                 </div>
-                <div style="background:#FAF8F1;border:1px dashed #CBD3D6;border-radius:8px;padding:12px;text-align:center;">
-                  <img id="brandLogoPreviewImg" src="/static/assets/gomzi_logo.svg" style="max-height:54px;max-width:170px;object-fit:contain;" />
+                <div
+                  style="background:#FAF8F1;border:1px dashed #CBD3D6;border-radius:8px;padding:12px;text-align:center;">
+                  <img id="brandLogoPreviewImg" src="/static/assets/gomzi_logo.svg"
+                    style="max-height:54px;max-width:170px;object-fit:contain;" />
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                  <label class="btn-outline-clean" style="justify-content:center;cursor:pointer;">Upload Logo<input type="file" id="canvaUploadBrandLogoInput" accept="image/*" style="display:none;" /></label>
-                  <button type="button" id="canvaRestoreFactoryLogoBtn" class="btn-outline-clean" style="justify-content:center;">Restore Official</button>
+                  <label class="btn-outline-clean" style="justify-content:center;cursor:pointer;">Upload Logo<input
+                      type="file" id="canvaUploadBrandLogoInput" accept="image/*" style="display:none;" /></label>
+                  <button type="button" id="canvaRestoreFactoryLogoBtn" class="btn-outline-clean"
+                    style="justify-content:center;">Restore Official</button>
                 </div>
-                <div class="slider-row"><div class="slider-label-row"><span>Position X</span><span id="canvaBrandLogoPosXVal">668 px</span></div><input type="range" id="canvaBrandLogoPosXSlider" min="5" max="95" value="44" /></div>
-                <div class="slider-row"><div class="slider-label-row"><span>Position Y</span><span id="canvaBrandLogoPosYVal">36 px</span></div><input type="range" id="canvaBrandLogoPosYSlider" min="5" max="95" value="10" /></div>
-                <div class="slider-row"><div class="slider-label-row"><span>Logo Size</span><span id="canvaBrandLogoSizeVal">150 px</span></div><input type="range" id="canvaBrandLogoSizeSlider" min="40" max="280" value="150" /></div>
-                <div class="slider-row"><div class="slider-label-row"><span>Rotation</span><span id="canvaBrandLogoRotVal">0°</span></div><input type="range" id="canvaBrandLogoRotSlider" min="-180" max="180" value="0" /></div>
+                <div class="slider-row">
+                  <div class="slider-label-row"><span>Position X</span><span id="canvaBrandLogoPosXVal">668 px</span>
+                  </div><input type="range" id="canvaBrandLogoPosXSlider" min="5" max="95" value="44" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-label-row"><span>Position Y</span><span id="canvaBrandLogoPosYVal">36 px</span>
+                  </div><input type="range" id="canvaBrandLogoPosYSlider" min="5" max="95" value="10" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-label-row"><span>Logo Size</span><span id="canvaBrandLogoSizeVal">150 px</span>
+                  </div><input type="range" id="canvaBrandLogoSizeSlider" min="40" max="280" value="150" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-label-row"><span>Rotation</span><span id="canvaBrandLogoRotVal">0°</span></div>
+                  <input type="range" id="canvaBrandLogoRotSlider" min="-180" max="180" value="0" />
+                </div>
               </div>
 
               <!-- DRAWER 7: LAYERS -->
@@ -442,15 +1021,18 @@
                 </div>
                 <input id="layersSearchInput" class="studio-input" placeholder="Search layers..." />
                 <div style="display:flex;gap:6px;">
-                  <button type="button" id="layerBringForwardBtn" class="btn-outline-clean" style="flex:1;justify-content:center;">Bring Forward</button>
-                  <button type="button" id="layerSendBackwardBtn" class="btn-outline-clean" style="flex:1;justify-content:center;">Send Backward</button>
+                  <button type="button" id="layerBringForwardBtn" class="btn-outline-clean"
+                    style="flex:1;justify-content:center;">Bring Forward</button>
+                  <button type="button" id="layerSendBackwardBtn" class="btn-outline-clean"
+                    style="flex:1;justify-content:center;">Send Backward</button>
                 </div>
                 <div id="canvaLayersListContainer" style="display:flex;flex-direction:column;gap:5px;"></div>
               </div>
 
               <!-- DRAWER 8: NUTRITION -->
               <div class="drawer-view" id="drawerNutrition">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="table-2"></i>Nutrition Facts</span></div>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="table-2"></i>Nutrition
+                    Facts</span></div>
                 <label class="field-label">Serving Size</label>
                 <input id="nutServingSizeInput" class="studio-input" value="1 Scoop (33g)" />
                 <label class="field-label">Servings Per Container</label>
@@ -460,19 +1042,27 @@
 Protein: -- g
 Carbohydrate: -- g
 Total Fat: -- g</textarea>
-                <button type="button" id="canvaAddNutritionTableBtn" class="btn-olive-primary" style="width:100%;">Insert Editable Table</button>
-                <button type="button" id="canvaAddVegBtn" class="btn-outline-clean" style="width:100%;justify-content:center;">Insert Vegetarian Mark</button>
+                <button type="button" id="canvaAddNutritionTableBtn" class="btn-olive-primary"
+                  style="width:100%;">Insert Editable Table</button>
+                <button type="button" id="canvaAddVegBtn" class="btn-outline-clean"
+                  style="width:100%;justify-content:center;">Insert Vegetarian Mark</button>
               </div>
 
               <!-- DRAWER 9: BACKGROUND -->
               <div class="drawer-view" id="drawerBackground">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="palette"></i>Background</span></div>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="palette"></i>Background</span>
+                </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#FAF8F1" style="background:#FAF8F1;width:30px;height:30px;" title="Warm Cream"></button>
-                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#FFFFFF" style="background:#FFFFFF;width:30px;height:30px;" title="Pure White"></button>
-                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#181A1C" style="background:#181A1C;width:30px;height:30px;" title="Obsidian Black"></button>
-                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#25372A" style="background:#25372A;width:30px;height:30px;" title="Forest Green"></button>
-                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#EDF1DF" style="background:#EDF1DF;width:30px;height:30px;" title="Soft Olive"></button>
+                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#FAF8F1"
+                    style="background:#FAF8F1;width:30px;height:30px;" title="Warm Cream"></button>
+                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#FFFFFF"
+                    style="background:#FFFFFF;width:30px;height:30px;" title="Pure White"></button>
+                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#181A1C"
+                    style="background:#181A1C;width:30px;height:30px;" title="Obsidian Black"></button>
+                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#25372A"
+                    style="background:#25372A;width:30px;height:30px;" title="Forest Green"></button>
+                  <button type="button" class="color-dot-preview bg-color-btn" data-bg="#EDF1DF"
+                    style="background:#EDF1DF;width:30px;height:30px;" title="Soft Olive"></button>
                 </div>
                 <label class="field-label">Studio Background Texture</label>
                 <select id="bgStudioPresetSelect" class="studio-select">
@@ -485,51 +1075,172 @@ Total Fat: -- g</textarea>
 
               <!-- DRAWER 10: UPLOADS GALLERY -->
               <div class="drawer-view" id="drawerUploads">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="folder-up"></i>Session Uploads</span></div>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="folder-up"></i>Session
+                    Uploads</span></div>
                 <div id="uploadsGalleryGrid" style="display:flex;flex-direction:column;gap:8px;"></div>
               </div>
 
               <!-- DRAWER 11: HISTORY -->
               <div class="drawer-view" id="drawerHistory">
-                <div class="drawer-header"><span class="drawer-title"><i data-lucide="history"></i>Edit History</span></div>
-                <p style="font-size:11.5px;color:#68736D;">Use Undo / Redo in the top bar or press Ctrl+Z / Ctrl+Y to step through live canvas edits.</p>
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="history"></i>Edit History</span>
+                </div>
+                <p style="font-size:11.5px;color:#68736D;">Use Undo / Redo in the top bar or press Ctrl+Z / Ctrl+Y to
+                  step through live canvas edits.</p>
                 <div style="display:flex;gap:8px;">
-                  <button type="button" class="btn-outline-clean" style="flex:1;justify-content:center;" onclick="undoCanvas()">Undo</button>
-                  <button type="button" class="btn-outline-clean" style="flex:1;justify-content:center;" onclick="redoCanvas()">Redo</button>
+                  <button type="button" class="btn-outline-clean" style="flex:1;justify-content:center;"
+                    onclick="undoCanvas()">Undo</button>
+                  <button type="button" class="btn-outline-clean" style="flex:1;justify-content:center;"
+                    onclick="redoCanvas()">Redo</button>
+                </div>
+              </div>
+
+              <!-- DRAWER 12: SMART EDIT TOOLS & LAYER VIEW -->
+              <div class="drawer-view" id="drawerSmartEdit">
+                <div class="drawer-header"><span class="drawer-title"><i data-lucide="scan-text"></i>Smart Edit
+                    Tools</span></div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  <button type="button" id="smartToolEditTextBtn" class="btn-olive-primary"
+                    style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Edit Text</button>
+                  <button type="button" id="smartToolFindReplaceBtn" class="btn-outline-clean"
+                    style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Find &amp; Replace</button>
+                  <button type="button" id="smartToolToggleRegionsBtn" class="btn-outline-clean"
+                    style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Show Text Regions</button>
+                  <button type="button" id="smartToolDetectOcrBtn" class="btn-outline-clean"
+                    style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Detect Text (OCR)</button>
+                  <button type="button" id="smartToolRestoreOriginalBtn" class="btn-outline-clean"
+                    style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Restore Original</button>
+                  <button type="button" id="smartToolDoneBtn" class="btn-outline-clean"
+                    style="justify-content:center;padding:7px 10px;font-size:11.5px;background:#F5F7F2;">Done</button>
+                </div>
+
+                <div style="border-top:1px solid #E0E4DC;padding-top:10px;margin-top:6px;">
+                  <div class="field-label" style="font-weight:700;color:#20251F;">Layer View</div>
+                  <div style="display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:#20251F;">
+                    <div
+                      style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:#F8F9F5;border:1px solid #E0E4DC;border-radius:6px;">
+                      <span>Detected Text Regions</span>
+                      <strong id="layerCountDetectedRegions">0</strong>
+                    </div>
+                    <div
+                      style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:#F8F9F5;border:1px solid #E0E4DC;border-radius:6px;">
+                      <span>Editable Text Objects</span>
+                      <strong id="layerCountEditableTexts">0</strong>
+                    </div>
+                    <div
+                      style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:#F8F9F5;border:1px solid #E0E4DC;border-radius:6px;">
+                      <span>Repair Patches</span>
+                      <strong id="layerCountRepairPatches">0</strong>
+                    </div>
+                    <div
+                      style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:#F8F9F5;border:1px solid #E0E4DC;border-radius:6px;">
+                      <span>Original Artwork</span>
+                      <span style="font-size:10px;color:#687168;font-weight:600;">Locked</span>
+                    </div>
+                  </div>
+                  <div id="smartLeftProtectionBadge"
+                    style="margin-top:10px;background:#E7EFCF;border:1px solid #C4D29F;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:600;color:#3E4D1C;">
+                    &#10003; Original Background Protected
+                  </div>
                 </div>
               </div>
 
             </aside>
 
+            <!-- PRO v2.0 LEFT GRAPHIC DESIGN TOOLBOX -->
+            <div class="pro-toolbox" id="proToolbox" aria-label="Graphic Design Toolbox">
+              <button type="button" class="pro-tool-btn active" data-pro-tool="pick" title="Pick Tool (Space)"><i
+                  data-lucide="mouse-pointer-2"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="shape" title="Shape / Node Edit"><i
+                  data-lucide="spline"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="crop" title="Crop Artwork"><i
+                  data-lucide="crop"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="eraser" title="Delete / Eraser"><i
+                  data-lucide="eraser"></i></button>
+              <div class="pro-tool-sep"></div>
+              <button type="button" class="pro-tool-btn" data-pro-tool="zoom" title="Zoom Tool"><i
+                  data-lucide="search"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="hand" title="Pan / Hand Tool"><i
+                  data-lucide="hand"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="pen" title="Freehand / Pen Draw"><i
+                  data-lucide="pen-tool"></i></button>
+              <div class="pro-tool-sep"></div>
+              <button type="button" class="pro-tool-btn" data-pro-tool="rect" title="Rectangle Tool (F6)"><i
+                  data-lucide="square"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="ellipse" title="Ellipse Tool (F7)"><i
+                  data-lucide="circle"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="polygon" title="Polygon Tool"><i
+                  data-lucide="hexagon"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="star" title="Star Tool"><i
+                  data-lucide="star"></i></button>
+              <div class="pro-tool-sep"></div>
+              <button type="button" class="pro-tool-btn" data-pro-tool="text" title="Artistic Text Tool (F8)"><i
+                  data-lucide="type"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="para_text" title="Paragraph Textbox"><i
+                  data-lucide="align-left"></i></button>
+              <div class="pro-tool-sep"></div>
+              <button type="button" class="pro-tool-btn" data-pro-tool="eyedropper" title="Color Eyedropper"><i
+                  data-lucide="pipette"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="fill" title="Apply Fill Color"><i
+                  data-lucide="paint-bucket"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="gradient" title="Interactive Gradient Fill"><i
+                  data-lucide="blend"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="smart_ai" title="Smart AI Text Detection"><i
+                  data-lucide="scan-text"></i></button>
+            </div>
+
             <!-- REGION 5: CENTRAL ARTWORK WORKSPACE -->
             <section class="studio-center-col" id="studioCenterCol">
 
+              <!-- Document Tab Strip -->
+              <div class="pro-doc-tabs" id="proDocTabs">
+                <div class="pro-doc-tab active" id="proActiveDocTab">
+                  <i data-lucide="file-text" style="width:11px;height:11px;color:#788D43;"></i>
+                  <span id="proDocTabTitle">Whey Protein 1kg</span>
+                </div>
+              </div>
+
               <!-- Contextual Editing Toolbar -->
               <div class="canvas-context-toolbar" id="studioContextToolbar">
-                <button type="button" class="ctx-btn active" id="ctxSelectToolBtn" title="Selection Tool"><i data-lucide="mouse-pointer-2"></i></button>
-                <button type="button" class="ctx-btn" id="ctxHandToolBtn" title="Hand Pan Tool"><i data-lucide="hand"></i></button>
+                <button type="button" class="ctx-btn active" id="ctxSelectToolBtn" title="Selection Tool"><i
+                    data-lucide="mouse-pointer-2"></i></button>
+                <button type="button" class="ctx-btn" id="ctxHandToolBtn" title="Hand Pan Tool"><i
+                    data-lucide="hand"></i></button>
                 <div class="ctx-sep"></div>
-                <button type="button" class="ctx-btn" id="ctxFitArtworkBtn" title="Fit Artwork to Workspace"><i data-lucide="scan"></i></button>
-                <button type="button" class="ctx-btn" id="ctxRotate90Btn" title="Rotate 90°"><i data-lucide="rotate-cw"></i></button>
-                <button type="button" class="ctx-btn" id="ctxFlipHBtn" title="Flip Horizontal"><i data-lucide="flip-horizontal-2"></i></button>
+                <button type="button" class="ctx-btn" id="ctxFitArtworkBtn" title="Fit Artwork to Workspace"><i
+                    data-lucide="scan"></i></button>
+                <button type="button" class="ctx-btn" id="ctxRotate90Btn" title="Rotate 90°"><i
+                    data-lucide="rotate-cw"></i></button>
+                <button type="button" class="ctx-btn" id="ctxFlipHBtn" title="Flip Horizontal"><i
+                    data-lucide="flip-horizontal-2"></i></button>
                 <div class="ctx-sep"></div>
-                <button type="button" class="ctx-btn" id="ctxAlignLeftBtn" title="Align Left"><i data-lucide="align-horizontal-justify-start"></i></button>
-                <button type="button" class="ctx-btn" id="ctxAlignCenterBtn" title="Align Center"><i data-lucide="align-horizontal-justify-center"></i></button>
-                <button type="button" class="ctx-btn" id="ctxAlignRightBtn" title="Align Right"><i data-lucide="align-horizontal-justify-end"></i></button>
-                <button type="button" class="ctx-btn" id="ctxAlignMiddleBtn" title="Align Middle"><i data-lucide="align-vertical-justify-center"></i></button>
+                <button type="button" class="ctx-btn" id="ctxAlignLeftBtn" title="Align Left"><i
+                    data-lucide="align-horizontal-justify-start"></i></button>
+                <button type="button" class="ctx-btn" id="ctxAlignCenterBtn" title="Align Center"><i
+                    data-lucide="align-horizontal-justify-center"></i></button>
+                <button type="button" class="ctx-btn" id="ctxAlignRightBtn" title="Align Right"><i
+                    data-lucide="align-horizontal-justify-end"></i></button>
+                <button type="button" class="ctx-btn" id="ctxAlignMiddleBtn" title="Align Middle"><i
+                    data-lucide="align-vertical-justify-center"></i></button>
                 <div class="ctx-sep"></div>
-                <button type="button" class="ctx-btn" id="ctxGroupBtn" title="Group / Ungroup"><i data-lucide="group"></i></button>
-                <button type="button" class="ctx-btn" id="canvaDuplicateBtn" title="Duplicate"><i data-lucide="copy-plus"></i></button>
-                <button type="button" class="ctx-btn" id="ctxLockBtn" title="Lock / Unlock"><i data-lucide="lock"></i></button>
-                <button type="button" class="ctx-btn" id="canvaDeleteBtn" title="Delete Selected" style="color:#D65D5D;"><i data-lucide="trash-2"></i></button>
+                <button type="button" class="ctx-btn" id="ctxGroupBtn" title="Group / Ungroup"><i
+                    data-lucide="group"></i></button>
+                <button type="button" class="ctx-btn" id="canvaDuplicateBtn" title="Duplicate"><i
+                    data-lucide="copy-plus"></i></button>
+                <button type="button" class="ctx-btn" id="ctxLockBtn" title="Lock / Unlock"><i
+                    data-lucide="lock"></i></button>
+                <button type="button" class="ctx-btn" id="canvaDeleteBtn" title="Delete Selected"
+                  style="color:#D65D5D;"><i data-lucide="trash-2"></i></button>
                 <div class="ctx-sep"></div>
-                <button type="button" class="ctx-btn" id="canvaPrintGuidesBtn" title="Bleed & Safe Margin Guides"><i data-lucide="grid"></i></button>
-                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" title="Snap to Center"><i data-lucide="magnet"></i></button>
+                <button type="button" class="ctx-btn" id="canvaPrintGuidesBtn" title="Bleed & Safe Margin Guides"><i
+                    data-lucide="grid"></i></button>
+                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" title="Snap to Center"><i
+                    data-lucide="magnet"></i></button>
 
                 <!-- Dynamic Text Formatting Bar -->
                 <div class="ctx-sep"></div>
                 <div class="text-format-strip" id="textFormatStrip" style="opacity:0.45;">
-                  <select id="canvaFontFamily" disabled class="studio-select" style="width:115px;padding:4px 6px;font-size:11px;">
+                  <select id="canvaFontFamily" disabled class="studio-select"
+                    style="width:115px;padding:4px 6px;font-size:11px;">
                     <option value="Montserrat">Montserrat</option>
                     <option value="Bebas Neue">Bebas Neue</option>
                     <option value="Inter">Inter</option>
@@ -537,21 +1248,29 @@ Total Fat: -- g</textarea>
                     <option value="Anton">Anton</option>
                     <option value="Cinzel">Cinzel</option>
                   </select>
-                  <input type="number" id="canvaFontSize" disabled value="24" min="8" max="200" class="studio-input" style="width:52px;padding:4px;font-size:11px;" />
-                  <button type="button" class="ctx-btn" id="canvaBoldBtn" disabled title="Bold"><i data-lucide="bold"></i></button>
-                  <button type="button" class="ctx-btn" id="canvaItalicBtn" disabled title="Italic"><i data-lucide="italic"></i></button>
-                  <button type="button" class="ctx-btn" id="canvaUnderlineBtn" disabled title="Underline"><i data-lucide="underline"></i></button>
-                  <input type="color" id="canvaTextColor" disabled value="#202820" style="width:24px;height:24px;border:1px solid #CBD3D6;border-radius:4px;padding:0;cursor:pointer;" />
+                  <input type="number" id="canvaFontSize" disabled value="24" min="8" max="200" class="studio-input"
+                    style="width:52px;padding:4px;font-size:11px;" />
+                  <button type="button" class="ctx-btn" id="canvaBoldBtn" disabled title="Bold"><i
+                      data-lucide="bold"></i></button>
+                  <button type="button" class="ctx-btn" id="canvaItalicBtn" disabled title="Italic"><i
+                      data-lucide="italic"></i></button>
+                  <button type="button" class="ctx-btn" id="canvaUnderlineBtn" disabled title="Underline"><i
+                      data-lucide="underline"></i></button>
+                  <input type="color" id="canvaTextColor" disabled value="#202820"
+                    style="width:24px;height:24px;border:1px solid #CBD3D6;border-radius:4px;padding:0;cursor:pointer;" />
                 </div>
               </div>
 
               <!-- Live Automatic Smart Reconstruction Progress Bar -->
-              <div id="smartReconProgressPill" style="display:none;align-items:center;justify-content:space-between;gap:10px;background:#EDF1DF;border-bottom:1px solid #C4D29F;padding:6px 14px;font-size:11.5px;color:#3E4D1C;">
+              <div id="smartReconProgressPill"
+                style="display:none;align-items:center;justify-content:space-between;gap:10px;background:#EDF1DF;border-bottom:1px solid #C4D29F;padding:6px 14px;font-size:11.5px;color:#3E4D1C;">
                 <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">
                   <span style="font-weight:700;" id="smartReconPct">0%</span>
-                  <span id="smartReconStage" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Uploading artwork...</span>
+                  <span id="smartReconStage"
+                    style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Uploading artwork...</span>
                 </div>
-                <button type="button" id="smartReconCancelBtn" class="btn-outline-clean" style="padding:2px 8px;font-size:10.5px;">Cancel</button>
+                <button type="button" id="smartReconCancelBtn" class="btn-outline-clean"
+                  style="padding:2px 8px;font-size:10.5px;">Cancel</button>
               </div>
 
               <!-- Pixel Rulers + Fabric Artboard Stage -->
@@ -559,32 +1278,295 @@ Total Fat: -- g</textarea>
                 <div class="ruler-corner"></div>
                 <div class="ruler-top-wrap"><canvas id="rulerTopCanvas"></canvas></div>
                 <div class="ruler-left-wrap"><canvas id="rulerLeftCanvas"></canvas></div>
-                <div class="canvas-stage-wrapper" id="canvaStageWrapper">
+                <div class="canvas-stage-wrapper" id="canvaStageWrapper" style="position:relative;">
+                  <!-- Floating Find & Replace Popover -->
+                  <div id="smartFindReplacePopover"
+                    style="display:none;position:absolute;top:14px;right:18px;z-index:96;background:#FFFFFF;border:1px solid #D5DCE0;border-radius:12px;box-shadow:0 12px 32px rgba(20,30,22,0.16);padding:12px 14px;width:300px;max-width:90%;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <span style="font-size:12.5px;font-weight:700;color:#202820;">Find &amp; Replace Text</span>
+                      <button type="button" id="smartFindCloseBtn" class="icon-btn"
+                        style="width:22px;height:22px;">&times;</button>
+                    </div>
+                    <input id="smartFindInput" class="studio-input" placeholder="Find text (e.g. 15 mg)"
+                      style="margin-bottom:6px;font-size:11.5px;" />
+                    <input id="smartReplaceInput" class="studio-input" placeholder="Replace with (e.g. 20 mg)"
+                      style="margin-bottom:8px;font-size:11.5px;" />
+                    <div id="smartFindMatchesCount" style="font-size:11px;color:#526058;margin-bottom:8px;">Enter text
+                      to search detected regions.</div>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" id="smartFindNextBtn" class="btn-outline-clean"
+                        style="flex:1;justify-content:center;font-size:11px;padding:5px;">Find Next</button>
+                      <button type="button" id="smartReplaceSelectedBtn" class="btn-olive-primary"
+                        style="flex:1;justify-content:center;font-size:11px;padding:5px;">Replace Selected</button>
+                    </div>
+                  </div>
+                  <!-- Floating Quick Edit Text Popover -->
+                  <div id="quickEditTextPopover"
+                    style="display:none;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:95;background:#FFFFFF;border:1px solid #D5DCE0;border-radius:12px;box-shadow:0 12px 32px rgba(20,30,22,0.16);padding:12px 14px;width:360px;max-width:92%;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <span style="font-size:13px;font-weight:700;color:#202820;">Edit Text</span>
+                      <button type="button" id="quickEditCloseBtn" class="icon-btn" style="width:22px;height:22px;"
+                        title="Close">&times;</button>
+                    </div>
+                    <textarea id="quickEditTextInput" rows="2" class="studio-input"
+                      style="width:100%;font-size:13px;font-weight:600;margin-bottom:8px;resize:vertical;"></textarea>
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
+                      <select id="quickEditFontSelect" class="studio-select"
+                        style="flex:1;min-width:110px;padding:4px 6px;font-size:11px;">
+                        <option value="Montserrat">Montserrat</option>
+                        <option value="Bebas Neue">Bebas Neue</option>
+                        <option value="Inter">Inter</option>
+                        <option value="Oswald">Oswald</option>
+                        <option value="Anton">Anton</option>
+                        <option value="Cinzel">Cinzel</option>
+                      </select>
+                      <input type="number" id="quickEditFontSize" min="6" max="240" value="24" class="studio-input"
+                        style="width:54px;padding:4px;font-size:11px;" title="Font Size" />
+                      <button type="button" id="quickEditBoldBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                        title="Bold"><b>B</b></button>
+                      <button type="button" id="quickEditItalicBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                        title="Italic"><i>I</i></button>
+                      <button type="button" id="quickEditUnderlineBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                        title="Underline"><u>U</u></button>
+                      <input type="color" id="quickEditColorInput" value="#202820"
+                        style="width:26px;height:26px;border:1px solid #CBD3D6;border-radius:4px;padding:0;cursor:pointer;" title="Text Color" />
+                      <input type="text" id="quickEditHexInput" value="#202820" class="studio-input"
+                        style="width:68px;padding:3px 5px;font-size:10.5px;font-family:monospace;" title="HEX Color" />
+                    </div>
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px;font-size:10.5px;color:#5A6459;">
+                      <select id="quickEditAlignSelect" class="studio-select" style="width:70px;padding:3px 4px;font-size:10.5px;" title="Alignment">
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                      </select>
+                      <label style="display:inline-flex;align-items:center;gap:3px;" title="Character Spacing">
+                        Track <input type="number" id="quickEditSpacingInput" value="0" step="10" min="-100" max="800" class="studio-input" style="width:48px;padding:2px 4px;font-size:10.5px;" />
+                      </label>
+                      <label style="display:inline-flex;align-items:center;gap:3px;" title="Line Height">
+                        Lead <input type="number" id="quickEditLineHeightInput" value="1.12" step="0.05" min="0.7" max="2.5" class="studio-input" style="width:48px;padding:2px 4px;font-size:10.5px;" />
+                      </label>
+                      <button type="button" id="quickEditRestoreColorBtn" class="btn-outline-clean" style="padding:2px 6px;font-size:10px;margin-left:auto;" title="Restore Detected Original Color">Orig Color</button>
+                    </div>
+                    <div id="quickEditColorSwatches" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:8px;"></div>
+                    <div id="quickEditOverflowWarn" style="display:none;margin-bottom:8px;padding:4px 8px;border-radius:6px;background:#FDF4DF;border:1px solid #F0D69A;color:#8A5E14;font-size:10.5px;font-weight:600;">
+                      &#9888; Text may overflow original region bounds
+                    </div>
+                    <div style="display:flex;gap:8px;justify-content:flex-end;">
+                      <button type="button" id="quickEditApplyBtn" class="btn-olive-primary"
+                        style="flex:1;justify-content:center;padding:6px 12px;font-size:12px;">Apply</button>
+                      <button type="button" id="quickEditCancelBtn" class="btn-outline-clean"
+                        style="flex:1;justify-content:center;padding:6px 12px;font-size:12px;">Cancel</button>
+                    </div>
+                  </div>
                   <div class="artboard-container" id="canvaArtboardContainer">
                     <canvas id="canvaMainCanvas"></canvas>
                   </div>
                 </div>
               </div>
 
+              <!-- OCR Protection & Region Status Strip -->
+              <div id="ocrStatusStrip"
+                style="display:none;align-items:center;justify-content:space-between;padding:5px 14px;background:#F7F9F4;border-top:1px solid #E5EAE0;font-size:11.5px;color:#3E4D1C;">
+                <span
+                  style="display:inline-flex;align-items:center;gap:6px;background:#EDF1DF;border:1px solid #C4D29F;border-radius:999px;padding:2px 10px;font-weight:600;">
+                  &#10003; Original Background Protected
+                </span>
+                <span id="ocrRegionCountLabel" style="color:#4F5D54;font-weight:500;">0 text regions detected · Click
+                  any text to edit</span>
+              </div>
+
+              <!-- Collapsible Bottom Inspection Panel (Detected Text Regions | OCR Log | Edit History) -->
+              <div id="smartBottomInspectionPanel"
+                style="display:none;flex-direction:column;background:#FFFFFF;border-top:1px solid #E0E4DC;max-height:190px;min-height:36px;">
+                <div
+                  style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px;background:#F8F9F5;border-bottom:1px solid #E0E4DC;">
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" id="tabBtnDetectedRegions" class="btn-olive-primary"
+                      style="padding:3px 10px;font-size:11px;">Detected Text Regions</button>
+                    <button type="button" id="tabBtnOcrLog" class="btn-outline-clean"
+                      style="padding:3px 10px;font-size:11px;">OCR Log</button>
+                    <button type="button" id="tabBtnEditHistory" class="btn-outline-clean"
+                      style="padding:3px 10px;font-size:11px;">Edit History</button>
+                  </div>
+                  <button type="button" id="smartBottomCollapseBtn" class="btn-outline-clean"
+                    style="padding:2px 8px;font-size:10.5px;">Collapse</button>
+                </div>
+                <div id="smartBottomTabsBody" style="overflow-y:auto;max-height:150px;padding:6px 12px;font-size:11px;">
+                  <div id="tabPaneDetectedRegions">
+                    <table style="width:100%;border-collapse:collapse;text-align:left;">
+                      <thead>
+                        <tr style="border-bottom:1px solid #E0E4DC;color:#687168;">
+                          <th style="padding:4px 6px;">Sel</th>
+                          <th style="padding:4px 6px;">#</th>
+                          <th style="padding:4px 6px;">Detected Text</th>
+                          <th style="padding:4px 6px;">Conf</th>
+                          <th style="padding:4px 6px;">Position (X, Y, W, H)</th>
+                          <th style="padding:4px 6px;">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody id="smartDetectedRegionsTbody"></tbody>
+                    </table>
+                  </div>
+                  <div id="tabPaneOcrLog" style="display:none;color:#20251F;line-height:1.5;">
+                    <div id="smartOcrLogContent">No OCR run recorded yet.</div>
+                  </div>
+                  <div id="tabPaneEditHistory" style="display:none;">
+                    <div id="smartEditHistoryList" style="color:#687168;">No committed text edits yet.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Horizontal Color Palette -->
+              <div class="pro-color-bottom" id="proBottomPalette" title="Click = Fill | Shift+Click = Outline"></div>
+
+              <!-- Page Navigation Bar -->
+              <div class="pro-page-nav" id="proPageNavBar">
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <button type="button" class="pro-tb-btn" id="proPageFirstBtn" title="First Page">|&lt;</button>
+                  <button type="button" class="pro-tb-btn" id="proPagePrevBtn" title="Previous Page">&lt;</button>
+                  <div class="pro-page-tabs" id="proPageTabs">
+                    <button type="button" class="pro-page-tab active" data-page-idx="0">Page 1</button>
+                  </div>
+                  <button type="button" class="pro-tb-btn" id="proPageNextBtn" title="Next Page">&gt;</button>
+                  <button type="button" class="pro-tb-btn" id="proPageLastBtn" title="Last Page">&gt;|</button>
+                  <button type="button" class="pro-tb-btn" id="proPageAddBtn" title="Add Page">+</button>
+                  <button type="button" class="pro-tb-btn" id="proPageDupBtn" title="Duplicate Page"><i
+                      data-lucide="copy" style="width:12px;height:12px;"></i></button>
+                  <button type="button" class="pro-tb-btn" id="proPageDelBtn" title="Delete Page"><i
+                      data-lucide="trash-2" style="width:12px;height:12px;"></i></button>
+                </div>
+                <span id="proPageCounterLabel" style="font-size:10.5px;color:#5A6459;font-weight:600;">1 of 1</span>
+              </div>
+
+              <!-- Live Document Status Bar -->
+              <div class="pro-status-bar" id="proStatusBar">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span class="pro-status-chip">Document: <strong id="proStatDoc">Whey Protein 1kg</strong></span>
+                  <span class="pro-status-chip">Size: <strong id="proStatSize">1536 x 512 px</strong></span>
+                  <span class="pro-status-chip">Color: <strong id="proStatColorMode">RGB / Print</strong></span>
+                  <span class="pro-status-chip">Objects: <strong id="proStatObjects">0</strong></span>
+                  <span class="pro-status-chip">Text: <strong id="proStatTexts">0</strong></span>
+                  <span class="pro-status-chip">Regions: <strong id="proStatRegions">0</strong></span>
+                  <span class="pro-status-chip">Curves: <strong id="proStatCurves">0</strong></span>
+                  <span class="pro-status-chip">Groups: <strong id="proStatGroups">0</strong></span>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span class="pro-status-chip">Fill: <span class="pro-status-swatch" id="proStatFillSwatch"
+                      style="background:#FFFFFF;"></span> <strong id="proStatFillHex">None</strong></span>
+                  <span class="pro-status-chip">Outline: <span class="pro-status-swatch" id="proStatStrokeSwatch"
+                      style="background:transparent;"></span> <strong id="proStatStrokeInfo">0px</strong></span>
+                  <span class="pro-status-chip" id="proStatSaveStatus">Unsaved edits</span>
+                </div>
+              </div>
+
               <!-- Bottom Artwork Status Bar -->
               <div class="canvas-footer-toolbar">
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <select id="artboardSelector" class="studio-select" style="width:auto;padding:3px 8px;font-size:11.5px;font-weight:600;">
+                  <select id="artboardSelector" class="studio-select"
+                    style="width:auto;padding:3px 8px;font-size:11.5px;font-weight:600;">
                     <option value="0">Artboard 1</option>
                   </select>
-                  <button type="button" class="icon-btn" id="btnAddArtboard" style="width:26px;height:26px;" title="Add Artboard"><i data-lucide="plus"></i></button>
+                  <button type="button" class="icon-btn" id="btnAddArtboard" style="width:26px;height:26px;"
+                    title="Add Artboard"><i data-lucide="plus"></i></button>
                 </div>
 
                 <div style="display:flex;align-items:center;gap:14px;">
-                  <span id="bottomCanvasDimsLabel" style="font-weight:600;color:#202820;">1536 × 512 px | 3:1 (Wrap Label)</span>
+                  <span id="bottomCanvasDimsLabel" style="font-weight:600;color:#202820;">1536 × 512 px | 3:1 (Wrap
+                    Label)</span>
                   <span id="bottomSaveStatusLabel" style="font-size:11px;">Unsaved edits</span>
-                  <button type="button" class="icon-btn" id="bottomFullscreenBtn" style="width:26px;height:26px;" title="Fullscreen"><i data-lucide="maximize-2"></i></button>
+                  <button type="button" class="icon-btn" id="bottomFullscreenBtn" style="width:26px;height:26px;"
+                    title="Fullscreen"><i data-lucide="maximize-2"></i></button>
                 </div>
               </div>
             </section>
 
-            <!-- REGION 6: RIGHT REALISTIC 3D PACKAGING PREVIEW PANEL -->
+            <!-- PRO v2.0 RIGHT VERTICAL COLOR PALETTE -->
+            <div class="pro-color-rail" id="proVerticalPalette" title="Click = Fill | Shift+Click = Outline"></div>
+
+            <!-- REGION 6: RIGHT EDIT SELECTED TEXT + INSPECTOR + 3D PACKAGING PREVIEW PANEL -->
             <aside class="studio-right-col" id="canvaLiveJarPanel">
+              <!-- Objects | Layers | Pages Inspector -->
+              <div class="pro-inspector-box" id="proInspectorBox">
+                <div class="pro-inspector-header">
+                  <div class="pro-inspector-tabs">
+                    <button type="button" class="pro-insp-tab active" data-insp-tab="objects">Objects</button>
+                    <button type="button" class="pro-insp-tab" data-insp-tab="layers">Layers</button>
+                    <button type="button" class="pro-insp-tab" data-insp-tab="pages">Pages</button>
+                  </div>
+                  <div style="display:flex;gap:2px;align-items:center;">
+                    <button type="button" class="pro-tree-act" data-pro-cmd="group" title="Group (Ctrl+G)"><i
+                        data-lucide="group" style="width:12px;height:12px;"></i></button>
+                    <button type="button" class="pro-tree-act" data-pro-cmd="ungroup" title="Ungroup (Ctrl+U)"><i
+                        data-lucide="ungroup" style="width:12px;height:12px;"></i></button>
+                    <button type="button" class="pro-tree-act" data-pro-cmd="bring_front" title="Bring Front"><i
+                        data-lucide="arrow-up-to-line" style="width:12px;height:12px;"></i></button>
+                    <button type="button" class="pro-tree-act" data-pro-cmd="send_back" title="Send Back"><i
+                        data-lucide="arrow-down-to-line" style="width:12px;height:12px;"></i></button>
+                    <button type="button" class="pro-tree-act" id="proInspectorCollapseBtn" title="Collapse/Expand Inspector" style="font-weight:700;padding:1px 5px;">▾</button>
+                  </div>
+                </div>
+                <div class="pro-insp-search-wrap">
+                  <input type="text" class="pro-insp-search" id="proInspSearchInput"
+                    placeholder="Search objects, layers, pages..." />
+                </div>
+                <div class="pro-insp-tree" id="proInspTree"></div>
+              </div>
+
+              <!-- Right-Side Edit Selected Text Panel -->
+              <div id="rightEditSelectedTextPanel"
+                style="display:none;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid #E0E4DC;background:#FFFFFF;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:12.5px;font-weight:700;color:#20251F;">Edit Selected Text</span>
+                  <span id="rightEditSelectionBadge" style="font-size:10px;color:#687168;">No text selected</span>
+                </div>
+                <textarea id="rightEditTextInput" rows="2" class="studio-input"
+                  placeholder="Click any text region on the label..."
+                  style="font-size:12px;font-weight:600;resize:vertical;"></textarea>
+                <div style="display:grid;grid-template-columns:1fr 62px;gap:6px;">
+                  <select id="rightEditFontSelect" class="studio-select" style="font-size:11px;padding:4px 6px;">
+                    <option value="Montserrat">Montserrat</option>
+                    <option value="Bebas Neue">Bebas Neue</option>
+                    <option value="Inter">Inter</option>
+                    <option value="Oswald">Oswald</option>
+                    <option value="Anton">Anton</option>
+                    <option value="Cinzel">Cinzel</option>
+                  </select>
+                  <input type="number" id="rightEditFontSize" min="6" max="240" value="24" class="studio-input"
+                    style="font-size:11px;padding:4px;" />
+                </div>
+                <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+                  <button type="button" id="rightEditBoldBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Bold"><b>B</b></button>
+                  <button type="button" id="rightEditItalicBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Italic"><i>I</i></button>
+                  <button type="button" id="rightEditUnderlineBtn" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Underline"><u>U</u></button>
+                  <input type="color" id="rightEditColorPicker" value="#20251F"
+                    style="width:24px;height:24px;border:1px solid #CBD3D6;border-radius:4px;padding:0;cursor:pointer;" />
+                  <input type="text" id="rightEditHexInput" value="#20251F" class="studio-input"
+                    style="width:72px;font-size:10.5px;padding:3px 5px;" />
+                  <button type="button" id="rightEditAlignLeft" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Align Left">L</button>
+                  <button type="button" id="rightEditAlignCenter" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Align Center">C</button>
+                  <button type="button" id="rightEditAlignRight" class="ctx-btn" style="border:1px solid #D5DCE0;"
+                    title="Align Right">R</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:10px;color:#687168;">
+                  <label>Spacing <input type="number" id="rightEditCharSpacing" value="0" step="10" class="studio-input"
+                      style="font-size:10.5px;padding:3px;" /></label>
+                  <label>Line H <input type="number" id="rightEditLineHeight" value="1.12" step="0.05" min="0.8"
+                      max="2.5" class="studio-input" style="font-size:10.5px;padding:3px;" /></label>
+                  <label>Angle <input type="number" id="rightEditAngle" value="0" step="1" class="studio-input"
+                      style="font-size:10.5px;padding:3px;" /></label>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" id="rightEditApplyBtn" class="btn-olive-primary"
+                    style="flex:1;justify-content:center;padding:6px;font-size:11.5px;">Apply</button>
+                  <button type="button" id="rightEditCancelBtn" class="btn-outline-clean"
+                    style="flex:1;justify-content:center;padding:6px;font-size:11.5px;">Cancel</button>
+                </div>
+              </div>
               <div class="preview-panel-header">
                 <div class="preview-panel-title">
                   <i data-lucide="box"></i>
@@ -601,21 +1583,33 @@ Total Fat: -- g</textarea>
 
               <!-- 5 Visual Packaging Category Thumbnail Cards -->
               <div class="pkg-selector-strip" id="pkgVisualSelectorStrip"></div>
-              <select id="threeSelectCategory" style="display:none;"><option value="jar">jar</option><option value="pouch">pouch</option><option value="sachet">sachet</option><option value="bottle">bottle</option><option value="box">box</option></select>
+              <select id="threeSelectCategory" style="display:none;">
+                <option value="jar">jar</option>
+                <option value="pouch">pouch</option>
+                <option value="sachet">sachet</option>
+                <option value="bottle">bottle</option>
+                <option value="box">box</option>
+              </select>
 
               <!-- Interactive Three.js Stage -->
               <div class="three-stage-wrapper" id="threeStageWrapper">
                 <div class="three-overlay-actions">
-                  <button type="button" class="three-overlay-btn" id="threeFullscreenBtn" title="Fullscreen 3D"><i data-lucide="maximize-2"></i></button>
-                  <button type="button" class="three-overlay-btn" id="threeResetCameraBtn" title="Reset 360° Camera"><i data-lucide="rotate-ccw"></i></button>
-                  <button type="button" class="three-overlay-btn" id="threeQuickSnapshotBtn" title="Capture Studio PNG"><i data-lucide="camera"></i></button>
+                  <button type="button" class="three-overlay-btn" id="threeFullscreenBtn" title="Fullscreen 3D"><i
+                      data-lucide="maximize-2"></i></button>
+                  <button type="button" class="three-overlay-btn" id="threeResetCameraBtn" title="Reset 360° Camera"><i
+                      data-lucide="rotate-ccw"></i></button>
+                  <button type="button" class="three-overlay-btn" id="threeQuickSnapshotBtn"
+                    title="Capture Studio PNG"><i data-lucide="camera"></i></button>
                 </div>
                 <div class="three-stage-container" id="pacdoraThreeContainer"></div>
               </div>
 
               <div class="mockup-controls-body">
-                <div id="threePkgDimsTag" style="font-size:10.5px;color:#68736D;font-weight:600;text-align:center;">1 kg (1000 g) · Dia 144mm × H 215mm</div>
-                <div id="threeDimensionWarning" style="display:none;background:#FDF4DF;border:1px solid #F0D69A;color:#9A6E1C;font-size:10.5px;padding:6px 8px;border-radius:6px;"></div>
+                <div id="threePkgDimsTag" style="font-size:10.5px;color:#68736D;font-weight:600;text-align:center;">1 kg
+                  (1000 g) · Dia 144mm × H 215mm</div>
+                <div id="threeDimensionWarning"
+                  style="display:none;background:#FDF4DF;border:1px solid #F0D69A;color:#9A6E1C;font-size:10.5px;padding:6px 8px;border-radius:6px;">
+                </div>
 
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div>
@@ -636,7 +1630,8 @@ Total Fat: -- g</textarea>
                       <span style="font-size:11px;font-weight:600;">Body</span>
                       <div style="position:relative;display:flex;align-items:center;">
                         <div class="color-dot-preview" id="threeBodyColorBox" style="background:#181A1C;"></div>
-                        <input type="color" id="threeBodyColorPicker" value="#181A1C" style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+                        <input type="color" id="threeBodyColorPicker" value="#181A1C"
+                          style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
                       </div>
                     </div>
                   </div>
@@ -646,7 +1641,8 @@ Total Fat: -- g</textarea>
                       <span style="font-size:11px;font-weight:600;">Cap</span>
                       <div style="position:relative;display:flex;align-items:center;">
                         <div class="color-dot-preview" id="threeLidColorBox" style="background:#141618;"></div>
-                        <input type="color" id="threeLidColorPicker" value="#141618" style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+                        <input type="color" id="threeLidColorPicker" value="#141618"
+                          style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
                       </div>
                     </div>
                   </div>
@@ -669,12 +1665,21 @@ Total Fat: -- g</textarea>
                 <div>
                   <label class="field-label">Lighting</label>
                   <div class="lighting-cards-grid">
-                    <button type="button" class="lighting-card-btn active" data-lighting="studio"><i data-lucide="sun-medium"></i><span>Studio</span></button>
-                    <button type="button" class="lighting-card-btn" data-lighting="soft"><i data-lucide="cloud-sun"></i><span>Soft</span></button>
-                    <button type="button" class="lighting-card-btn" data-lighting="natural"><i data-lucide="sun"></i><span>Natural</span></button>
-                    <button type="button" class="lighting-card-btn" data-lighting="dramatic"><i data-lucide="moon"></i><span>Dramatic</span></button>
+                    <button type="button" class="lighting-card-btn active" data-lighting="studio"><i
+                        data-lucide="sun-medium"></i><span>Studio</span></button>
+                    <button type="button" class="lighting-card-btn" data-lighting="soft"><i
+                        data-lucide="cloud-sun"></i><span>Soft</span></button>
+                    <button type="button" class="lighting-card-btn" data-lighting="natural"><i
+                        data-lucide="sun"></i><span>Natural</span></button>
+                    <button type="button" class="lighting-card-btn" data-lighting="dramatic"><i
+                        data-lucide="moon"></i><span>Dramatic</span></button>
                   </div>
-                  <select id="threeSelectLighting" style="display:none;"><option value="studio">studio</option><option value="soft">soft</option><option value="natural">natural</option><option value="dramatic">dramatic</option></select>
+                  <select id="threeSelectLighting" style="display:none;">
+                    <option value="studio">studio</option>
+                    <option value="soft">soft</option>
+                    <option value="natural">natural</option>
+                    <option value="dramatic">dramatic</option>
+                  </select>
                 </div>
 
                 <button type="button" id="threeExportMockupBtn" class="btn-olive-primary" style="width:100%;">
@@ -697,34 +1702,59 @@ Total Fat: -- g</textarea>
                 <p class="module-sub">Real workspace metrics, saved projects, and API activity telemetry</p>
               </div>
               <div style="display:flex;gap:8px;">
-                <button type="button" class="btn-outline-clean" onclick="switchMainView('ai-generator')">Generate AI Label</button>
-                <button type="button" class="btn-olive-primary" onclick="switchMainView('studio')">Open Design Studio</button>
+                <button type="button" class="btn-outline-clean" onclick="switchMainView('ai-generator')">Generate AI
+                  Label</button>
+                <button type="button" class="btn-olive-primary" onclick="switchMainView('studio')">Open Design
+                  Studio</button>
               </div>
             </div>
 
             <div class="dash-metrics-grid">
-              <div class="metric-card"><span class="metric-title">Total Projects</span><span class="metric-val" id="dashTotalProjects">0</span><span class="metric-sub">Saved in SQLite</span></div>
-              <div class="metric-card"><span class="metric-title">AI Generated</span><span class="metric-val" id="dashAiGenerated">0</span><span class="metric-sub">Design generations</span></div>
-              <div class="metric-card"><span class="metric-title">Completed Jobs</span><span class="metric-val" id="dashCompletedJobs">0</span><span class="metric-sub">Verified outputs</span></div>
-              <div class="metric-card"><span class="metric-title">Failed Jobs</span><span class="metric-val" id="dashFailedJobs">0</span><span class="metric-sub" style="color:#D65D5D;">API errors logged</span></div>
-              <div class="metric-card"><span class="metric-title">Monthly AI Cost</span><span class="metric-val" id="dashMonthlyCost">$0.0000</span><span class="metric-sub" id="dashTodayCost">Today: $0.0000</span></div>
-              <div class="metric-card"><span class="metric-title">API Calls &amp; Status</span><span class="metric-val" id="dashApiCallsTotal">0</span><span class="metric-sub" id="dashActiveProviders">Loading...</span></div>
+              <div class="metric-card"><span class="metric-title">Total Projects</span><span class="metric-val"
+                  id="dashTotalProjects">0</span><span class="metric-sub">Saved in SQLite</span></div>
+              <div class="metric-card"><span class="metric-title">AI Generated</span><span class="metric-val"
+                  id="dashAiGenerated">0</span><span class="metric-sub">Design generations</span></div>
+              <div class="metric-card"><span class="metric-title">Completed Jobs</span><span class="metric-val"
+                  id="dashCompletedJobs">0</span><span class="metric-sub">Verified outputs</span></div>
+              <div class="metric-card"><span class="metric-title">Failed Jobs</span><span class="metric-val"
+                  id="dashFailedJobs">0</span><span class="metric-sub" style="color:#D65D5D;">API errors logged</span>
+              </div>
+              <div class="metric-card"><span class="metric-title">Monthly AI Cost</span><span class="metric-val"
+                  id="dashMonthlyCost">$0.0000</span><span class="metric-sub" id="dashTodayCost">Today: $0.0000</span>
+              </div>
+              <div class="metric-card"><span class="metric-title">API Calls &amp; Status</span><span class="metric-val"
+                  id="dashApiCallsTotal">0</span><span class="metric-sub" id="dashActiveProviders">Loading...</span>
+              </div>
             </div>
 
             <div class="content-section-card">
               <h2 style="font-size:15px;font-weight:700;">Quick Actions</h2>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
-                <button type="button" class="btn-outline-clean" style="padding:12px;" onclick="switchMainView('ai-generator')">Generate AI Label</button>
-                <button type="button" class="btn-outline-clean" style="padding:12px;" onclick="switchMainView('studio');switchStudioDrawer('import');document.getElementById('btnUploadFullLabel').click()">Upload Full Label</button>
-                <button type="button" class="btn-outline-clean" style="padding:12px;" onclick="switchMainView('studio');switchStudioDrawer('import');document.getElementById('btnDrawerImportVector').click()">Import CDR / SVG</button>
-                <button type="button" class="btn-outline-clean" style="padding:12px;" onclick="switchMainView('3d-studio')">Create 3D Mockup</button>
+                <button type="button" class="btn-outline-clean" style="padding:12px;"
+                  onclick="switchMainView('ai-generator')">Generate AI Label</button>
+                <button type="button" class="btn-outline-clean" style="padding:12px;"
+                  onclick="switchMainView('studio');switchStudioDrawer('import');document.getElementById('btnUploadFullLabel').click()">Upload
+                  Full Label</button>
+                <button type="button" class="btn-outline-clean" style="padding:12px;"
+                  onclick="switchMainView('studio');switchStudioDrawer('import');document.getElementById('btnDrawerImportVector').click()">Import
+                  CDR / SVG</button>
+                <button type="button" class="btn-outline-clean" style="padding:12px;"
+                  onclick="switchMainView('3d-studio')">Create 3D Mockup</button>
               </div>
             </div>
 
             <div class="content-section-card">
               <h2 style="font-size:15px;font-weight:700;">Recent Designs</h2>
               <table class="data-table">
-                <thead><tr><th>Project Name</th><th>Dimensions</th><th>Brand</th><th>Last Modified</th><th>Action</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Project Name</th>
+                    <th>Dimensions</th>
+                    <th>Brand</th>
+                    <th>Last Modified</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
                 <tbody id="dashRecentProjectsTableBody"></tbody>
               </table>
             </div>
@@ -732,7 +1762,14 @@ Total Fat: -- g</textarea>
             <div class="content-section-card">
               <h2 style="font-size:15px;font-weight:700;">Recent AI API Activity</h2>
               <table class="data-table">
-                <thead><tr><th>Provider &amp; Model</th><th>Mode</th><th>Status</th><th>Latency &amp; Time</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Provider &amp; Model</th>
+                    <th>Mode</th>
+                    <th>Status</th>
+                    <th>Latency &amp; Time</th>
+                  </tr>
+                </thead>
                 <tbody id="dashRecentActivityBody"></tbody>
               </table>
             </div>
@@ -743,12 +1780,23 @@ Total Fat: -- g</textarea>
         <section class="app-view" id="viewMyDesigns">
           <div class="view-scroll-body">
             <div class="module-header-banner">
-              <div><h1 class="module-title">My Designs</h1><p class="module-sub">Open, duplicate, search, or delete your persisted label projects</p></div>
+              <div>
+                <h1 class="module-title">My Designs</h1>
+                <p class="module-sub">Open, duplicate, search, or delete your persisted label projects</p>
+              </div>
               <div style="display:flex;gap:8px;align-items:center;">
-                <input id="myDesignsSearchInput" class="studio-input" style="width:200px;" placeholder="Search projects..." oninput="renderMyDesignsGrid()" />
-                <select id="myDesignsSortSelect" class="studio-select" style="width:130px;" onchange="renderMyDesignsGrid()"><option value="newest">Newest First</option><option value="az">Name A-Z</option></select>
-                <button type="button" class="btn-outline-clean" onclick="myDesignsViewMode=myDesignsViewMode==='grid'?'list':'grid';renderMyDesignsGrid();">Grid / List</button>
-                <button type="button" class="btn-olive-primary" onclick="activeProjectId=null;loadGomziWheyTemplate();switchMainView('studio');">New Design</button>
+                <input id="myDesignsSearchInput" class="studio-input" style="width:200px;"
+                  placeholder="Search projects..." oninput="renderMyDesignsGrid()" />
+                <select id="myDesignsSortSelect" class="studio-select" style="width:130px;"
+                  onchange="renderMyDesignsGrid()">
+                  <option value="newest">Newest First</option>
+                  <option value="az">Name A-Z</option>
+                </select>
+                <button type="button" class="btn-outline-clean"
+                  onclick="myDesignsViewMode=myDesignsViewMode==='grid'?'list':'grid';renderMyDesignsGrid();">Grid /
+                  List</button>
+                <button type="button" class="btn-olive-primary"
+                  onclick="activeProjectId=null;loadGomziWheyTemplate();switchMainView('studio');">New Design</button>
               </div>
             </div>
             <div id="myDesignsGrid" style="display:grid;gap:14px;"></div>
@@ -758,31 +1806,54 @@ Total Fat: -- g</textarea>
         <!-- VIEW 4: TEMPLATES -->
         <section class="app-view" id="viewTemplates">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Packaging Label Templates</h1><p class="module-sub">Commercial GOMZI NUTRITION print-ready starting layouts</p></div></div>
-            <div id="templatesCatalogGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;"></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Packaging Label Templates</h1>
+                <p class="module-sub">Commercial GOMZI NUTRITION print-ready starting layouts</p>
+              </div>
+            </div>
+            <div id="templatesCatalogGrid"
+              style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;"></div>
           </div>
         </section>
 
         <!-- VIEW 5: BRAND KIT -->
         <section class="app-view" id="viewBrandKit">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Brand Kit Profiles</h1><p class="module-sub">Manage saved merchant brands, colors, typography, and official logos</p></div></div>
-            <div id="brandKitsPageGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;"></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Brand Kit Profiles</h1>
+                <p class="module-sub">Manage saved merchant brands, colors, typography, and official logos</p>
+              </div>
+            </div>
+            <div id="brandKitsPageGrid"
+              style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;"></div>
           </div>
         </section>
 
         <!-- VIEW 6: ASSET LIBRARY -->
         <section class="app-view" id="viewAssetLibrary">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Asset Library</h1><p class="module-sub">Uploaded product labels and AI-generated packaging artworks</p></div></div>
-            <div id="assetLibraryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;"></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Asset Library</h1>
+                <p class="module-sub">Uploaded product labels and AI-generated packaging artworks</p>
+              </div>
+            </div>
+            <div id="assetLibraryGrid"
+              style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;"></div>
           </div>
         </section>
 
         <!-- VIEW 7: PROMPT LIBRARY -->
         <section class="app-view" id="viewPromptLibrary">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Prompt Library &amp; History</h1><p class="module-sub">Reusable packaging design prompts ready to insert into AI Design Assistant</p></div></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Prompt Library &amp; History</h1>
+                <p class="module-sub">Reusable packaging design prompts ready to insert into AI Design Assistant</p>
+              </div>
+            </div>
             <div id="promptLibraryContainer" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
         </section>
@@ -791,20 +1862,36 @@ Total Fat: -- g</textarea>
         <section class="app-view" id="viewNutritionFacts">
           <div class="view-scroll-body">
             <div class="module-header-banner">
-              <div><h1 class="module-title">Editable Nutrition Facts Builder</h1><p class="module-sub">Enter verified regulatory values — never auto-fabricates claims</p></div>
-              <button type="button" class="btn-olive-primary" onclick="generateNutritionTableOnCanvas()">Insert Table Into Studio</button>
+              <div>
+                <h1 class="module-title">Editable Nutrition Facts Builder</h1>
+                <p class="module-sub">Enter verified regulatory values — never auto-fabricates claims</p>
+              </div>
+              <button type="button" class="btn-olive-primary" onclick="generateNutritionTableOnCanvas()">Insert Table
+                Into Studio</button>
             </div>
             <div class="content-section-card">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                <div><label class="field-label">Serving Size</label><input id="pageNutServingSize" class="studio-input" value="1 Scoop (33 g)" /></div>
-                <div><label class="field-label">Servings Per Container</label><input id="pageNutServingsCount" class="studio-input" value="30" /></div>
+                <div><label class="field-label">Serving Size</label><input id="pageNutServingSize" class="studio-input"
+                    value="1 Scoop (33 g)" /></div>
+                <div><label class="field-label">Servings Per Container</label><input id="pageNutServingsCount"
+                    class="studio-input" value="30" /></div>
               </div>
               <table class="data-table">
-                <thead><tr><th>Nutrient</th><th>Per Serving</th><th>Per 100 g</th><th>% RDA</th><th>Action</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Nutrient</th>
+                    <th>Per Serving</th>
+                    <th>Per 100 g</th>
+                    <th>% RDA</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
                 <tbody id="nutBuilderTableBody"></tbody>
               </table>
               <div>
-                <button type="button" class="btn-outline-clean" onclick="nutritionBuilderRows.push({name:'',serving:'',per100g:'',rda:''});renderNutritionBuilderRows();">+ Add Nutrient Row</button>
+                <button type="button" class="btn-outline-clean"
+                  onclick="nutritionBuilderRows.push({name:'',serving:'',per100g:'',rda:''});renderNutritionBuilderRows();">+
+                  Add Nutrient Row</button>
               </div>
             </div>
           </div>
@@ -814,13 +1901,20 @@ Total Fat: -- g</textarea>
         <section class="app-view" id="viewApiManagement">
           <div class="view-scroll-body">
             <div class="module-header-banner">
-              <div><h1 class="module-title">AI API Management</h1><p class="module-sub">Verify real provider connections, toggle availability, and inspect recorded usage</p></div>
+              <div>
+                <h1 class="module-title">AI API Management</h1>
+                <p class="module-sub">Verify real provider connections, toggle availability, and inspect recorded usage
+                </p>
+              </div>
               <button type="button" class="btn-outline-clean" onclick="loadApiManagementPage()">Refresh Status</button>
             </div>
             <div class="dash-metrics-grid">
-              <div class="metric-card"><span class="metric-title">Recorded Calls</span><span class="metric-val" id="apiMgmtTotalCalls">0</span></div>
-              <div class="metric-card"><span class="metric-title">Failed Requests</span><span class="metric-val" id="apiMgmtFailedCalls" style="color:#D65D5D;">0</span></div>
-              <div class="metric-card"><span class="metric-title">Estimated Usage Cost</span><span class="metric-val" id="apiMgmtTotalCost">$0.0000</span></div>
+              <div class="metric-card"><span class="metric-title">Recorded Calls</span><span class="metric-val"
+                  id="apiMgmtTotalCalls">0</span></div>
+              <div class="metric-card"><span class="metric-title">Failed Requests</span><span class="metric-val"
+                  id="apiMgmtFailedCalls" style="color:#D65D5D;">0</span></div>
+              <div class="metric-card"><span class="metric-title">Estimated Usage Cost</span><span class="metric-val"
+                  id="apiMgmtTotalCost">$0.0000</span></div>
             </div>
             <div id="apiMgmtProvidersList" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
@@ -829,12 +1923,26 @@ Total Fat: -- g</textarea>
         <!-- VIEW 10: SETTINGS -->
         <section class="app-view" id="viewSettings">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Workspace Settings</h1><p class="module-sub">Print defaults, measurement units, and WebGL performance level</p></div></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Workspace Settings</h1>
+                <p class="module-sub">Print defaults, measurement units, and WebGL performance level</p>
+              </div>
+            </div>
             <div class="content-section-card" style="max-width:520px;">
-              <div><label class="field-label">Default Merchant Brand</label><input class="studio-input" value="GOMZI NUTRITION" /></div>
-              <div><label class="field-label">Default Print Export DPI</label><select class="studio-select"><option selected>300 DPI Press Standard</option><option>600 DPI Ultra Fine</option></select></div>
-              <div><label class="field-label">3D Viewport Quality (For Standard Laptops)</label><select id="setting3dQuality" class="studio-select"><option value="high" selected>High (Retina / Antialiased)</option><option value="low">Performance Mode (1x Pixel Ratio)</option></select></div>
-              <button type="button" id="btnSaveWorkspaceSettings" class="btn-olive-primary" style="align-self:flex-start;">Save Preferences</button>
+              <div><label class="field-label">Default Merchant Brand</label><input class="studio-input"
+                  value="GOMZI NUTRITION" /></div>
+              <div><label class="field-label">Default Print Export DPI</label><select class="studio-select">
+                  <option selected>300 DPI Press Standard</option>
+                  <option>600 DPI Ultra Fine</option>
+                </select></div>
+              <div><label class="field-label">3D Viewport Quality (For Standard Laptops)</label><select
+                  id="setting3dQuality" class="studio-select">
+                  <option value="high" selected>High (Retina / Antialiased)</option>
+                  <option value="low">Performance Mode (1x Pixel Ratio)</option>
+                </select></div>
+              <button type="button" id="btnSaveWorkspaceSettings" class="btn-olive-primary"
+                style="align-self:flex-start;">Save Preferences</button>
             </div>
           </div>
         </section>
@@ -842,14 +1950,21 @@ Total Fat: -- g</textarea>
         <!-- VIEW 11: HELP -->
         <section class="app-view" id="viewHelp">
           <div class="view-scroll-body">
-            <div class="module-header-banner"><div><h1 class="module-title">Help &amp; Keyboard Shortcuts</h1><p class="module-sub">Quick workflow reference for GOMZI BOB AI Packaging Studio</p></div></div>
+            <div class="module-header-banner">
+              <div>
+                <h1 class="module-title">Help &amp; Keyboard Shortcuts</h1>
+                <p class="module-sub">Quick workflow reference for GOMZI BOB AI Packaging Studio</p>
+              </div>
+            </div>
             <div class="content-section-card" style="max-width:620px;gap:10px;">
               <div><strong>Ctrl + Z / Ctrl + Y</strong> — Undo / Redo live editor changes</div>
               <div><strong>Ctrl + S</strong> — Save current project &amp; canvas JSON to database</div>
               <div><strong>Delete</strong> — Delete currently selected canvas object</div>
               <div><strong>Double-click text</strong> — Edit label typography inline</div>
-              <div><strong>Full Label vs Add Layer</strong> — Use <em>Import &gt; Upload Full Label</em> to replace the whole design; use <em>Add Image or Sticker Layer</em> for badges/logos.</div>
-              <div><strong>CorelDRAW CDR</strong> — Imports embedded preview &amp; dimensions cleanly; exports SVG + 300 DPI PDF compatible with CorelDRAW.</div>
+              <div><strong>Full Label vs Add Layer</strong> — Use <em>Import &gt; Upload Full Label</em> to replace the
+                whole design; use <em>Add Image or Sticker Layer</em> for badges/logos.</div>
+              <div><strong>CorelDRAW CDR</strong> — Imports embedded preview &amp; dimensions cleanly; exports SVG + 300
+                DPI PDF compatible with CorelDRAW.</div>
             </div>
           </div>
         </section>
@@ -864,6 +1979,39 @@ Total Fat: -- g</textarea>
     <span id="canvaToastMsg">Notification</span>
   </div>
 
+  <!-- MODAL 0: TWO-OPTION CORELDRAW IMPORT MODE -->
+  <div id="cdrImportModeModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:460px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 style="font-size:15px;font-weight:700;">Import CorelDRAW Document</h2>
+        <button type="button" id="closeCdrModeModalBtn" class="icon-btn"><i data-lucide="x"></i></button>
+      </div>
+      <div id="cdrModeFilenameLabel" style="font-size:12px;color:#687168;">Choose how to open your CDR artwork:</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" id="cdrModeVectorBtn" class="btn-olive-primary"
+          style="padding:10px 12px;justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:2px;">
+          <span style="font-weight:700;font-size:12.5px;">Maximum Editable — Independent Vector Mode</span>
+          <span id="cdrModeVectorSubtext" style="font-size:10.5px;opacity:0.9;">Extracts editable vector curves, shapes,
+            groups, text &amp; layers without local CorelDRAW</span>
+        </button>
+        <button type="button" id="cdrModeProtectedBtn" class="btn-outline-clean"
+          style="padding:10px 12px;justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:2px;">
+          <span style="font-weight:700;font-size:12.5px;">Original Artwork — Protected Mode</span>
+          <span style="font-size:10.5px;color:#687168;">Preserves original CDR &amp; highest available visual fidelity
+            without destructive conversion</span>
+        </button>
+        <button type="button" id="cdrModeNativeBtn" class="btn-outline-clean"
+          style="padding:10px 12px;justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:2px;"
+          disabled>
+          <span style="font-weight:700;font-size:12.5px;">Native CDR Saving (Designer Workstation / Optional
+            Bridge)</span>
+          <span id="cdrModeNativeSubtext" style="font-size:10.5px;color:#687168;">Requires licensed Windows CorelDRAW +
+            Desktop Bridge</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL 1: UNIVERSAL DESIGN IMPORT PREVIEW -->
   <div id="designImportPreviewModal" class="modal-backdrop">
     <div class="modal-card">
@@ -872,7 +2020,8 @@ Total Fat: -- g</textarea>
         <button type="button" id="closeImportModalBtn" class="icon-btn"><i data-lucide="x"></i></button>
       </div>
       <div style="display:flex;gap:14px;align-items:center;">
-        <img id="importModalPreviewImg" src="" style="width:150px;height:130px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
+        <img id="importModalPreviewImg" src=""
+          style="width:150px;height:130px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
         <div style="flex:1;display:flex;flex-direction:column;gap:6px;font-size:12px;">
           <div><strong>Physical Dimensions:</strong> <span id="importModalDims">-</span></div>
           <div><strong>Total Objects:</strong> <span id="importModalTotalObjs">-</span></div>
@@ -880,7 +2029,9 @@ Total Fat: -- g</textarea>
           <div><strong>Vector Layers:</strong> <span id="importModalVectorObjs">-</span></div>
         </div>
       </div>
-      <div id="importModalWarning" style="display:none;background:#FDF4DF;border:1px solid #F0D69A;color:#9A6E1C;font-size:11px;padding:8px;border-radius:6px;"></div>
+      <div id="importModalWarning"
+        style="display:none;background:#FDF4DF;border:1px solid #F0D69A;color:#9A6E1C;font-size:11px;padding:8px;border-radius:6px;">
+      </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="cancelImportModalBtn" class="btn-outline-clean">Cancel</button>
         <button type="button" id="applyImportImageBtn" class="btn-outline-clean">Open as Full Label Image</button>
@@ -927,10 +2078,12 @@ Total Fat: -- g</textarea>
         <button type="button" id="aiResultCloseBtn" class="icon-btn"><i data-lucide="x"></i></button>
       </div>
       <div id="aiResultMetaText" style="font-size:11.5px;color:#68736D;"></div>
-      <img id="aiResultPreviewImg" src="" style="width:100%;max-height:260px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
+      <img id="aiResultPreviewImg" src=""
+        style="width:100%;max-height:260px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="aiResultDownloadBtn" class="btn-outline-clean">Download PNG</button>
-        <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as Full Artwork in Studio</button>
+        <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as Full Artwork in
+          Studio</button>
       </div>
     </div>
   </div>
@@ -942,11 +2095,13 @@ Total Fat: -- g</textarea>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
         <div>
           <div class="field-label">Original Artwork</div>
-          <img id="beforeAfterOrigImg" src="" style="width:100%;height:190px;object-fit:contain;border:1px solid #E0E5E7;border-radius:8px;background:#F5F6F8;" />
+          <img id="beforeAfterOrigImg" src=""
+            style="width:100%;height:190px;object-fit:contain;border:1px solid #E0E5E7;border-radius:8px;background:#F5F6F8;" />
         </div>
         <div>
           <div class="field-label">Edited Preview</div>
-          <img id="beforeAfterEditedImg" src="" style="width:100%;height:190px;object-fit:contain;border:1px solid #C4D29F;border-radius:8px;background:#F5F6F8;" />
+          <img id="beforeAfterEditedImg" src=""
+            style="width:100%;height:190px;object-fit:contain;border:1px solid #C4D29F;border-radius:8px;background:#F5F6F8;" />
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
@@ -956,15 +2111,270 @@ Total Fat: -- g</textarea>
     </div>
   </div>
 
+  <!-- Account Profile & Security Modal -->
+  <div id="adminAccountModal" style="display:none;position:fixed;inset:0;background:rgba(32,40,32,0.45);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+    <div style="width:100%;max-width:480px;background:#FFFFFF;border:1px solid #E2E8DA;border-radius:18px;padding:24px;box-shadow:0 20px 48px rgba(32,40,32,0.16);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <h3 style="margin:0;font-size:17px;font-weight:700;color:#202820;">Account &amp; Security</h3>
+        <button type="button" onclick="closeAccountModal()" style="border:none;background:none;font-size:20px;cursor:pointer;color:#687264;">&times;</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:16px;background:#F5F8EF;padding:4px;border-radius:10px;border:1px solid #E2E8DA;">
+        <button type="button" id="accBtn_profile" onclick="switchAccountModalTab('profile')" style="flex:1;border:none;padding:7px;border-radius:7px;font-size:12px;cursor:pointer;">Profile</button>
+        <button type="button" id="accBtn_password" onclick="switchAccountModalTab('password')" style="flex:1;border:none;padding:7px;border-radius:7px;font-size:12px;cursor:pointer;">Password</button>
+        <button type="button" id="accBtn_security" onclick="switchAccountModalTab('security')" style="flex:1;border:none;padding:7px;border-radius:7px;font-size:12px;cursor:pointer;">Security</button>
+        <button type="button" id="accBtn_sessions" onclick="switchAccountModalTab('sessions')" style="flex:1;border:none;padding:7px;border-radius:7px;font-size:12px;cursor:pointer;">Sessions</button>
+      </div>
+      <div id="accModalMsg" style="display:none;padding:9px 12px;border-radius:9px;font-size:12.5px;margin-bottom:12px;"></div>
+
+      <form id="accTab_profile" onsubmit="saveAccountProfile(event)">
+        <label class="field-label">Full Name</label>
+        <input type="text" id="accFullName" class="studio-input" style="margin-bottom:10px;" />
+        <label class="field-label">Company Name</label>
+        <input type="text" id="accCompanyName" class="studio-input" style="margin-bottom:10px;" />
+        <label class="field-label">Email Address (required for OTP &amp; 2FA)</label>
+        <input type="email" id="accEmail" class="studio-input" placeholder="admin@company.com" style="margin-bottom:14px;" />
+        <button type="submit" class="btn-olive-primary" style="width:100%;">Save Profile</button>
+      </form>
+
+      <form id="accTab_password" style="display:none;" onsubmit="saveAccountPassword(event)">
+        <label class="field-label">Current Password</label>
+        <input type="password" id="accCurrPw" class="studio-input" style="margin-bottom:10px;" required />
+        <label class="field-label">New Password</label>
+        <input type="password" id="accNewPw" class="studio-input" style="margin-bottom:10px;" required />
+        <label class="field-label">Confirm New Password</label>
+        <input type="password" id="accConfirmPw" class="studio-input" style="margin-bottom:14px;" required />
+        <button type="submit" class="btn-olive-primary" style="width:100%;">Update Password</button>
+      </form>
+
+      <div id="accTab_security" style="display:none;">
+        <label style="display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #E2E8DA;border-radius:10px;background:#FCFDFB;cursor:pointer;">
+          <input type="checkbox" id="accTwoFaToggle" onchange="saveSecuritySettings()" />
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#202820;">Email Two-Factor Authentication (2FA)</div>
+            <div style="font-size:11.5px;color:#687264;">Require a 6-digit email OTP on every sign-in.</div>
+          </div>
+        </label>
+      </div>
+
+      <div id="accTab_sessions" style="display:none;">
+        <div id="accSessionsList" style="max-height:240px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Multi-Tenant Platform Modal -->
+  <div id="adminPlatformModal" style="display:none;position:fixed;inset:0;background:rgba(32,40,32,0.45);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+    <div style="width:100%;max-width:820px;max-height:88vh;overflow-y:auto;background:#FFFFFF;border:1px solid #E2E8DA;border-radius:18px;padding:24px;box-shadow:0 20px 48px rgba(32,40,32,0.18);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <h3 style="margin:0;font-size:18px;font-weight:700;color:#202820;">GOMZI BOB PRO — Platform Management</h3>
+        <button type="button" onclick="closeAdminPlatformModal()" style="border:none;background:none;font-size:22px;cursor:pointer;color:#687264;">&times;</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:16px;background:#F5F8EF;padding:4px;border-radius:10px;border:1px solid #E2E8DA;flex-wrap:wrap;">
+        <button type="button" id="apBtn_customers" onclick="switchAdminPlatformTab('customers')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">Customers</button>
+        <button type="button" id="apBtn_projects" onclick="switchAdminPlatformTab('projects')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">All Projects</button>
+        <button type="button" id="apBtn_templates" onclick="switchAdminPlatformTab('templates')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">Templates &amp; Bulk CDR</button>
+        <button type="button" id="apBtn_approvals" onclick="switchAdminPlatformTab('approvals')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">Approvals</button>
+        <button type="button" id="apBtn_team" onclick="switchAdminPlatformTab('team')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">Team &amp; Roles</button>
+        <button type="button" id="apBtn_reports" onclick="switchAdminPlatformTab('reports')" style="flex:1;border:none;padding:8px;border-radius:7px;font-size:12.5px;cursor:pointer;">Reports</button>
+      </div>
+      <div id="apTab_customers">
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <input id="apCustSearch" class="studio-input" placeholder="Search customers..." oninput="loadAdminCustomers()" />
+        </div>
+        <form onsubmit="createAdminCustomer(event)" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:8px;margin-bottom:14px;">
+          <input id="apNewCoName" class="studio-input" placeholder="Company Name" required />
+          <input id="apNewCoContact" class="studio-input" placeholder="Contact Person" required />
+          <input id="apNewCoEmail" type="email" class="studio-input" placeholder="Email" required />
+          <input id="apNewCoPw" type="password" class="studio-input" placeholder="Temp Password" required />
+          <button type="submit" class="btn-olive-primary">Add</button>
+        </form>
+        <div id="apCustomersList"></div>
+      </div>
+      <div id="apTab_projects" style="display:none;"><div id="apProjectsList"></div></div>
+      <div id="apTab_templates" style="display:none;">
+        <div id="apTplCountsBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;"></div>
+        <div style="border:1.5px dashed #C6DE96;border-radius:12px;padding:14px;background:#FAFCF8;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:13px;color:#263321;">Bulk Import CDR / SVG / PDF / ZIP (65+ Templates)</strong>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-outline-clean" style="padding:6px 10px;font-size:12px;" onclick="syncAdminMasterFolder()">Sync cdr/ Folder</button>
+              <label class="btn-olive-primary" style="cursor:pointer;padding:6px 12px;font-size:12px;">
+                Select Files / ZIP
+                <input type="file" id="apBulkTplFiles" multiple accept=".cdr,.svg,.pdf,.png,.jpg,.jpeg,.webp,.ai,.eps,.zip" style="display:none;" onchange="startAdminBulkImport(this.files)" />
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <input id="apFolderImportPath" class="studio-input" placeholder="Or enter server folder path (e.g. D:\CDR_Templates)" />
+            <button type="button" class="btn-outline-clean" onclick="startAdminFolderImport()">Import Folder</button>
+          </div>
+        </div>
+        <div id="apImportJobPanel" style="display:none;border:1px solid #E4E9DE;border-radius:10px;padding:10px;margin-bottom:12px;background:#FFFFFF;"></div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <input id="apTplSearch" class="studio-input" placeholder="Search templates..." oninput="loadAdminTemplates()" />
+          <select id="apTplPubFilter" class="studio-input" style="width:150px;" onchange="loadAdminTemplates()">
+            <option value="">All Status</option>
+            <option value="published">Published</option>
+            <option value="draft">Draft / Review</option>
+          </select>
+        </div>
+        <div id="apTemplatesList" style="max-height:320px;overflow-y:auto;"></div>
+      </div>
+      <div id="apTab_approvals" style="display:none;"><div id="apApprovalsList"></div></div>
+      <div id="apTab_team" style="display:none;"><div id="apTeamList"></div></div>
+      <div id="apTab_reports" style="display:none;"><div id="apReportsBox"></div></div>
+    </div>
+  </div>
+
+  <!-- Production Export Dialog -->
+  <div id="productionExportModal" style="display:none;position:fixed;inset:0;background:rgba(35,48,32,0.45);z-index:9990;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#FFFFFF;border:1px solid #E0E7DA;border-radius:16px;width:100%;max-width:680px;max-height:92vh;overflow-y:auto;padding:24px;box-shadow:0 20px 50px rgba(24,38,20,0.18);font-family:inherit;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
+        <div>
+          <h3 style="margin:0;font-size:20px;font-weight:700;color:#233020;">Export Your Design</h3>
+          <p style="margin:4px 0 0;font-size:13px;color:#667361;">Choose your preferred print-production or vector file format</p>
+        </div>
+        <button type="button" onclick="closeProductionExportModal()" style="border:none;background:#F0F5E8;color:#233020;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:16px;">✕</button>
+      </div>
+
+      <div id="peCdrBridgeBadge" style="font-size:12px;padding:8px 12px;border-radius:8px;background:#F0F5E8;color:#667361;margin-bottom:14px;">
+        Checking CorelDRAW Bridge status...
+      </div>
+
+      <div id="peFormatGrid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px;">
+        <div class="pe-format-card" data-fmt="coreldraw_zip" style="border:1.5px solid #9BC028;background:#F0F5E8;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">CorelDRAW Production Package</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#E5F4C8;color:#233020;padding:2px 7px;border-radius:6px;">.ZIP</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">Editable SVG, Outlined SVG, Print PDF, Ultra HD PNG, Fonts &amp; Specs</div>
+        </div>
+        <div class="pe-format-card" data-fmt="svg_editable" style="border:1.5px solid #E0E7DA;background:#FFFFFF;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">Editable Vector</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#F0F5E8;color:#233020;padding:2px 7px;border-radius:6px;">.SVG</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">Editable text, paths, shapes and vector graphics (mm scale)</div>
+        </div>
+        <div class="pe-format-card" data-fmt="pdf_print" style="border:1.5px solid #E0E7DA;background:#FFFFFF;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">Print Production PDF</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#F0F5E8;color:#233020;padding:2px 7px;border-radius:6px;">.PDF</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">Original millimeter dimensions &amp; validated print vector</div>
+        </div>
+        <div class="pe-format-card" data-fmt="png_transparent" style="border:1.5px solid #E0E7DA;background:#FFFFFF;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">Ultra HD Transparent Image</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#F0F5E8;color:#233020;padding:2px 7px;border-radius:6px;">.PNG</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">150 / 300 / 600 / 1200 DPI lossless transparent PNG</div>
+        </div>
+        <div class="pe-format-card" data-fmt="jpg" style="border:1.5px solid #E0E7DA;background:#FFFFFF;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">High Quality Image</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#F0F5E8;color:#233020;padding:2px 7px;border-radius:6px;">.JPG</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">Maximum-quality flattened artwork for sharing &amp; proofs</div>
+        </div>
+        <div class="pe-format-card" data-fmt="project_zip" style="border:1.5px solid #E0E7DA;background:#FFFFFF;border-radius:12px;padding:12px;cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13.5px;color:#233020;">Editable Project</strong>
+            <span style="font-size:10.5px;font-weight:700;background:#F0F5E8;color:#233020;padding:2px 7px;border-radius:6px;">.ZIP</span>
+          </div>
+          <div style="font-size:11.5px;color:#667361;margin-top:4px;">Complete project JSON, layers, fonts manifest and preview</div>
+        </div>
+      </div>
+
+      <div id="peDpiBleedRow" style="background:#F8FAF5;border:1px solid #E0E7DA;border-radius:12px;padding:14px;margin-bottom:14px;">
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1fr;gap:10px;align-items:end;">
+          <div>
+            <label style="display:block;font-size:11px;font-weight:600;color:#667361;margin-bottom:4px;">File Name</label>
+            <input id="peProjectName" type="text" value="GOMZI_Label" style="width:100%;padding:7px 9px;border:1px solid #E0E7DA;border-radius:8px;font-size:12.5px;">
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:600;color:#667361;margin-bottom:4px;">Width (mm)</label>
+            <input id="peWidthMm" type="number" step="0.5" value="160" style="width:100%;padding:7px 9px;border:1px solid #E0E7DA;border-radius:8px;font-size:12.5px;">
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:600;color:#667361;margin-bottom:4px;">Height (mm)</label>
+            <input id="peHeightMm" type="number" step="0.5" value="65" style="width:100%;padding:7px 9px;border:1px solid #E0E7DA;border-radius:8px;font-size:12.5px;">
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:600;color:#667361;margin-bottom:4px;">Print DPI</label>
+            <select id="peDpiSelect" style="width:100%;padding:7px 9px;border:1px solid #E0E7DA;border-radius:8px;font-size:12.5px;background:#FFFFFF;">
+              <option value="150">150 DPI</option>
+              <option value="300" selected>300 DPI</option>
+              <option value="600">600 DPI</option>
+              <option value="1200">1200 DPI</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:600;color:#667361;margin-bottom:4px;">Bleed</label>
+            <select id="peBleedSelect" style="width:100%;padding:7px 9px;border:1px solid #E0E7DA;border-radius:8px;font-size:12.5px;background:#FFFFFF;">
+              <option value="0" selected>0 mm</option>
+              <option value="3">3 mm</option>
+              <option value="5">5 mm</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid #E0E7DA;font-size:12px;">
+          <span style="color:#667361;">Print Resolution Calculator: <strong id="peCalcPixels" style="color:#233020;">1890 × 768 px</strong></span>
+          <span id="peCalcMegapixels" style="font-weight:600;color:#354B20;">1.45 MP @ 300 DPI</span>
+        </div>
+        <div id="peCalcWarning" style="display:none;margin-top:8px;font-size:11.5px;color:#8A5300;background:#FFF7E6;padding:6px 10px;border-radius:6px;"></div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" onclick="closeProductionExportModal()" style="padding:9px 16px;border-radius:10px;border:1px solid #E0E7DA;background:#FFFFFF;color:#233020;font-weight:600;cursor:pointer;">Cancel</button>
+        <button type="button" id="peDownloadBtn" style="padding:9px 20px;border-radius:10px;border:none;background:#E5F4C8;color:#233020;font-weight:700;cursor:pointer;">Download Design</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Application Modules -->
+  <script src="/static/js/auth_profile.js?v=1.0"></script>
+  <script src="/static/js/production_export.js?v=1.0"></script>
+  <script src="/static/js/admin_platform.js?v=1.0"></script>
   <script src="/static/js/studio_core.js?v=3.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
   <script src="/static/js/studio_ai.js?v=3.0"></script>
   <script src="/static/js/studio_modules.js?v=3.0"></script>
+  <script src="/static/js/studio_pro_v2.js?v=2.0"></script>
   <script>
+    window.submitStudioProjectForReview = async function () {
+      const pid = window.activeProjectId || window.INITIAL_PROJECT_ID;
+      if (!pid) {
+        alert('Please save your design project first.');
+        return;
+      }
+      const res = await fetch('/api/customer/projects/' + encodeURIComponent(pid) + '/submit-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comments: 'Submitted from Customer Design Studio' }),
+      });
+      if (res.ok) {
+        alert('Design submitted for review!');
+      } else {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'Could not submit for review.');
+      }
+    };
     window.addEventListener('DOMContentLoaded', () => {
       initGomziStudio();
+      if (typeof initGomziProV2 === 'function') initGomziProV2();
+      if (window.WORKSPACE_MODE === 'customer') {
+        const sb = document.getElementById('mainAppSidebar');
+        if (sb) sb.classList.add('collapsed');
+        if (typeof switchMainView === 'function') switchMainView('studio');
+        const apiNav = document.getElementById('sidebarNavApiMgmt');
+        if (apiNav) apiNav.style.display = 'none';
+        if (window.INITIAL_PROJECT_ID && typeof openProjectById === 'function') {
+          setTimeout(() => openProjectById(window.INITIAL_PROJECT_ID), 250);
+        }
+      }
     });
   </script>
 </body>
+
 </html>

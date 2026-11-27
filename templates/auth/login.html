@@ -1,0 +1,239 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Sign In | GOMZI BOB PRO®{% endblock %}
+
+{% block content %}
+<div class="auth-card">
+  <div class="auth-tabs" role="tablist">
+    <button type="button" class="auth-tab-btn {% if initial_tab != 'signup' %}active{% endif %}" id="tabLoginBtn" onclick="switchAuthTab('login')">Log In</button>
+    <button type="button" class="auth-tab-btn {% if initial_tab == 'signup' %}active{% endif %}" id="tabSignupBtn" onclick="switchAuthTab('signup')">Sign Up</button>
+  </div>
+
+  <div id="authAlert" class="auth-alert" role="alert"></div>
+
+  <!-- ======================== LOG IN FORM ======================== -->
+  <div id="loginPanel" style="{% if initial_tab == 'signup' %}display:none;{% endif %}">
+    <h2 class="auth-card-title">Welcome Back</h2>
+    <p class="auth-card-sub">Sign in to access your GOMZI BOB PRO packaging workspace.</p>
+
+    <form id="loginForm" onsubmit="handleLoginSubmit(event)">
+      <div class="form-group">
+        <label class="form-label" for="loginIdentifier">Email or Username</label>
+        <div class="input-wrap">
+          <span class="input-icon-left"><i data-lucide="user" style="width:16px;height:16px;"></i></span>
+          <input type="text" id="loginIdentifier" class="form-input has-left-icon" placeholder="Enter email or username" autocomplete="username" required />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="loginPassword">Password</label>
+        <div class="input-wrap">
+          <span class="input-icon-left"><i data-lucide="lock" style="width:16px;height:16px;"></i></span>
+          <input type="password" id="loginPassword" class="form-input has-left-icon has-right-btn" placeholder="Enter your password" autocomplete="current-password" required />
+          <button type="button" class="pw-toggle-btn" onclick="togglePassword('loginPassword', this)" aria-label="Show or hide password">
+            <i data-lucide="eye" style="width:16px;height:16px;"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="form-meta-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="rememberMe" />
+          <span>Remember me</span>
+        </label>
+        <a href="/forgot-password" class="auth-link">Forgot Password?</a>
+      </div>
+
+      <button type="submit" id="loginSubmitBtn" class="btn-lime">
+        <span>Log In</span>
+        <i data-lucide="arrow-right" style="width:16px;height:16px;"></i>
+      </button>
+    </form>
+
+    <div class="auth-divider">or</div>
+
+    <div class="auth-stack">
+      <button type="button" class="btn-outline-auth" onclick="toggleOtpLoginPanel()">
+        <i data-lucide="mail" style="width:16px;height:16px;"></i>
+        <span>Login with Email OTP</span>
+      </button>
+
+      <!-- Inline Email OTP Login Panel -->
+      <div id="otpLoginPanel" style="display:none;background:#F5F8EF;border:1px solid #E2E8DA;border-radius:12px;padding:14px;">
+        <label class="form-label" for="otpLoginEmail">Verified Email Address</label>
+        <div style="display:flex;gap:8px;">
+          <input type="email" id="otpLoginEmail" class="form-input" placeholder="you@company.com" />
+          <button type="button" id="sendLoginOtpBtn" class="btn-lime" style="width:auto;padding:0 16px;white-space:nowrap;" onclick="requestLoginOtp()">Send OTP</button>
+        </div>
+      </div>
+
+      {% if google_oauth_enabled %}
+      <a href="/api/auth/google/login" class="btn-outline-auth">
+        <svg width="16" height="16" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.6 2.8C6.1 7.2 8.8 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.2 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 12.3s.6 3.3 1.6 5.3l3.6-2.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.2 0-5.9-2.2-6.8-5.1L1.6 17C3.5 21.1 7.4 24 12 24z"/></svg>
+        <span>Continue with Google</span>
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ======================== SIGN UP FORM ======================== -->
+  <div id="signupPanel" style="{% if initial_tab != 'signup' %}display:none;{% endif %}">
+    <h2 class="auth-card-title">Create Account</h2>
+    <p class="auth-card-sub">Register your company for GOMZI BOB PRO customer access.</p>
+
+    <form id="signupForm" onsubmit="handleSignupSubmit(event)">
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="signupFullName">Full Name</label>
+          <input type="text" id="signupFullName" class="form-input" placeholder="Your full name" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="signupCompany">Company Name</label>
+          <input type="text" id="signupCompany" class="form-input" placeholder="Company LLP" required />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupEmail">Email Address</label>
+        <input type="email" id="signupEmail" class="form-input" placeholder="you@company.com" autocomplete="email" required />
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="signupPassword">Password</label>
+          <div class="input-wrap">
+            <input type="password" id="signupPassword" class="form-input has-right-btn" placeholder="Min 8 chars" autocomplete="new-password" required />
+            <button type="button" class="pw-toggle-btn" onclick="togglePassword('signupPassword', this)" aria-label="Show or hide password">
+              <i data-lucide="eye" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="signupConfirmPassword">Confirm Password</label>
+          <div class="input-wrap">
+            <input type="password" id="signupConfirmPassword" class="form-input has-right-btn" placeholder="Repeat password" autocomplete="new-password" required />
+            <button type="button" class="pw-toggle-btn" onclick="togglePassword('signupConfirmPassword', this)" aria-label="Show or hide confirm password">
+              <i data-lucide="eye" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-meta-row" style="margin-bottom:16px;">
+        <label class="checkbox-label">
+          <input type="checkbox" id="signupTerms" required />
+          <span>I agree to the Terms &amp; Privacy Policy</span>
+        </label>
+      </div>
+
+      <button type="submit" id="signupSubmitBtn" class="btn-lime">
+        <span>Create Account</span>
+        <i data-lucide="user-plus" style="width:16px;height:16px;"></i>
+      </button>
+
+      <p style="text-align:center;font-size:13px;color:var(--text-secondary);margin:14px 0 0;">
+        Already have an account? <a href="javascript:void(0)" class="auth-link" onclick="switchAuthTab('login')">Log In</a>
+      </p>
+    </form>
+  </div>
+
+  <div class="security-badge">
+    <i data-lucide="shield-check" style="width:15px;height:15px;color:#4D6610;"></i>
+    <span>Secure session authentication · GOMZI Life Science LLP</span>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function showAlert(msg, type = 'error') {
+    const el = document.getElementById('authAlert');
+    el.textContent = msg;
+    el.className = 'auth-alert show ' + type;
+  }
+  function clearAlert() {
+    const el = document.getElementById('authAlert');
+    el.className = 'auth-alert';
+    el.textContent = '';
+  }
+  function switchAuthTab(tab) {
+    clearAlert();
+    const isSignup = tab === 'signup';
+    document.getElementById('loginPanel').style.display = isSignup ? 'none' : 'block';
+    document.getElementById('signupPanel').style.display = isSignup ? 'block' : 'none';
+    document.getElementById('tabLoginBtn').classList.toggle('active', !isSignup);
+    document.getElementById('tabSignupBtn').classList.toggle('active', isSignup);
+  }
+  function togglePassword(inputId, btn) {
+    const inp = document.getElementById(inputId);
+    const isPw = inp.type === 'password';
+    inp.type = isPw ? 'text' : 'password';
+    btn.innerHTML = isPw
+      ? '<i data-lucide="eye-off" style="width:16px;height:16px;"></i>'
+      : '<i data-lucide="eye" style="width:16px;height:16px;"></i>';
+    if (window.lucide) window.lucide.createIcons();
+  }
+  function toggleOtpLoginPanel() {
+    const p = document.getElementById('otpLoginPanel');
+    p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  }
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    clearAlert();
+    const btn = document.getElementById('loginSubmitBtn');
+    btn.disabled = true;
+    const { ok, data } = await window.authFetch('/api/auth/login', {
+      identifier: document.getElementById('loginIdentifier').value.trim(),
+      password: document.getElementById('loginPassword').value,
+      remember: document.getElementById('rememberMe').checked,
+    });
+    btn.disabled = false;
+    if (!ok) {
+      showAlert(data.error || 'Unable to sign in.');
+      return;
+    }
+    if (data.redirect_url) {
+      window.location.href = data.redirect_url;
+    }
+  }
+  async function requestLoginOtp() {
+    clearAlert();
+    const email = document.getElementById('otpLoginEmail').value.trim();
+    if (!email) {
+      showAlert('Please enter your verified email address.');
+      return;
+    }
+    const btn = document.getElementById('sendLoginOtpBtn');
+    btn.disabled = true;
+    const { ok, data } = await window.authFetch('/api/auth/otp/request', {
+      email,
+      purpose: 'login',
+    });
+    btn.disabled = false;
+    if (!ok) {
+      showAlert(data.error || 'Could not send OTP email.');
+      return;
+    }
+    window.location.href = data.redirect_url;
+  }
+  async function handleSignupSubmit(e) {
+    e.preventDefault();
+    clearAlert();
+    const btn = document.getElementById('signupSubmitBtn');
+    btn.disabled = true;
+    const { ok, data } = await window.authFetch('/api/auth/signup', {
+      full_name: document.getElementById('signupFullName').value.trim(),
+      company_name: document.getElementById('signupCompany').value.trim(),
+      email: document.getElementById('signupEmail').value.trim(),
+      password: document.getElementById('signupPassword').value,
+      confirm_password: document.getElementById('signupConfirmPassword').value,
+      terms: document.getElementById('signupTerms').checked,
+    });
+    btn.disabled = false;
+    if (!ok) {
+      showAlert(data.error || 'Could not create account.');
+      return;
+    }
+    window.location.href = data.redirect_url;
+  }
+</script>
+{% endblock %}

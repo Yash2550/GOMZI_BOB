@@ -140,3 +140,27 @@ def bridge_import_native_cdr(
         "filename": filename,
     }
     return _bridge_request("POST", "/bridge/import-cdr", payload=payload, timeout=45.0)
+
+
+def bridge_inventory_cdr(
+    cdr_bytes: bytes,
+    filename: str = "design.cdr",
+) -> tuple[int, Dict[str, Any]]:
+    payload = {
+        "cdr_b64": base64.b64encode(cdr_bytes).decode("ascii"),
+        "filename": filename,
+    }
+    return _bridge_request("POST", "/bridge/inventory", payload=payload, timeout=60.0)
+
+
+def bridge_execute_cdr_command(
+    cdr_bytes: bytes,
+    command: Dict[str, Any],
+    filename: str = "design.cdr",
+) -> tuple[int, Dict[str, Any]]:
+    payload = {
+        "cdr_b64": base64.b64encode(cdr_bytes).decode("ascii"),
+        "command": command,
+        "filename": filename,
+    }
+    return _bridge_request("POST", "/bridge/command", payload=payload, timeout=45.0)

@@ -26,6 +26,7 @@ load_dotenv(override=False)
 
 from canva_pro_tools import get_easyocr_reader, extract_robust_text_color
 from .font_matcher import match_font_for_region
+from .ocr_router import route_and_fuse_ocr
 
 _OCR_CACHE: dict[str, dict] = {}
 _GEMINI_EXHAUSTED_UNTIL: dict[str, float] = {}
@@ -442,7 +443,12 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
     else:
         vision_data = None
     has_rich_vision = bool(vision_data and len(vision_data.get("text_blocks") or []) >= 4)
-    ocr_boxes = _run_tiled_easyocr(img_bgr, fast_mode=has_rich_vision)
+    routed_ocr = route_and_fuse_ocr(
+        img_bgr,
+        mode="fast" if has_rich_vision else "cpu",
+        easyocr_runner=_run_tiled_easyocr,
+    )
+    ocr_boxes = routed_ocr["items"]
 
     final_blocks = []
     warnings = []
@@ -675,7 +681,11 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
         "regions": regions_px,
         "label_bounds": label_bounds_px,
         "vision_provider": vision_data.get("_provider") if vision_data else None,
+        "ocr_engines_used": routed_ocr.get("engines_used", []),
+        "ocr_quality": routed_ocr.get("quality", {}),
         "warnings": warnings,
     }
+    if len(_OCR_CACHE) >= 32:
+        _OCR_CACHE.pop(next(iter(_OCR_CACHE)))
     _OCR_CACHE[digest] = out
     return out

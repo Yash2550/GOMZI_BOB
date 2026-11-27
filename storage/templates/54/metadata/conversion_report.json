@@ -1,0 +1,14 @@
+{
+  "template_id": 54,
+  "source_format": "cdr",
+  "conversion_engine": "cdr_preview",
+  "conversion_status": "ready",
+  "editability_status": "preview_only",
+  "width_mm": 120.0,
+  "height_mm": 140.0,
+  "missing_fonts": [],
+  "unsupported_features": [
+    "Native CorelDRAW COM bridge or Inkscape not active; extracted embedded CDR preview & preserved original .cdr bytes."
+  ],
+  "verified_at": "2026-11-27T11:28:24.089052"
+}
