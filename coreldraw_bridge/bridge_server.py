@@ -355,26 +355,53 @@ def _com_execute_command(cdr_b64: str, command: Dict[str, Any], filename: str) -
             with open(cdr_path, "wb") as f:
                 f.write(base64.b64decode(cdr_b64))
             doc = app.OpenDocument(cdr_path)
-            target_id = str(command.get("native_id") or "")
-            shape = doc.ActivePage.FindShape(StaticID=int(target_id)) if target_id.isdigit() else None
-            if shape is None:
-                doc.Close()
-                return 404, {"success": False, "error": f"Target native object '{target_id}' not found."}
-            params = command.get("params") or {}
-            if ctype == "UpdateText":
-                shape.Text.Story.Text = str(params.get("text", ""))
-            elif ctype == "MoveObject":
-                shape.SetPosition(float(params.get("x", shape.LeftX)), float(params.get("y", shape.BottomY)))
-            elif ctype == "ResizeObject":
-                shape.SetSize(float(params.get("width", shape.SizeWidth)), float(params.get("height", shape.SizeHeight)))
-            elif ctype == "RotateObject":
-                shape.Rotate(float(params.get("angle", 0.0)))
-            elif ctype == "SetObjectLock":
-                shape.Locked = bool(params.get("locked", False))
-            elif ctype == "DeleteObject":
-                shape.Delete()
-            doc.Save()
-            doc.Close()
+            try:
+                params = command.get("params") or {}
+                if ctype == "SetLayerVisibility":
+                    layer_name = str(params.get("layer_name") or command.get("layer_name") or "")
+                    visible = bool(params.get("visible", True))
+                    page_idx = int(params.get("page_index", 1))
+                    target_page = doc.Pages(page_idx) if 1 <= page_idx <= doc.Pages.Count else doc.ActivePage
+                    found_layer = None
+                    for lyr in target_page.Layers:
+                        if str(lyr.Name) == layer_name:
+                            found_layer = lyr
+                            break
+                    if found_layer is None:
+                        return 404, {"success": False, "error": f"Target layer '{layer_name}' not found."}
+                    found_layer.Visible = visible
+                else:
+                    target_id = str(command.get("native_id") or "")
+                    shape = None
+                    if target_id.isdigit():
+                        sid = int(target_id)
+                        # CDR-02: search across all pages, not just ActivePage
+                        for p_i in range(1, doc.Pages.Count + 1):
+                            candidate = doc.Pages(p_i).FindShape(StaticID=sid)
+                            if candidate is not None:
+                                shape = candidate
+                                break
+                    if shape is None:
+                        return 404, {"success": False, "error": f"Target native object '{target_id}' not found."}
+                    if ctype == "UpdateText":
+                        shape.Text.Story.Text = str(params.get("text", ""))
+                    elif ctype == "MoveObject":
+                        shape.SetPosition(float(params.get("x", shape.LeftX)), float(params.get("y", shape.BottomY)))
+                    elif ctype == "ResizeObject":
+                        shape.SetSize(float(params.get("width", shape.SizeWidth)), float(params.get("height", shape.SizeHeight)))
+                    elif ctype == "RotateObject":
+                        shape.Rotate(float(params.get("angle", 0.0)))
+                    elif ctype == "SetObjectLock":
+                        shape.Locked = bool(params.get("locked", False))
+                    elif ctype == "DeleteObject":
+                        shape.Delete()
+                doc.Save()
+            finally:
+                # CDR-05: guaranteed document cleanup on success or exception
+                try:
+                    doc.Close()
+                except Exception:
+                    pass
             with open(cdr_path, "rb") as out_f:
                 updated_b64 = base64.b64encode(out_f.read()).decode("ascii")
             return 200, {"success": True, "cdr_b64": updated_b64, "command": ctype}

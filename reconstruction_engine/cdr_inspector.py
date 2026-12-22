@@ -200,6 +200,8 @@ def import_cdr_hybrid(file_bytes: bytes, filename: str = "design.cdr", mode: str
             filename=f"{filename}.svg",
             asset_dims=opt.get("asset_dims"),
         )
+        if native_scene.get("dimensions_mm"):
+            info["dimensions_mm"] = native_scene["dimensions_mm"]
         has_unsup = bool((worker_meta.get("stats") or {}).get("hasUnsupportedEffects"))
         rendering_mode = "mode_b_advanced_vector" if mode == "vector" else (
             "mode_b_hybrid_protected" if has_unsup else "mode_a_native_vector"

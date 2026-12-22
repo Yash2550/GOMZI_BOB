@@ -207,7 +207,8 @@ def build_coreldraw_svg(
         if obj.get("visible") is False or obj.get("isGuideLine"):
             return ""
         otype = (obj.get("type") or "").lower()
-        opacity = float(obj.get("opacity", 1.0) or 1.0)
+        raw_op = obj.get("opacity")
+        opacity = 1.0 if raw_op is None else float(raw_op)
         op_attr = f' opacity="{opacity:.3f}"' if opacity < 0.999 else ""
         stroke_c = _color_hex(obj.get("stroke"), None)
         sw = float(obj.get("strokeWidth", 0) or 0)
@@ -272,7 +273,26 @@ def build_coreldraw_svg(
             if not d_str:
                 return ""
             fill_ref = _register_fill(obj.get("fill"))
-            return f'  <path d="{d_str}" fill="{fill_ref}"{stroke_attr}{op_attr} {tr} />'
+            fr = (obj.get("fillRule") or "").strip().lower()
+            fr_attr = f' fill-rule="{fr}"' if fr in ("evenodd", "nonzero") else ""
+            return f'  <path d="{d_str}" fill="{fill_ref}"{fr_attr}{stroke_attr}{op_attr} {tr} />'
+
+        if otype in ("polygon", "polyline"):
+            pts = obj.get("points") or []
+            if not pts:
+                return ""
+            po = obj.get("pathOffset")
+            ox = float(po.get("x", 0.0)) if isinstance(po, dict) else 0.0
+            oy = float(po.get("y", 0.0)) if isinstance(po, dict) else 0.0
+            pts_str = " ".join(
+                f"{(float(p.get('x', 0.0)) - ox + lx):.2f},{(float(p.get('y', 0.0)) - oy + ly):.2f}"
+                for p in pts if isinstance(p, dict)
+            )
+            if not pts_str:
+                return ""
+            fill_ref = _register_fill(obj.get("fill")) if otype == "polygon" else "none"
+            tag = "polygon" if otype == "polygon" else "polyline"
+            return f'  <{tag} points="{pts_str}" fill="{fill_ref}"{stroke_attr}{op_attr} {tr} />'
 
         if otype in ("textbox", "i-text", "text"):
             txt = str(obj.get("text") or "")
@@ -318,8 +338,15 @@ def build_coreldraw_svg(
 
             anchor = "middle" if align == "center" else ("end" if align == "right" else "start")
             anchor_x = box_w * 0.5 if align == "center" else (box_w if align == "right" else 0.0)
-            fw_str = "bold" if is_bold else "normal"
+            raw_fw = obj.get("fontWeight")
+            if isinstance(raw_fw, (int, float)) or (isinstance(raw_fw, str) and raw_fw.strip().isdigit()):
+                fw_str = str(int(float(raw_fw)))
+            else:
+                fw_str = "bold" if is_bold else "normal"
             fs_str = "italic" if is_ital else "normal"
+            raw_cs = obj.get("charSpacing")
+            cs_val = 0.0 if raw_cs is None else float(raw_cs)
+            ls_attr = f' letter-spacing="{(fs * cs_val / 1000.0):.2f}px"' if abs(cs_val) > 0.01 else ""
             tspans = []
             for li, line in enumerate(lines):
                 y_base = fs * 0.88 + li * (fs * lh)
@@ -327,26 +354,42 @@ def build_coreldraw_svg(
             return (
                 f'  <text font-family="{escape(fam)}, Arial, sans-serif" font-size="{fs:.2f}" '
                 f'font-weight="{fw_str}" font-style="{fs_str}" fill="{fill_c}" text-anchor="{anchor}" '
-                f'xml:space="preserve"{op_attr} {tr}>{"".join(tspans)}</text>'
+                f'xml:space="preserve"{ls_attr}{op_attr} {tr}>{"".join(tspans)}</text>'
             )
 
         if otype == "image":
+            from reconstruction_engine.asset_resolver import resolve_image_asset
+
             src = str(obj.get("src") or "")
-            if not src.startswith("data:image/"):
+            resolved = resolve_image_asset(src)
+            if not resolved:
                 return ""
+            _, _, data_uri = resolved
             w = float(obj.get("width", 100) or 100)
             h = float(obj.get("height", 100) or 100)
             return (
                 f'  <image x="0" y="0" width="{w:.2f}" height="{h:.2f}" '
-                f'preserveAspectRatio="none" xlink:href="{src}"{op_attr} {tr} />'
+                f'preserveAspectRatio="none" xlink:href="{data_uri}"{op_attr} {tr} />'
             )
 
         return ""
 
-    # Organize objects cleanly into CorelDRAW logical layer <g id="Layer_...">
+    # Preserve exact z-order by grouping only contiguous objects sharing a layerCategory
     bg_hex = _color_hex(fabric_json.get("background"), "#ffffff") or "#ffffff"
-    layer_buckets: dict[str, list[str]] = {}
-    layer_order: list[str] = []
+    groups_xml: list[str] = []
+    cur_layer: str | None = None
+    cur_items: list[str] = []
+    layer_seq: dict[str, int] = {}
+
+    def _flush_layer():
+        nonlocal cur_layer, cur_items
+        if cur_layer and cur_items:
+            idx = layer_seq.get(cur_layer, 0) + 1
+            layer_seq[cur_layer] = idx
+            gid = cur_layer if idx == 1 else f"{cur_layer}_{idx}"
+            groups_xml.append(f'<g id="{gid}">\n' + "\n".join(cur_items) + "\n</g>")
+        cur_layer = None
+        cur_items = []
 
     for obj in fabric_json.get("objects") or []:
         em = _emit_object(obj, in_group=False)
@@ -354,14 +397,11 @@ def build_coreldraw_svg(
             continue
         raw_cat = str(obj.get("layerCategory") or obj.get("assetType") or "Artwork_Objects")
         safe_layer = "Layer_" + re.sub(r"[^A-Za-z0-9]+", "_", raw_cat).strip("_")
-        if safe_layer not in layer_buckets:
-            layer_buckets[safe_layer] = []
-            layer_order.append(safe_layer)
-        layer_buckets[safe_layer].append(em)
-
-    groups_xml = []
-    for lname in layer_order:
-        groups_xml.append(f'<g id="{lname}">\n' + "\n".join(layer_buckets[lname]) + "\n</g>")
+        if safe_layer != cur_layer:
+            _flush_layer()
+            cur_layer = safe_layer
+        cur_items.append(em)
+    _flush_layer()
 
     defs_block = f"<defs>\n  " + "\n  ".join(defs_elems) + "\n</defs>\n" if defs_elems else ""
     bg_rect = f'<rect id="Artboard_Backdrop" x="0" y="0" width="{cw:.2f}" height="{ch:.2f}" fill="{bg_hex}" />\n'
@@ -502,6 +542,10 @@ def build_vector_pdf_from_fabric(
     def _draw_obj(obj: dict, in_group: bool = False):
         if obj.get("visible") is False or obj.get("isGuideLine"):
             return
+        raw_op = obj.get("opacity")
+        opacity = 1.0 if raw_op is None else float(raw_op)
+        if opacity <= 0.001:
+            return
         otype = (obj.get("type") or "").lower()
 
         if in_group:
@@ -533,9 +577,9 @@ def build_vector_pdf_from_fabric(
         do_fill = 1 if fill_rgb else 0
         do_stroke = 1 if (stroke_rgb and sw > 0) else 0
         if fill_rgb:
-            c.setFillColorRGB(*fill_rgb)
+            c.setFillColorRGB(*fill_rgb, alpha=opacity)
         if stroke_rgb:
-            c.setStrokeColorRGB(*stroke_rgb)
+            c.setStrokeColorRGB(*stroke_rgb, alpha=opacity)
             c.setLineWidth(sw)
 
         if otype == "group":
@@ -546,23 +590,39 @@ def build_vector_pdf_from_fabric(
             w = float(obj.get("width", 0) or 0)
             h = float(obj.get("height", 0) or 0)
             rx = float(obj.get("rx", 0) or 0)
-            # Handle multi-stop linear gradient vectors cleanly via vertical/horizontal shaded bands
+            # Multi-stop linear gradient vectors via piecewise linear stop interpolation
             if isinstance(obj.get("fill"), dict) and obj["fill"].get("colorStops"):
-                stops = obj["fill"]["colorStops"]
-                steps = 24
-                col0 = _hex_to_rl(stops[0].get("color")) or (1, 1, 1)
-                col1 = _hex_to_rl(stops[-1].get("color")) or col0
-                mid_col = _hex_to_rl(stops[1].get("color")) if len(stops) >= 3 else col1
+                stops_raw = sorted(obj["fill"]["colorStops"], key=lambda s: float(s.get("offset", 0.0)))
+                parsed_stops = [
+                    (
+                        max(0.0, min(1.0, float(s.get("offset", 0.0)))),
+                        _hex_to_rl(s.get("color")) or (1.0, 1.0, 1.0),
+                    )
+                    for s in stops_raw
+                ]
+                coords = obj["fill"].get("coords") or {}
+                dx = abs(float(coords.get("x2", 1)) - float(coords.get("x1", 0)))
+                dy = abs(float(coords.get("y2", 0)) - float(coords.get("y1", 0)))
+                is_vertical = dy > dx
+                steps = max(48, len(parsed_stops) * 16)
                 for k in range(steps):
                     t = k / float(steps - 1)
-                    if len(stops) >= 3:
-                        r, g, b = [col0[j] * (1 - abs(2 * t - 1)) + mid_col[j] * (abs(2 * t - 1)) for j in range(3)]
-                        # center stop is bright
-                        r, g, b = [mid_col[j] * (1 - abs(2 * t - 1)) + col0[j] * (abs(2 * t - 1)) for j in range(3)]
+                    # Find bracketing stops
+                    c_a = parsed_stops[0][1]
+                    c_b = parsed_stops[-1][1]
+                    t0, t1 = 0.0, 1.0
+                    for si in range(len(parsed_stops) - 1):
+                        if parsed_stops[si][0] <= t <= parsed_stops[si + 1][0]:
+                            t0, c_a = parsed_stops[si]
+                            t1, c_b = parsed_stops[si + 1]
+                            break
+                    frac = (t - t0) / max(1e-6, t1 - t0) if t1 > t0 else 0.0
+                    r, g, b = [c_a[j] * (1.0 - frac) + c_b[j] * frac for j in range(3)]
+                    c.setFillColorRGB(r, g, b, alpha=opacity)
+                    if is_vertical:
+                        c.rect(0, h * (k / float(steps)), w, h / float(steps) + 0.5, stroke=0, fill=1)
                     else:
-                        r, g, b = [col0[j] * (1 - t) + col1[j] * t for j in range(3)]
-                    c.setFillColorRGB(r, g, b)
-                    c.rect(w * (k / float(steps)), 0, w / float(steps) + 0.5, h, stroke=0, fill=1)
+                        c.rect(w * (k / float(steps)), 0, w / float(steps) + 0.5, h, stroke=0, fill=1)
             elif rx > 0.5:
                 c.roundRect(0, 0, w, h, rx, stroke=do_stroke, fill=do_fill)
             else:
@@ -589,7 +649,32 @@ def build_vector_pdf_from_fabric(
             if d_str:
                 p_obj = c.beginPath()
                 _draw_svg_d_to_rl_path(p_obj, d_str)
-                c.drawPath(p_obj, stroke=do_stroke, fill=do_fill)
+                fr = (obj.get("fillRule") or "").strip().lower()
+                fill_mode = 0 if fr == "evenodd" else 1
+                c.drawPath(p_obj, stroke=do_stroke, fill=do_fill, fillMode=fill_mode)
+
+        elif otype in ("polygon", "polyline"):
+            pts = obj.get("points") or []
+            if pts:
+                po = obj.get("pathOffset")
+                ox = float(po.get("x", 0.0)) if isinstance(po, dict) else 0.0
+                oy = float(po.get("y", 0.0)) if isinstance(po, dict) else 0.0
+                p_obj = c.beginPath()
+                first = True
+                for pt in pts:
+                    if not isinstance(pt, dict):
+                        continue
+                    px = float(pt.get("x", 0.0)) - ox + lx
+                    py = float(pt.get("y", 0.0)) - oy + ly
+                    if first:
+                        p_obj.moveTo(px, py)
+                        first = False
+                    else:
+                        p_obj.lineTo(px, py)
+                if not first:
+                    if otype == "polygon":
+                        p_obj.close()
+                    c.drawPath(p_obj, stroke=do_stroke, fill=do_fill if otype == "polygon" else 0)
 
         elif otype in ("textbox", "i-text", "text"):
             txt = str(obj.get("text") or "")
@@ -623,10 +708,13 @@ def build_vector_pdf_from_fabric(
                     c.restoreState()
 
         elif otype == "image":
+            from reconstruction_engine.asset_resolver import resolve_image_asset
+
             src = str(obj.get("src") or "")
-            if src.startswith("data:image/") and "," in src:
+            resolved = resolve_image_asset(src)
+            if resolved:
                 try:
-                    raw = base64.b64decode(src.split(",", 1)[1])
+                    raw, _, _ = resolved
                     with Image.open(io.BytesIO(raw)) as pim:
                         w = float(obj.get("width", pim.width) or pim.width)
                         h = float(obj.get("height", pim.height) or pim.height)

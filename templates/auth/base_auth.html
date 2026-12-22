@@ -13,82 +13,56 @@
 </head>
 <body>
   <div class="auth-shell">
-    <!-- Left Column: Brand, Features & Packaging Showcase -->
+    <!-- Left Column: Brand, Features & Packaging Hero -->
     <section class="auth-showcase">
-      <svg class="auth-curve-bg" viewBox="0 0 800 900" fill="none" preserveAspectRatio="none">
-        <path d="M-80 140C140 60 320 240 560 170C700 130 790 60 860 10" stroke="#E2E8DA" stroke-width="1.5" stroke-dasharray="6 6" />
-        <circle cx="680" cy="760" r="240" fill="#E7F5CB" fill-opacity="0.35" />
-        <circle cx="90" cy="720" r="170" fill="#DDF3A4" fill-opacity="0.22" />
+      <svg class="auth-curve-bg" viewBox="0 0 900 900" fill="none" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M560 -60C660 80 820 120 940 280L940 -60Z" fill="#F0F8DF" fill-opacity="0.72" />
+        <path d="M540 940C650 780 790 740 940 600L940 940Z" fill="#F0F8DF" fill-opacity="0.85" />
+        <circle cx="80" cy="830" r="95" fill="#84C400" fill-opacity="0.14" filter="blur(24px)" />
       </svg>
+      <div class="auth-leaf-accent" aria-hidden="true"></div>
 
       <div class="auth-showcase-inner">
-        <div class="brand-header">
-          <div class="brand-logo-wrap">
-            <img src="/static/assets/gomzi_logo.svg" onerror="this.src='/static/assets/gomzi_logo.png'" alt="GOMZI Life Science LLP" class="brand-logo-img" />
-          </div>
-          <div class="brand-title-group">
+        <div class="brand-header-stack">
+          <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.src='/static/assets/gomzi_logo.svg'" alt="GOMZI Life Science LLP" class="brand-logo-img" />
+          <div class="brand-name-row">
             <span class="brand-title">GOMZI BOB PRO<sup>®</sup></span>
-            <span class="brand-sub">AI Packaging Studio</span>
+            <span class="brand-sub-pill">AI Packaging Studio</span>
           </div>
+          <div class="brand-accent-bar"></div>
         </div>
 
         <h1 class="hero-heading">
-          Create Professional Product Labels <span class="lime-highlight">with AI</span>
+          Create Professional<br />
+          Product Labels <span class="lime-highlight">with AI</span>
         </h1>
-        <p class="hero-desc">
-          Design, edit, and preview print-ready supplement packaging for jars, pouches, and sachets in one unified studio.
-        </p>
 
-        <div class="feature-grid">
-          <div class="feature-pill">
-            <span class="feature-pill-icon"><i data-lucide="sparkles" style="width:16px;height:16px;"></i></span>
-            <span>AI Label Generation</span>
+        <div class="feature-list-2col">
+          <div class="feature-col">
+            <div class="feature-row">
+              <span class="feature-check-circle"><i data-lucide="check" style="width:14px;height:14px;stroke-width:3;"></i></span>
+              <span>AI Label Generation</span>
+            </div>
+            <div class="feature-row">
+              <span class="feature-check-circle"><i data-lucide="check" style="width:14px;height:14px;stroke-width:3;"></i></span>
+              <span>Smart Editing (OCR)</span>
+            </div>
           </div>
-          <div class="feature-pill">
-            <span class="feature-pill-icon"><i data-lucide="scan-text" style="width:16px;height:16px;"></i></span>
-            <span>Smart Editing (OCR)</span>
-          </div>
-          <div class="feature-pill">
-            <span class="feature-pill-icon"><i data-lucide="box" style="width:16px;height:16px;"></i></span>
-            <span>3D Packaging Preview</span>
-          </div>
-          <div class="feature-pill">
-            <span class="feature-pill-icon"><i data-lucide="printer" style="width:16px;height:16px;"></i></span>
-            <span>Print Ready Export</span>
+          <div class="feature-col">
+            <div class="feature-row">
+              <span class="feature-check-circle"><i data-lucide="check" style="width:14px;height:14px;stroke-width:3;"></i></span>
+              <span>3D Packaging Preview</span>
+            </div>
+            <div class="feature-row">
+              <span class="feature-check-circle"><i data-lucide="check" style="width:14px;height:14px;stroke-width:3;"></i></span>
+              <span>Print Ready Export</span>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Product Visuals: Realistic 3D Packaging Renders -->
-      <div class="packaging-stage" aria-label="Production Packaging Showcase">
-        <div class="pack-item">
-          <div class="pack-render-frame">
-            <img src="/static/models/packaging/thumbnails/jar.png" alt="Whey Protein Jar" class="pack-render-img" loading="eager">
-          </div>
-          <span class="pack-caption">Whey Protein Jar</span>
-          <span class="pack-spec">300×120 mm · 600 DPI</span>
-        </div>
-        <div class="pack-item">
-          <div class="pack-render-frame">
-            <img src="/static/models/packaging/thumbnails/pouch.png" alt="Creatine Pouch" class="pack-render-img" loading="eager">
-          </div>
-          <span class="pack-caption">Creatine Pouch</span>
-          <span class="pack-spec">140×210 mm · Vector PDF</span>
-        </div>
-        <div class="pack-item">
-          <div class="pack-render-frame">
-            <img src="/static/models/packaging/thumbnails/sachet.png" alt="BCAA Sachet" class="pack-render-img" loading="eager">
-          </div>
-          <span class="pack-caption">BCAA Sachet</span>
-          <span class="pack-spec">80×120 mm · CorelDRAW</span>
-        </div>
-        <div class="pack-item">
-          <div class="pack-render-frame">
-            <img src="/static/models/packaging/thumbnails/bottle.png" alt="Pre-Workout Bottle" class="pack-render-img" loading="eager">
-          </div>
-          <span class="pack-caption">Pre-Workout Bottle</span>
-          <span class="pack-spec">190×85 mm · Print Ready</span>
-        </div>
+      <div class="packaging-hero-wrap" aria-label="GOMZI Supplement Packaging Showcase">
+        <img src="/static/assets/login_packaging_hero.webp" onerror="this.src='/static/assets/login_packaging_hero.png'" alt="GOMZI Whey Protein Jar, Creatine Pouch and BCAA Sachet" class="packaging-hero-img" loading="eager" />
       </div>
     </section>
 

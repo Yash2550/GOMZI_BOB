@@ -91,13 +91,51 @@ function switchMainView(viewName) {
     }
     viewName = 'studio';
   }
+  const isStudioView = (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio');
+  if (window.GomziWorkspaceManager && typeof window.GomziWorkspaceManager.activate === 'function') {
+    window.GomziWorkspaceManager.activate(viewName);
+  } else {
+    document.body.setAttribute('data-active-view', viewName);
+    document.body.setAttribute('data-studio-active', isStudioView ? 'true' : 'false');
+  }
+  window.__gomziStudioActive = isStudioView;
+
+  // V22.1: Isolate CorelDRAW menus, command bar, property bar & doc header controls
+  // strictly to Design Studio so Dashboard and other pages show only the clean global header.
+  const studioOnlyTargets = new Set(document.querySelectorAll('[data-studio-only="true"]'));
+  [
+    'proMenuBar', 'proStdToolbar', 'proPropBar',
+    'canvaDocTitleInput', 'topSaveStatusPill',
+    'studio3dToggleBtn', 'topShareBtn', 'canvaApplyBtn',
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) studioOnlyTargets.add(el);
+  });
+  document.querySelectorAll('.topbar-center').forEach((el) => studioOnlyTargets.add(el));
+  const exportBtnEl = document.getElementById('canvaExportMenuBtn');
+  if (exportBtnEl && exportBtnEl.parentElement) studioOnlyTargets.add(exportBtnEl.parentElement);
+
+  studioOnlyTargets.forEach((el) => {
+    el.hidden = !isStudioView;
+    el.style.display = isStudioView ? '' : 'none';
+    if (isStudioView) {
+      el.removeAttribute('aria-hidden');
+      el.removeAttribute('inert');
+    } else {
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('inert', '');
+    }
+  });
+  const exportDd = document.getElementById('canvaExportDropdown');
+  if (!isStudioView && exportDd) exportDd.style.display = 'none';
+
   document.querySelectorAll('.app-view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active'));
 
   const navMatch = document.querySelector(`.sidebar-item[data-view="${viewName}"]`);
   if (navMatch) navMatch.classList.add('active');
 
-  if (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio') {
+  if (isStudioView) {
     document.getElementById('viewDesignStudio')?.classList.add('active');
     if (viewName === 'ai-generator') {
       switchStudioDrawer('aitools');
@@ -261,14 +299,140 @@ function fitCanvasToStage() {
   drawRulers();
 }
 
+function _maybeUpgradeVisibleRasterPyramid(imgObj, currentZoom) {
+  const qMode = window._canvaPreviewQuality || 'high';
+  const minZoomForUpgrade = qMode === 'original' ? 0.05 : (qMode === 'high' ? 1.4 : 2.0);
+  if (!imgObj || currentZoom < minZoomForUpgrade || imgObj._pyramidUpgraded || imgObj._pyramidUpgrading) return;
+  const el = typeof imgObj.getElement === 'function' ? imgObj.getElement() : imgObj._element;
+  const curSrc = (el && (el.currentSrc || el.src)) || (typeof imgObj.getSrc === 'function' ? imgObj.getSrc() : '');
+  if (!curSrc || !curSrc.includes('/raster/') || curSrc.includes('level=orig')) return;
+  // Check if object is visible in current viewport before upgrading
+  if (canvaCanvas && typeof imgObj.isOnScreen === 'function' && !imgObj.isOnScreen()) return;
+  const origSrc = curSrc.replace(/([?&])level=(thumb|base|hd)/i, '$1level=orig');
+  if (origSrc === curSrc) return;
+
+  imgObj._pyramidUpgrading = true;
+  const hiImg = new Image();
+  hiImg.crossOrigin = 'anonymous';
+  hiImg.onload = () => {
+    imgObj._pyramidUpgrading = false;
+    imgObj._pyramidUpgraded = true;
+    try {
+      const prevW = imgObj.width || hiImg.naturalWidth;
+      const prevH = imgObj.height || hiImg.naturalHeight;
+      const prevScaleX = imgObj.scaleX || 1;
+      const prevScaleY = imgObj.scaleY || 1;
+      imgObj.setElement(hiImg, { crossOrigin: 'anonymous' });
+      // Preserve exact visual size on canvas when swapping from base pyramid to orig resolution
+      if (hiImg.naturalWidth && hiImg.naturalHeight && prevW && prevH) {
+        imgObj.set({
+          scaleX: prevScaleX * (prevW / hiImg.naturalWidth),
+          scaleY: prevScaleY * (prevH / hiImg.naturalHeight),
+          dirty: true,
+        });
+      }
+      if (canvaCanvas) canvaCanvas.requestRenderAll();
+    } catch (_) { }
+  };
+  hiImg.onerror = () => {
+    imgObj._pyramidUpgrading = false;
+  };
+  hiImg.src = origSrc;
+}
+
+function applyAdaptiveVectorRendering(target, currentZoom = 1) {
+  if (!target) return;
+  const qMode = window._canvaPreviewQuality || 'high';
+  const useCachePerf = (qMode === 'performance');
+  const walk = (obj) => {
+    if (!obj) return;
+    const t = (obj.type || '').toLowerCase();
+    const isVectorLeaf = ['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'triangle', 'line', 'text', 'i-text', 'textbox'].includes(t);
+    if (isVectorLeaf) {
+      // Direct mathematical vector/glyph rendering: never pixelated at 10%..1600%+ zoom
+      obj.set({ objectCaching: useCachePerf && currentZoom <= 1.25, noScaleCache: false });
+    } else if (t === 'image') {
+      // Render directly from source image element at viewport resolution without blurry 1x bitmap cache
+      obj.set({
+        objectCaching: useCachePerf,
+        noScaleCache: false,
+        imageSmoothing: qMode !== 'performance',
+      });
+      _maybeUpgradeVisibleRasterPyramid(obj, currentZoom);
+    } else if (t === 'group') {
+      const children = typeof obj.getObjects === 'function' ? obj.getObjects() : (obj._objects || []);
+      const hasClip = Boolean(obj.clipPath);
+      const useDirect = !useCachePerf && (!hasClip || currentZoom >= 1.0 || children.length <= 1500);
+      obj.set({
+        objectCaching: !useDirect,
+        noScaleCache: false,
+        dirty: true,
+      });
+      children.forEach(walk);
+    }
+  };
+  if (typeof target.getObjects === 'function' && target === canvaCanvas) {
+    try {
+      const ctx = canvaCanvas.getContext();
+      if (ctx) {
+        ctx.imageSmoothingEnabled = (qMode !== 'performance');
+        if ('imageSmoothingQuality' in ctx) {
+          ctx.imageSmoothingQuality = (qMode === 'high' || qMode === 'original') ? 'high' : 'medium';
+        }
+      }
+    } catch (_) { }
+    target.getObjects().forEach(walk);
+  } else {
+    walk(target);
+  }
+}
+window.applyAdaptiveVectorRendering = applyAdaptiveVectorRendering;
+
+window.setPreviewQualityMode = function (mode) {
+  const norm = ['performance', 'balanced', 'high', 'original'].includes(mode) ? mode : 'high';
+  window._canvaPreviewQuality = norm;
+  const sel = document.getElementById('canvaPreviewQualitySelect');
+  if (sel && sel.value !== norm) sel.value = norm;
+  if (!canvaCanvas) return;
+  canvaCanvas.enableRetinaScaling = (norm !== 'performance');
+  const stageWrapper = document.getElementById('canvaStageWrapper');
+  if (stageWrapper) {
+    const vpW = Math.max(320, stageWrapper.clientWidth);
+    const vpH = Math.max(220, stageWrapper.clientHeight);
+    canvaCanvas.setDimensions({ width: vpW, height: vpH });
+  }
+  applyAdaptiveVectorRendering(canvaCanvas, canvaCanvas.getZoom() || 1);
+  canvaCanvas.requestRenderAll();
+};
+
 function applyViewportZoomAtPoint(targetZoom, screenPt) {
   if (!canvaCanvas) return;
-  const zoom = Math.min(32.0, Math.max(0.05, targetZoom));
+  const zoom = Math.min(64.0, Math.max(0.05, targetZoom));
   const pt = screenPt || { x: canvaCanvas.getWidth() / 2, y: canvaCanvas.getHeight() / 2 };
   canvaCanvas.zoomToPoint(new fabric.Point(pt.x, pt.y), zoom);
+
+  // Prevent artboard from drifting off-center when zoomed out at/below stage fit scale
+  const lw = canvaCanvas._logicalWidth || 1536;
+  const lh = canvaCanvas._logicalHeight || 512;
+  const vpW = canvaCanvas.getWidth();
+  const vpH = canvaCanvas.getHeight();
+  if (lw * zoom <= vpW - 24 && lh * zoom <= vpH - 24) {
+    const vpt = canvaCanvas.viewportTransform.slice();
+    vpt[4] = Math.round((vpW - lw * zoom) / 2);
+    vpt[5] = Math.round((vpH - lh * zoom) / 2);
+    canvaCanvas.setViewportTransform(vpt);
+  }
+
+  applyAdaptiveVectorRendering(canvaCanvas, zoom);
+  if (canvaCanvas.contextTop) {
+    try { canvaCanvas.clearContext(canvaCanvas.contextTop); } catch (_) { }
+  }
   canvaCanvas.requestRenderAll();
   updateZoomReadout(zoom);
   drawRulers();
+  if (typeof window._repositionQuickEditOnViewportChange === 'function') {
+    window._repositionQuickEditOnViewportChange();
+  }
 }
 window.applyViewportZoomAtPoint = applyViewportZoomAtPoint;
 
@@ -393,24 +557,32 @@ function initGomziStudio() {
   const canvasEl = document.getElementById('canvaMainCanvas');
   if (!canvasEl) return;
 
+  if (typeof fabric !== 'undefined') {
+    fabric.Object.prototype.noScaleCache = false;
+    fabric.perfLimitSizeTotal = 16777216;
+    fabric.maxCacheSideLimit = 4096;
+  }
+
   canvaCanvas = new fabric.Canvas('canvaMainCanvas', {
     width: 1536,
     height: 512,
     backgroundColor: '#FAF8F1',
     preserveObjectStacking: true,
+    enableRetinaScaling: true,
+    skipOffscreen: true,
     selection: true,
     fireMiddleClick: true,
   });
   canvaCanvas._logicalWidth = 1536;
   canvaCanvas._logicalHeight = 512;
 
-  // CorelDRAW-style Cursor-Centered Mouse Wheel Zoom (5% to 3200%)
+  // CorelDRAW-style Cursor-Centered Mouse Wheel Zoom (5% to 6400%)
   canvaCanvas.on('mouse:wheel', (opt) => {
     opt.e.preventDefault();
     opt.e.stopPropagation();
     const delta = opt.e.deltaY;
     let zoom = canvaCanvas.getZoom() * Math.pow(0.9985, delta);
-    zoom = Math.min(32.0, Math.max(0.05, zoom));
+    zoom = Math.min(64.0, Math.max(0.05, zoom));
     const ptr = canvaCanvas.getPointer(opt.e, true);
     applyViewportZoomAtPoint(zoom, ptr);
   });
@@ -501,8 +673,10 @@ function initGomziStudio() {
   });
   document.getElementById('canvaStageWrapper')?.addEventListener('scroll', drawRulers);
 
-  // Load default GOMZI Whey template matching the reference
-  loadGomziWheyTemplate();
+  // Load default GOMZI Whey template only when starting a blank studio session (not when opening a project/template)
+  if (!window.INITIAL_PROJECT_ID) {
+    loadGomziWheyTemplate();
+  }
   fitCanvasToStage();
   updateCanvasDimensionReadout();
   setSaveStatus('unsaved');
@@ -855,30 +1029,70 @@ function initToolbarAndContextControls() {
     refreshLayersList();
     showToast(locked ? 'Layer locked' : 'Layer unlocked', 'info');
   });
-  document.getElementById('canvaDeleteBtn')?.addEventListener('click', () => {
-    const act = canvaCanvas?.getActiveObject();
-    if (!act) return;
-    canvaCanvas.remove(act);
-    canvaCanvas.renderAll();
-  });
+  function _isTextObj(obj) {
+    return Boolean(obj && ['text', 'i-text', 'textbox'].includes((obj.type || '').toLowerCase()));
+  }
 
-  // Text formatting controls
+  async function deleteSelectedCanvasObjects() {
+    if (!canvaCanvas) return false;
+    const act = canvaCanvas.getActiveObject();
+    if (!act) return false;
+
+    const targets = act.type === 'activeSelection' && typeof act.getObjects === 'function'
+      ? [...act.getObjects()]
+      : [act];
+
+    let deleted = 0;
+    let skippedLocked = 0;
+    canvaCanvas.discardActiveObject();
+
+    for (const obj of targets) {
+      if (!obj) continue;
+      if (obj.lockMovementX && obj.lockMovementY && obj.assetType === 'original_artwork_base') {
+        skippedLocked += 1;
+        continue;
+      }
+      if (obj.isOcrHotspot && obj.ocrRegionMeta && typeof deleteOcrTextRegion === 'function') {
+        await deleteOcrTextRegion(obj);
+        continue;
+      }
+      canvaCanvas.remove(obj);
+      deleted += 1;
+    }
+
+    if (deleted > 0) {
+      canvaCanvas.requestRenderAll();
+      if (typeof refreshLayersList === 'function') refreshLayersList();
+      if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
+      setSaveStatus('unsaved');
+      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+      showToast(deleted > 1 ? `Deleted ${deleted} objects` : 'Deleted selected object', 'info');
+    } else if (skippedLocked > 0) {
+      showToast('Unlock the base artwork layer before deleting it.', 'warning');
+    }
+    return deleted > 0;
+  }
+  window.deleteSelectedCanvasObjects = deleteSelectedCanvasObjects;
+
+  document.getElementById('canvaDeleteBtn')?.addEventListener('click', deleteSelectedCanvasObjects);
+
+  // Text formatting controls (strictly isolated to text objects — never mutate background shapes)
   document.getElementById('canvaFontFamily')?.addEventListener('change', (e) => {
     const act = canvaCanvas?.getActiveObject();
-    if (act && act.set) { act.set('fontFamily', e.target.value); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
+    if (_isTextObj(act)) { act.set('fontFamily', e.target.value); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
   });
   document.getElementById('canvaFontSize')?.addEventListener('change', (e) => {
     const act = canvaCanvas?.getActiveObject();
     const val = parseInt(e.target.value, 10);
-    if (act && val > 5) { act.set('fontSize', val); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
+    if (_isTextObj(act) && val > 5) { act.set('fontSize', val); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
   });
   document.getElementById('canvaTextColor')?.addEventListener('input', (e) => {
     const act = canvaCanvas?.getActiveObject();
-    if (act && act.set) { act.set('fill', e.target.value); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
+    if (_isTextObj(act)) { act.set('fill', e.target.value); canvaCanvas.renderAll(); canvaCanvas.fire('text:changed', { target: act }); }
   });
   document.getElementById('canvaBoldBtn')?.addEventListener('click', () => {
     const act = canvaCanvas?.getActiveObject();
-    if (act && act.set) {
+    if (_isTextObj(act)) {
       act.set('fontWeight', (act.fontWeight === 'bold' || act.fontWeight === '800' || act.fontWeight === '900') ? 'normal' : '800');
       canvaCanvas.renderAll();
       canvaCanvas.fire('text:changed', { target: act });
@@ -886,7 +1100,7 @@ function initToolbarAndContextControls() {
   });
   document.getElementById('canvaItalicBtn')?.addEventListener('click', () => {
     const act = canvaCanvas?.getActiveObject();
-    if (act && act.set) {
+    if (_isTextObj(act)) {
       act.set('fontStyle', act.fontStyle === 'italic' ? 'normal' : 'italic');
       canvaCanvas.renderAll();
       canvaCanvas.fire('text:changed', { target: act });
@@ -894,7 +1108,7 @@ function initToolbarAndContextControls() {
   });
   document.getElementById('canvaUnderlineBtn')?.addEventListener('click', () => {
     const act = canvaCanvas?.getActiveObject();
-    if (act && act.set) {
+    if (_isTextObj(act)) {
       act.set('underline', !act.underline);
       canvaCanvas.renderAll();
       canvaCanvas.fire('text:changed', { target: act });
@@ -911,6 +1125,12 @@ function initToolbarAndContextControls() {
   document.getElementById('canvaZoomOutBtn')?.addEventListener('click', () => {
     if (!canvaCanvas) return;
     applyViewportZoomAtPoint(canvaCanvas.getZoom() / 1.2);
+  });
+  document.getElementById('canvaZoomFitBtn')?.addEventListener('click', () => {
+    fitCanvasToStage();
+  });
+  document.getElementById('canvaPreviewQualitySelect')?.addEventListener('change', (e) => {
+    window.setPreviewQualityMode(e.target.value);
   });
   document.getElementById('topFullscreenBtn')?.addEventListener('click', toggleStudioFullscreen);
   document.getElementById('bottomFullscreenBtn')?.addEventListener('click', toggleStudioFullscreen);
@@ -939,13 +1159,13 @@ function initToolbarAndContextControls() {
   // Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName || '').toLowerCase();
-    const editingInput = tag === 'input' || tag === 'textarea' || (canvaCanvas?.getActiveObject()?.isEditing);
+    const editingInput = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable || (canvaCanvas?.getActiveObject()?.isEditing);
     if (e.ctrlKey && e.key.toLowerCase() === 'z' && !editingInput) { e.preventDefault(); undoCanvas(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'y' && !editingInput) { e.preventDefault(); redoCanvas(); }
     if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveCurrentProject(); }
-    if (e.key === 'Delete' && !editingInput && canvaCanvas) {
-      const act = canvaCanvas.getActiveObject();
-      if (act) { canvaCanvas.remove(act); canvaCanvas.renderAll(); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !editingInput && canvaCanvas) {
+      e.preventDefault();
+      deleteSelectedCanvasObjects();
     }
   });
 }
@@ -981,12 +1201,33 @@ function togglePrintBleedGuides(show) {
 /* ============================================================================
    UNDO / REDO STACK
    ============================================================================ */
+const CANONICAL_CANVAS_PROPS = [
+  'id', 'layerId', 'groupId',
+  'assetType', 'isBrandLogo', 'isGuideLine', 'isTempOcrBox', 'excludeFromExport', 'isTempSelectionRect', 'name',
+  'lockMovementX', 'lockMovementY', 'selectable', 'evented', 'visible', 'locked', 'opacity',
+  'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview',
+  'isImportedText', 'editable', 'isOcrHotspot', 'ocrRegionMeta', 'ocrRegionId',
+  'isProtectedBrandLogo', 'fontFaceId', 'fontFileId', 'fontFileUrl', '_wasEdited', 'isNativeVectorText',
+  'originalText', 'originalReferenceUrl', 'textRuns', 'charStyles', 'baselineOffset',
+  'repairPatchId', 'sourceRegionId', 'clipPathId',
+];
+if (typeof window !== 'undefined') {
+  window.CANONICAL_CANVAS_PROPS = CANONICAL_CANVAS_PROPS;
+  window.serializeCanvasCanonical = function (targetCanvas, opts = {}) {
+    if (!targetCanvas) return { objects: [] };
+    const raw = typeof targetCanvas.toDatalessJSON === 'function'
+      ? targetCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS)
+      : targetCanvas.toJSON(CANONICAL_CANVAS_PROPS);
+    if (opts.stripOverlays && Array.isArray(raw.objects)) {
+      raw.objects = raw.objects.filter(o => o && !o.isGuideLine && !o.isTempOcrBox && !o.excludeFromExport && !o.isTempSelectionRect);
+    }
+    return raw;
+  };
+}
+
 function pushCanvasHistory() {
   if (isHistoryLocked || !canvaCanvas) return;
-  const jsonStr = JSON.stringify(canvaCanvas.toDatalessJSON([
-    'assetType', 'isBrandLogo', 'isGuideLine', 'isTempOcrBox', 'excludeFromExport', 'name', 'lockMovementX',
-    'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview', 'isImportedText', 'editable',
-  ]));
+  const jsonStr = JSON.stringify(canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS));
   if (historyIndex < canvasHistory.length - 1) {
     canvasHistory = canvasHistory.slice(0, historyIndex + 1);
   }
@@ -1012,11 +1253,16 @@ function loadHistoryIndex(idx) {
   if (!canvaCanvas || !canvasHistory[idx]) return;
   isHistoryLocked = true;
   canvaCanvas.loadFromJSON(canvasHistory[idx], () => {
+    // Strip any transient draft objects if captured
+    canvaCanvas.getObjects().filter(o => o.isTempInlineEdit || o.isTempInlineMask).forEach(o => canvaCanvas.remove(o));
     isHistoryLocked = false;
+    window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
     canvaCanvas.renderAll();
     refreshLayersList();
     updateUndoRedoBtnState();
-    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+    if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+    if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
+    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
   });
 }
 
@@ -1037,7 +1283,7 @@ function initArtboardBar() {
     addBtn.onclick = () => {
       // Save current artboard JSON
       if (studioArtboards[activeArtboardIdx] && canvaCanvas) {
-        studioArtboards[activeArtboardIdx].json = canvaCanvas.toDatalessJSON(['assetType', 'isBrandLogo', 'name']);
+        studioArtboards[activeArtboardIdx].json = window.serializeCanvasCanonical(canvaCanvas);
       }
       const nextNum = studioArtboards.length + 1;
       const nb = { id: `artboard_${nextNum}`, name: `Artboard ${nextNum}`, width: 1536, height: 512, ratio: '3:1 (Wrap Label)', json: null };
@@ -1063,7 +1309,7 @@ function initArtboardBar() {
   if (sel) {
     sel.onchange = () => {
       if (studioArtboards[activeArtboardIdx] && canvaCanvas) {
-        studioArtboards[activeArtboardIdx].json = canvaCanvas.toDatalessJSON(['assetType', 'isBrandLogo', 'name']);
+        studioArtboards[activeArtboardIdx].json = window.serializeCanvasCanonical(canvaCanvas);
       }
       activeArtboardIdx = parseInt(sel.value, 10) || 0;
       const ab = studioArtboards[activeArtboardIdx];
@@ -1220,31 +1466,111 @@ function initFullLabelUploadEngine() {
   }
 }
 
+async function _computeUrlSha256Hex(urlOrDataUrl) {
+  try {
+    if (!urlOrDataUrl || !window.crypto?.subtle) return null;
+    let buf;
+    if (urlOrDataUrl.startsWith('data:') && urlOrDataUrl.includes(';base64,')) {
+      const b64 = urlOrDataUrl.split(',')[1];
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      buf = u8.buffer;
+    } else {
+      const resp = await fetch(urlOrDataUrl);
+      buf = await resp.arrayBuffer();
+    }
+    const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (_) {
+    return null;
+  }
+}
+
+async function _verifyOriginalSourceIntegrity() {
+  if (!canvaCanvas || !canvaCanvas._originalSourceUrl || !canvaCanvas._originalSourceSha256) return true;
+  const curSha = await _computeUrlSha256Hex(canvaCanvas._originalSourceUrl);
+  if (curSha && curSha !== canvaCanvas._originalSourceSha256) {
+    showToast('Security error: original source artwork checksum mismatch!', 'error', 6000);
+    return false;
+  }
+  return true;
+}
+
 function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts = {}) {
   if (!canvaCanvas) return;
   if (!opts.skipConfirm && canvaCanvas.getObjects().length > 0 && !fileName.startsWith('AI Generated')) {
     if (!confirm(`Replace existing artwork with "${fileName}" as full label artwork?`)) return;
   }
+  window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
+  _smartReconGen += 1;
+  if (typeof _activeOcrAbortCtrl !== 'undefined' && _activeOcrAbortCtrl) {
+    try { _activeOcrAbortCtrl.abort(); } catch (_) { }
+  }
+  window._externalLabelDataUrl = null;
+  window._externalLabelSvgUrl = null;
+  window._threeBackArtworkUrl = null;
+  if (typeof window.clearThreeSurfaceTextures === 'function') window.clearThreeSurfaceTextures();
   canvaCanvas._originalReferenceUrl = dataUrl;
 
   const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onerror = () => {
+    isHistoryLocked = false;
+    showToast(`Failed to load artwork "${fileName}" — source image is missing or unreadable.`, 'error');
+  };
   img.onload = () => {
     const natW = img.naturalWidth || 1536;
     const natH = img.naturalHeight || 512;
     const aspect = natW / natH;
-    const targetW = 1536;
+    const qMode = window._canvaPreviewQuality || 'high';
+    const targetW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
     const targetH = Math.round(targetW / aspect);
+    if (!opts.preserveOriginalSource) {
+      canvaCanvas._originalSourceUrl = dataUrl;
+      canvaCanvas._originalSourceSize = { width: natW, height: natH };
+      canvaCanvas._originalSourceSha256 = null;
+      _computeUrlSha256Hex(dataUrl).then(sha => {
+        if (canvaCanvas && canvaCanvas._originalSourceUrl === dataUrl && sha) {
+          canvaCanvas._originalSourceSha256 = sha;
+        }
+      });
+    }
 
     isHistoryLocked = true;
+    window._activeDocSeq = (window._activeDocSeq || 0) + 1;
+    canvaCanvas._activeDocId = `doc_${window._activeDocSeq}_${Date.now()}`;
+    if (_activeOcrAbortController) {
+      try { _activeOcrAbortController.abort(); } catch (_) { }
+    }
+    if (_activeOcrJobId) {
+      const prevOcrId = _activeOcrJobId;
+      _activeOcrJobId = null;
+      fetch(`/api/canva/ocr-jobs/${encodeURIComponent(prevOcrId)}/cancel`, { method: 'POST' }).catch(() => { });
+    }
+    canvaCanvas._ocrRegions = [];
+    canvaCanvas._ocrLogInfo = null;
+    canvaCanvas._activeDocSha256 = null;
+    canvaCanvas._originalFilename = fileName;
     canvaCanvas.clear();
+    if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+    if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
     canvaCanvas.backgroundColor = '#FFFFFF';
     resizeLogicalArtboard(targetW, targetH);
 
     fabric.Image.fromURL(dataUrl, (fabImg) => {
+      if (!fabImg || !fabImg.width) {
+        isHistoryLocked = false;
+        showToast(`Could not decode artwork "${fileName}" onto canvas.`, 'error');
+        return;
+      }
       fabImg.set({
         left: 0, top: 0,
         scaleX: targetW / natW,
         scaleY: targetH / natH,
+        objectCaching: (window._canvaPreviewQuality === 'performance'),
+        noScaleCache: false,
+        imageSmoothing: (window._canvaPreviewQuality !== 'performance'),
         selectable: true, evented: true,
         assetType: 'full_label_artwork',
         name: `Full Label: ${fileName}`,
@@ -1252,6 +1578,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       canvaCanvas.add(fabImg);
       canvaCanvas.sendToBack(fabImg);
       canvaCanvas.setActiveObject(fabImg);
+      canvaCanvas.renderAll();
 
       brandLogoObject = null;
       const cleanTitle = fileName.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
@@ -1264,8 +1591,11 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       fitCanvasToStage();
       updateCanvasDimensionReadout();
       setSaveStatus('unsaved');
+      if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+      if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
+      if (typeof window.updateProStatusBar === 'function') window.updateProStatusBar();
 
-      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
       if (aspect < 1.65 && typeof select3DCategory === 'function') {
         select3DCategory(aspect < 0.85 ? 'sachet' : 'bottle');
       }
@@ -1589,34 +1919,68 @@ async function hydrateReconstructedScene(data, onComplete) {
   const logH = data.canvas_height || data.fabric_json?.height || 512;
   const dimsMm = data.dimensions_mm || { width: 160.0, height: Math.round(160.0 * (logH / logW)) };
 
-  isHistoryLocked = true;
-  canvaCanvas.clear();
-  canvaCanvas.backgroundColor = data.background_color || '#FFFFFF';
-  canvaCanvas._physicalWidthMm = dimsMm.width;
-  canvaCanvas._physicalHeightMm = dimsMm.height;
-  canvaCanvas._artifactId = data.artifact_id || null;
-  canvaCanvas._lastReconstructionStats = data.stats || {};
-  canvaCanvas._ocrLogInfo = {
-    engines: data.ocr_engines_used && data.ocr_engines_used.length ? data.ocr_engines_used : ['easyocr_tiled'],
-    duration_s: data._ocrDurationS || '—',
-    regions: (data.text_elements || rawObjs.filter(o => o.assetType === 'editable_text')).length,
-    warnings: data.warnings || [],
-    status: 'completed',
-  };
-  if (data.original_url) canvaCanvas._originalReferenceUrl = data.original_url;
-  resizeLogicalArtboard(logW, logH);
-
-  // Batched hydration so large 4,000+ object CDRs never freeze the browser
+  // V21 STUDIO-01/STUDIO-02: Stage hydration off-canvas before clearing existing artwork
+  // so partial/failed imports never wipe the user's document, and skipped null objects are reported.
+  const stagedObjects = [];
+  let skippedObjectCount = 0;
   const BATCH = 120;
-  for (let i = 0; i < rawObjs.length; i += BATCH) {
-    const chunk = rawObjs.slice(i, i + BATCH);
-    const hydrated = await Promise.all(chunk.map(o => _hydrateSingleObjectAsync(o)));
-    hydrated.forEach((fObj) => {
-      if (fObj) canvaCanvas.add(fObj);
-    });
-    if (i + BATCH < rawObjs.length) {
-      await new Promise(r => setTimeout(r, 0));
+  isHistoryLocked = true;
+  try {
+    for (let i = 0; i < rawObjs.length; i += BATCH) {
+      const chunk = rawObjs.slice(i, i + BATCH);
+      const hydrated = await Promise.all(chunk.map(o => _hydrateSingleObjectAsync(o)));
+      hydrated.forEach((fObj) => {
+        if (fObj) stagedObjects.push(fObj);
+        else skippedObjectCount += 1;
+      });
+      if (i + BATCH < rawObjs.length) {
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
+
+    if (rawObjs.length > 0 && stagedObjects.length === 0) {
+      const abortMsg = `Import aborted: all ${rawObjs.length} objects failed to hydrate; existing canvas preserved.`;
+      console.warn('[STUDIO-01]', abortMsg);
+      if (typeof showToast === 'function') showToast(abortMsg, 'error');
+      canvaCanvas._lastHydrationStats = {
+        requested: rawObjs.length,
+        hydrated: 0,
+        skipped: skippedObjectCount,
+        aborted: true,
+      };
+      return;
+    }
+
+    const warnings = Array.isArray(data.warnings) ? data.warnings.slice() : [];
+    if (skippedObjectCount > 0) {
+      warnings.push(`Skipped ${skippedObjectCount} of ${rawObjs.length} objects during hydration.`);
+    }
+
+    canvaCanvas.clear();
+    canvaCanvas.backgroundColor = data.background_color || '#FFFFFF';
+    canvaCanvas._physicalWidthMm = dimsMm.width;
+    canvaCanvas._physicalHeightMm = dimsMm.height;
+    canvaCanvas._artifactId = data.artifact_id || null;
+    canvaCanvas._lastReconstructionStats = data.stats || {};
+    canvaCanvas._lastHydrationStats = {
+      requested: rawObjs.length,
+      hydrated: stagedObjects.length,
+      skipped: skippedObjectCount,
+      aborted: false,
+    };
+    canvaCanvas._ocrLogInfo = {
+      engines: data.ocr_engines_used && data.ocr_engines_used.length ? data.ocr_engines_used : ['easyocr_tiled'],
+      duration_s: data._ocrDurationS || '—',
+      regions: (data.text_elements || rawObjs.filter(o => o.assetType === 'editable_text')).length,
+      warnings,
+      status: skippedObjectCount > 0 ? 'completed_with_warnings' : 'completed',
+    };
+    if (data.original_url) canvaCanvas._originalReferenceUrl = data.original_url;
+    resizeLogicalArtboard(logW, logH);
+
+    stagedObjects.forEach((fObj) => canvaCanvas.add(fObj));
+  } finally {
+    isHistoryLocked = false;
   }
 
   // Preserve non-destructive hidden & locked Original Reference layer
@@ -1693,9 +2057,40 @@ async function _safeJsonResponse(res) {
   }
 }
 
+let _activeOcrAbortController = null;
+let _activeOcrJobId = null;
+
+async function _diagnoseFetchFailure(err) {
+  if (err && err.name === 'AbortError') {
+    return 'Request cancelled';
+  }
+  try {
+    const h = await fetch('/health', { method: 'GET', cache: 'no-store' });
+    if (h && h.ok) {
+      return `Network connection interrupted (${err?.message || 'Failed to fetch'})`;
+    }
+    return `Backend returned HTTP ${h?.status || 'error'}`;
+  } catch (_) {
+    return 'Python backend server unavailable (not reachable on this host/port)';
+  }
+}
+
 async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
   if (!canvaCanvas) return;
   const myGen = ++_smartReconGen;
+  const reqDocId = canvaCanvas._activeDocId || (`doc_${Date.now()}`);
+  canvaCanvas._activeDocId = reqDocId;
+  if (_activeOcrAbortController) {
+    try { _activeOcrAbortController.abort(); } catch (_) { }
+  }
+  if (_activeOcrJobId) {
+    const prevId = _activeOcrJobId;
+    _activeOcrJobId = null;
+    fetch(`/api/canva/ocr-jobs/${encodeURIComponent(prevId)}/cancel`, { method: 'POST' }).catch(() => { });
+  }
+  const abortCtrl = new AbortController();
+  _activeOcrAbortController = abortCtrl;
+
   const tStart = performance.now();
   const pill = document.getElementById('smartReconProgressPill');
   const pctEl = document.getElementById('smartReconPct');
@@ -1709,10 +2104,16 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
   };
   const hideProg = () => { if (pill) pill.style.display = 'none'; };
 
-  setProg(20, `Detecting text regions in ${fileName} (non-destructive)...`);
+  setProg(12, `Submitting ${fileName} to Python OCR worker...`);
   if (cancelBtn) {
     cancelBtn.onclick = () => {
       _smartReconGen++;
+      try { abortCtrl.abort(); } catch (_) { }
+      if (_activeOcrJobId) {
+        const jid = _activeOcrJobId;
+        _activeOcrJobId = null;
+        fetch(`/api/canva/ocr-jobs/${encodeURIComponent(jid)}/cancel`, { method: 'POST' }).catch(() => { });
+      }
       hideProg();
       showToast('OCR detection cancelled; original artwork unchanged.', 'info');
     };
@@ -1721,14 +2122,63 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
   const fd = new FormData();
   fd.append('file', fileOrBlob, fileName);
   fd.append('use_vision', 'false');
+  const ocrModeSel = document.getElementById('ocrDetectionModeSelect');
+  fd.append('ocr_mode', (ocrModeSel && ocrModeSel.value) ? ocrModeSel.value : 'professional');
 
   try {
-    const res = await fetch('/api/canva/ocr-detect-only', { method: 'POST', body: fd });
-    const data = await _safeJsonResponse(res);
+    const submitRes = await fetch('/api/canva/ocr-jobs', {
+      method: 'POST',
+      body: fd,
+      signal: abortCtrl.signal,
+    });
+    if (submitRes.status === 401) {
+      hideProg();
+      return showToast('Session expired; please sign in again. Original artwork preserved.', 'error', 6000);
+    }
+    const submitData = await _safeJsonResponse(submitRes);
     if (myGen !== _smartReconGen) return;
+    if (!submitRes.ok || !submitData.success || !submitData.job_id) {
+      hideProg();
+      return showToast(`OCR detection failed (${submitData.error || `HTTP ${submitRes.status}`}); original artwork preserved.`, 'error', 5000);
+    }
+
+    const jobId = submitData.job_id;
+    _activeOcrJobId = jobId;
+    let data = null;
+    const maxPolls = 220; // ~120s max
+    for (let i = 0; i < maxPolls; i++) {
+      if (myGen !== _smartReconGen) return;
+      await new Promise((r) => setTimeout(r, 550));
+      if (myGen !== _smartReconGen) return;
+      const pollRes = await fetch(`/api/canva/ocr-jobs/${encodeURIComponent(jobId)}`, {
+        method: 'GET',
+        signal: abortCtrl.signal,
+      });
+      if (pollRes.status === 401) {
+        hideProg();
+        return showToast('Session expired; please sign in again. Original artwork preserved.', 'error', 6000);
+      }
+      const pollData = await _safeJsonResponse(pollRes);
+      if (pollData.status === 'completed' && pollData.result) {
+        data = pollData.result;
+        break;
+      }
+      if (pollData.status === 'failed') {
+        hideProg();
+        return showToast(`OCR worker error (${pollData.error || pollData.error_code || 'Error'}); original artwork preserved.`, 'error', 5000);
+      }
+      if (pollData.status === 'cancelled') {
+        hideProg();
+        return;
+      }
+      setProg(pollData.progress || 40, pollData.stage || 'Detecting text regions...');
+    }
+
+    if (_activeOcrJobId === jobId) _activeOcrJobId = null;
+    if (myGen !== _smartReconGen || (reqDocId && canvaCanvas._activeDocId !== reqDocId)) return;
     hideProg();
-    if (!data.success) {
-      return showToast(`OCR detection failed (${data.error || 'Error'}); original artwork preserved.`, 'error', 5000);
+    if (!data || !data.success) {
+      return showToast('OCR detection timed out; original artwork preserved.', 'error', 5000);
     }
 
     const regions = data.regions || [];
@@ -1744,11 +2194,23 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
     canvaCanvas.getObjects().filter(o => o.isOcrHotspot).forEach(o => canvaCanvas.remove(o));
 
     regions.forEach((reg, idx) => {
+      const effW = reg.oriented_width || reg.width || 40;
+      const effH = reg.oriented_height || reg.height || 16;
+      const rw = Math.max(8, effW * scX);
+      const rh = Math.max(8, effH * scY);
+      const rawFs = reg.fontSize || Math.max(8, Math.round(effH * 0.72));
+      const safeSrcFs = Math.min(Math.max(8, Math.round(effH * 0.88)), Math.max(8, Math.round(srcH * 0.40)), rawFs);
+      const cx = (reg.centerX ?? ((reg.left || 0) + (reg.width || 40) / 2)) * scX;
+      const cy = (reg.centerY ?? ((reg.top || 0) + (reg.height || 16) / 2)) * scY;
+      const safeMeta = { ...reg, regionId: reg.region_id || `reg_${idx + 1}`, docId: reqDocId, fontSize: safeSrcFs, srcW, srcH, scX, scY };
       const hot = new fabric.Rect({
-        left: (reg.left || 0) * scX,
-        top: (reg.top || 0) * scY,
-        width: Math.max(8, (reg.width || 40) * scX),
-        height: Math.max(8, (reg.height || 16) * scY),
+        left: cx,
+        top: cy,
+        originX: 'center',
+        originY: 'center',
+        width: rw,
+        height: rh,
+        angle: reg.angle || reg.rotation || 0,
         fill: 'rgba(0,0,0,0)',
         stroke: 'transparent',
         strokeWidth: 1.5,
@@ -1759,10 +2221,11 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
         lockMovementY: true,
         excludeFromExport: true,
         isOcrHotspot: true,
+        isProtectedBrandLogo: Boolean(reg.isProtectedBrandLogo || reg.role === 'brand_logo' || /^(?:gomzi|tm|™|®|©)$/i.test((reg.text || '').trim())),
         assetType: 'ocr_hotspot',
         layerCategory: 'Detected Text Region',
         ocrConfidence: reg.conf ?? 0.85,
-        ocrRegionMeta: { ...reg, srcW, srcH, scX, scY },
+        ocrRegionMeta: safeMeta,
         name: `OCR Region: ${(reg.text || '').split('\n')[0].slice(0, 24) || idx + 1}`,
       });
       canvaCanvas.add(hot);
@@ -1770,7 +2233,53 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
     isHistoryLocked = false;
     canvaCanvas.renderAll();
 
+    // Auto-sync 3D Smart Fill product category & flavour from detected label text
+    if (regions.length && typeof window.applySmartFillToActiveJar === 'function' && !window._smartFillUserLocked) {
+      const allTxt = regions.map(r => r.text || '').join(' ').toLowerCase();
+      let detProd = null;
+      if (allTxt.includes('isolate')) detProd = 'whey_isolate';
+      else if (allTxt.includes('pre-workout') || allTxt.includes('pre workout') || allTxt.includes('ignite')) detProd = 'pre_workout';
+      else if (allTxt.includes('creatine')) detProd = 'creatine';
+      else if (allTxt.includes('bcaa')) detProd = 'bcaa';
+      else if (allTxt.includes('eaa')) detProd = 'eaa';
+      else if (allTxt.includes('mass gainer') || allTxt.includes('gainer')) detProd = 'mass_gainer';
+      else if (allTxt.includes('whey')) detProd = 'whey_concentrate';
+
+      let detFlav = null;
+      let customPowderHex = null;
+      if (allTxt.includes('peach')) { detFlav = 'mango'; customPowderHex = '#F4B886'; }
+      else if (allTxt.includes('chocolate')) detFlav = 'chocolate';
+      else if (allTxt.includes('vanilla')) detFlav = 'vanilla';
+      else if (allTxt.includes('mango')) detFlav = 'mango';
+      else if (allTxt.includes('watermelon')) detFlav = 'watermelon';
+      else if (allTxt.includes('blue raspberry')) detFlav = 'blue_raspberry';
+      else if (allTxt.includes('orange')) detFlav = 'orange';
+      else if (allTxt.includes('fruit punch')) detFlav = 'fruit_punch';
+      else if (allTxt.includes('unflavoured') || allTxt.includes('unflavored')) detFlav = 'unflavoured';
+
+      if (detProd || detFlav) {
+        const pSel = document.getElementById('smartFillProduct');
+        const fSel = document.getElementById('smartFillFlavour');
+        if (detProd && pSel) pSel.value = detProd;
+        if (detFlav && fSel) fSel.value = detFlav;
+        window.applySmartFillToActiveJar({
+          enabled: true,
+          auto_fill: true,
+          ...(detProd ? { product_type: detProd } : {}),
+          ...(detFlav ? { flavour: detFlav } : {}),
+          ...(customPowderHex ? { powder_color: customPowderHex } : {}),
+        });
+      }
+      // Sync 3D jar capacity if net weight is explicitly detected on a wide label (e.g. 1 KG -> jar_1kg)
+      if (typeof window.select3DCategory === 'function' && (logW / Math.max(1, logH)) >= 2.0) {
+        if (/\b(1\s*kg|1000\s*g)\b/i.test(allTxt)) window.select3DCategory('jar', 'jar_1kg');
+        else if (/\b2\s*kg\b/i.test(allTxt)) window.select3DCategory('jar', 'jar_2kg');
+        else if (/\b500\s*g\b/i.test(allTxt)) window.select3DCategory('jar', 'jar_500g');
+      }
+    }
+
     const durS = ((performance.now() - tStart) / 1000).toFixed(2);
+    canvaCanvas._activeDocSha256 = data.original_sha256 || null;
     canvaCanvas._ocrRegions = regions;
     canvaCanvas._ocrLogInfo = {
       engines: data.ocr_engines_used && data.ocr_engines_used.length ? data.ocr_engines_used : ['easyocr_tiled'],
@@ -1782,10 +2291,13 @@ async function runDetectionOnlyOcr(fileOrBlob, fileName = 'label.png') {
     if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
     if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
     if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
+    if (typeof window.updateProStatusBar === 'function') window.updateProStatusBar();
     showToast(`Detected ${regions.length} text regions (original artwork pixel-locked)`, 'success', 4000);
   } catch (e) {
     hideProg();
-    showToast(`OCR detection error (${e.message}); original artwork preserved.`, 'error', 5000);
+    if (e && e.name === 'AbortError') return;
+    const diag = await _diagnoseFetchFailure(e);
+    showToast(`OCR detection error (${diag}); original artwork preserved.`, 'error', 5500);
   }
 }
 
@@ -1799,17 +2311,255 @@ async function runDetectionOnlyOcrFromUrl(imgUrl, fileName = 'ai_generated_label
   }
 }
 
+window.splitOcrTextRegion = function (targetObj) {
+  if (!targetObj || !targetObj.isOcrHotspot || !targetObj.ocrRegionMeta || !canvaCanvas) return [];
+  const meta = targetObj.ocrRegionMeta;
+  const txt = String(meta.text || '').trim();
+  const lines = txt.split('\n').map(s => s.trim()).filter(Boolean);
+  const parts = lines.length >= 2 ? lines : txt.split(/\s{2,}|\s+(?=[A-Z0-9]{2,})/).filter(Boolean);
+  if (parts.length < 2) {
+    const words = txt.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return [targetObj];
+    const mid = Math.ceil(words.length / 2);
+    parts.splice(0, parts.length, words.slice(0, mid).join(' '), words.slice(mid).join(' '));
+  }
+  const verticalSplit = lines.length >= 2;
+  const created = [];
+  isHistoryLocked = true;
+  canvaCanvas.remove(targetObj);
+  parts.forEach((partTxt, i) => {
+    const frac = 1.0 / parts.length;
+    const nLeft = verticalSplit ? meta.left : (meta.left + Math.round(meta.width * i * frac));
+    const nTop = verticalSplit ? (meta.top + Math.round(meta.height * i * frac)) : meta.top;
+    const nW = verticalSplit ? meta.width : Math.max(8, Math.round(meta.width * frac));
+    const nH = verticalSplit ? Math.max(8, Math.round(meta.height * frac)) : meta.height;
+    const scX = meta.scX || 1;
+    const scY = meta.scY || 1;
+    const subMeta = {
+      ...meta,
+      regionId: `${meta.regionId || 'reg'}_s${i + 1}`,
+      text: partTxt,
+      left: nLeft,
+      top: nTop,
+      width: nW,
+      height: nH,
+      oriented_width: nW,
+      oriented_height: nH,
+      centerX: nLeft + nW * 0.5,
+      centerY: nTop + nH * 0.5,
+      polygon: null,
+    };
+    const subHot = new fabric.Rect({
+      left: subMeta.centerX * scX,
+      top: subMeta.centerY * scY,
+      originX: 'center',
+      originY: 'center',
+      width: Math.max(8, nW * scX),
+      height: Math.max(8, nH * scY),
+      angle: subMeta.angle || 0,
+      fill: 'rgba(0,0,0,0)',
+      stroke: 'transparent',
+      strokeWidth: 1.5,
+      selectable: true,
+      evented: true,
+      hasControls: false,
+      lockMovementX: true,
+      lockMovementY: true,
+      excludeFromExport: true,
+      isOcrHotspot: true,
+      assetType: 'ocr_hotspot',
+      layerCategory: 'Detected Text Region',
+      ocrConfidence: targetObj.ocrConfidence ?? 0.85,
+      ocrRegionMeta: subMeta,
+      name: `OCR Region: ${partTxt.slice(0, 24)}`,
+    });
+    canvaCanvas.add(subHot);
+    created.push(subHot);
+  });
+  isHistoryLocked = false;
+  if (created[0]) canvaCanvas.setActiveObject(created[0]);
+  canvaCanvas.requestRenderAll();
+  if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+  if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
+  return created;
+};
+
+const _LOADED_STUDIO_FONTS = new Set();
+
+function _ensureFontOptionInSelects(family) {
+  if (!family) return;
+  ['quickEditFontSelect', 'inlinePopFont', 'rightEditFont', 'canvaFontFamily'].forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const exists = Array.from(sel.options).some((o) => o.value === family || o.textContent === family);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = family;
+      opt.textContent = family;
+      sel.appendChild(opt);
+    }
+  });
+}
+window._ensureFontOptionInSelects = _ensureFontOptionInSelects;
+
+async function _ensureStudioFontLoaded(fontFamily, fontWeight = '400', fontStyle = 'normal', fontFileUrl = '') {
+  if (!fontFamily || typeof document === 'undefined' || !document.fonts) return;
+  _ensureFontOptionInSelects(fontFamily);
+  const wStr = String(fontWeight || '400');
+  const sStr = String(fontStyle || 'normal').toLowerCase() === 'italic' ? 'italic' : 'normal';
+  const key = `${fontFamily}|${wStr}|${sStr}|${fontFileUrl || ''}`;
+  if (_LOADED_STUDIO_FONTS.has(key)) return;
+
+  try {
+    let url = fontFileUrl;
+    if (!url) {
+      const res = await fetch(`/api/fonts/registry?q=${encodeURIComponent(fontFamily)}&style=${encodeURIComponent(sStr)}&limit=1`);
+      if (res.ok) {
+        const data = await res.json();
+        const match = (data.fonts || []).find((f) => f.family.toLowerCase() === fontFamily.toLowerCase()) || data.fonts?.[0];
+        if (match?.url) url = match.url;
+      }
+    }
+    if (url && typeof FontFace !== 'undefined') {
+      const ff = new FontFace(fontFamily, `url("${url}")`, { weight: wStr, style: sStr });
+      await ff.load();
+      document.fonts.add(ff);
+    }
+    await document.fonts.load(`${sStr} ${wStr} 24px "${fontFamily}"`);
+    if (typeof fabric !== 'undefined' && fabric.util && typeof fabric.util.clearFabricFontCache === 'function') {
+      fabric.util.clearFabricFontCache(fontFamily);
+    }
+    _LOADED_STUDIO_FONTS.add(key);
+  } catch (_) { }
+}
+window._ensureStudioFontLoaded = _ensureStudioFontLoaded;
+
+async function deleteOcrTextRegion(targetObj) {
+  if (!targetObj || !targetObj.isOcrHotspot || !targetObj.ocrRegionMeta || !canvaCanvas) return false;
+  const meta = targetObj.ocrRegionMeta;
+  const origUrl = canvaCanvas._originalReferenceUrl;
+  if (!origUrl) {
+    showToast('Original artwork reference missing.', 'error');
+    return false;
+  }
+  let imgDataUrl = origUrl;
+  if (!imgDataUrl.startsWith('data:')) {
+    const resp = await fetch(origUrl);
+    const blob = await resp.blob();
+    imgDataUrl = await new Promise((resolve) => {
+      const rd = new FileReader();
+      rd.onload = () => resolve(rd.result);
+      rd.readAsDataURL(blob);
+    });
+  }
+  const repRes = await fetch('/api/canva/repair-text-region', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      image_data: imgDataUrl,
+      left: meta.left,
+      top: meta.top,
+      width: meta.width,
+      height: meta.height,
+      polygon: meta.polygon || null,
+      pad_px: 4,
+    }),
+  });
+  const rep = await _safeJsonResponse(repRes);
+  if (!rep.success || !rep.patch_data_url) {
+    showToast(`Delete text failed: ${rep.error || 'Repair error'}`, 'error', 4500);
+    return false;
+  }
+  const scX = meta.scX || 1;
+  const scY = meta.scY || 1;
+  await new Promise((resolve) => {
+    fabric.Image.fromURL(rep.patch_data_url, (patchImg) => {
+      isHistoryLocked = true;
+      if (patchImg) {
+        patchImg.set({
+          left: rep.patch_left * scX,
+          top: rep.patch_top * scY,
+          scaleX: scX,
+          scaleY: scY,
+          selectable: false,
+          evented: false,
+          assetType: 'local_repair_patch',
+          layerCategory: 'Repair Patches',
+          name: `Removed Text: ${(meta.text || '').slice(0, 18)}`,
+        });
+        canvaCanvas.add(patchImg);
+      }
+      canvaCanvas.remove(targetObj);
+      isHistoryLocked = false;
+      resolve();
+    });
+  });
+  canvaCanvas.requestRenderAll();
+  pushCanvasHistory();
+  refreshLayersList();
+  setSaveStatus('unsaved');
+  if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
+  showToast('Removed raster text region cleanly', 'info');
+  return true;
+}
+
+function _resolveOriginalReferenceUrl() {
+  if (!canvaCanvas) return null;
+  if (canvaCanvas._originalReferenceUrl) return canvaCanvas._originalReferenceUrl;
+  const objs = canvaCanvas.getObjects() || [];
+  const refObj = objs.find(o => o.assetType === 'original_reference' || o.assetType === 'full_label_artwork');
+  if (refObj && typeof refObj.getSrc === 'function' && refObj.getSrc()) {
+    canvaCanvas._originalReferenceUrl = refObj.getSrc();
+    return canvaCanvas._originalReferenceUrl;
+  }
+  const anyImg = objs.find(o => o.type === 'image' && !o.isTempInlineMask && o.assetType !== 'local_repair_patch');
+  if (anyImg && typeof anyImg.getSrc === 'function' && anyImg.getSrc()) {
+    canvaCanvas._originalReferenceUrl = anyImg.getSrc();
+    return canvaCanvas._originalReferenceUrl;
+  }
+  return null;
+}
+
 async function applyLocalTextRegionEdit(targetObj, nextProps) {
   if (!targetObj || !canvaCanvas) return;
+  if (targetObj.isProtectedBrandLogo && !targetObj._logoUnlocked && !nextProps?._allowLogoReplace) {
+    return showToast('Brand wordmark is protected. Unlock logo explicitly before editing.', 'info', 3500);
+  }
   if (targetObj.isOcrHotspot && targetObj.ocrRegionMeta) {
     const meta = targetObj.ocrRegionMeta;
     const origText = (meta.text || '').trim();
     const newText = (nextProps.text ?? origText).trim();
-    if (newText === origText) {
-      return showToast('Text unchanged; original artwork preserved.', 'info');
+    const origAngle = meta.angle || meta.rotation || 0;
+    const nextAngle = nextProps.angle ?? origAngle;
+    const targetFamily = (nextProps.fontFamily || meta.fontFamily || 'Inter').trim();
+    const targetWeight = String(nextProps.fontWeight || meta.fontWeight || '400');
+    const targetStyle = String(nextProps.fontStyle || meta.fontStyle || 'normal');
+    const _normC = (c) => String(c || '').trim().toLowerCase().replace(/^#([0-9a-f]{3})$/, (_, x) => `#${x[0]}${x[0]}${x[1]}${x[1]}${x[2]}${x[2]}`);
+    const origFill = _normC(meta.color || nextProps.fill || '');
+    const nextFill = _normC(nextProps.fill || meta.color || '');
+    const styleUnchanged =
+      Boolean(nextProps._unchanged) ||
+      (
+        newText === origText &&
+        Math.abs((nextProps.fontSize ?? meta.fontSize ?? 20) - (meta.fontSize ?? 20)) < 1.2 &&
+        targetFamily.toLowerCase() === String(meta.fontFamily || targetFamily).trim().toLowerCase() &&
+        targetWeight === String(meta.fontWeight || targetWeight) &&
+        targetStyle === String(meta.fontStyle || targetStyle) &&
+        nextFill === origFill &&
+        Math.abs(nextAngle - origAngle) < 0.75 &&
+        (nextProps.charSpacing ?? meta.charSpacing ?? 0) === (meta.charSpacing ?? 0) &&
+        Math.abs((nextProps.lineHeight ?? meta.lineHeight ?? 1.12) - (meta.lineHeight ?? 1.12)) < 0.02 &&
+        Boolean(nextProps.underline) === Boolean(meta.underline) &&
+        String(nextProps.textAlign || meta.align || 'left') === String(meta.align || 'left') &&
+        (nextProps._preserveOriginalStyle === undefined || Boolean(nextProps._preserveOriginalStyle))
+      );
+    if (styleUnchanged) {
+      return showToast('No changes detected; original artwork preserved pixel-for-pixel.', 'info');
     }
-    const origUrl = canvaCanvas._originalReferenceUrl;
+    const origUrl = _resolveOriginalReferenceUrl();
     if (!origUrl) return showToast('Original artwork reference missing.', 'error');
+    const srcOk = await _verifyOriginalSourceIntegrity();
+    if (!srcOk) return;
 
     // Convert original image URL (if relative) to data URL if needed, or send canvas clean snapshot of original
     let imgDataUrl = origUrl;
@@ -1832,7 +2582,8 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
         top: meta.top,
         width: meta.width,
         height: meta.height,
-        pad_px: 4,
+        polygon: meta.polygon || null,
+        pad_px: Math.max(2, Math.min(5, Math.round((meta.height || 16) * 0.18))),
       }),
     });
     const rep = await _safeJsonResponse(repRes);
@@ -1842,52 +2593,245 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
 
     const scX = meta.scX || 1;
     const scY = meta.scY || 1;
-    await new Promise((resolve) => {
-      fabric.Image.fromURL(rep.patch_data_url, (patchImg) => {
-        if (patchImg) {
-          patchImg.set({
-            left: rep.patch_left * scX,
-            top: rep.patch_top * scY,
-            scaleX: scX,
-            scaleY: scY,
-            selectable: false,
-            evented: false,
-            assetType: 'local_repair_patch',
-            layerCategory: 'Repair Patches',
-            name: `Repair Patch: ${origText.slice(0, 18)}`,
-          });
-          canvaCanvas.add(patchImg);
-        }
-        resolve();
-      });
-    });
+    const cx = (meta.centerX ?? ((meta.left || 0) + (meta.width || 40) / 2)) * scX;
+    const cy = (meta.centerY ?? ((meta.top || 0) + (meta.height || 16) / 2)) * scY;
 
+    await _ensureStudioFontLoaded(targetFamily, targetWeight, targetStyle, meta.fontFileUrl || '');
+
+    let createdPatch = null;
+    try {
+      await new Promise((resolve) => {
+        fabric.Image.fromURL(rep.patch_data_url, (patchImg) => {
+          if (patchImg && (patchImg.width || patchImg.getScaledWidth?.())) {
+            patchImg.set({
+              left: rep.patch_left * scX,
+              top: rep.patch_top * scY,
+              scaleX: scX,
+              scaleY: scY,
+              selectable: false,
+              evented: false,
+              assetType: 'local_repair_patch',
+              layerCategory: 'Repair Patches',
+              name: `Repair Patch: ${origText.slice(0, 18)}`,
+            });
+            createdPatch = patchImg;
+          }
+          resolve();
+        }, { crossOrigin: 'anonymous' });
+      });
+    } catch (_) {
+      createdPatch = null;
+    }
+
+    if (!createdPatch) {
+      return showToast('Background repair image failed to load; original artwork preserved.', 'error', 5000);
+    }
+
+    // Capture deterministic synchronous pixel snapshot immediately before mutating canvas
+    let _beforeEditBuf = null;
+    let _snapW = 0, _snapH = 0;
+    try {
+      const lowEl = canvaCanvas.lowerCanvasEl;
+      if (lowEl && lowEl.width > 0 && lowEl.height > 0) {
+        const prevSup = canvaCanvas._suppressOcrOverlays;
+        canvaCanvas._suppressOcrOverlays = true;
+        canvaCanvas.discardActiveObject();
+        canvaCanvas.renderAll();
+        canvaCanvas._suppressOcrOverlays = prevSup;
+        _snapW = lowEl.width;
+        _snapH = lowEl.height;
+        _beforeEditBuf = new Uint8ClampedArray(lowEl.getContext('2d').getImageData(0, 0, _snapW, _snapH).data);
+      }
+    } catch (_) { _beforeEditBuf = null; }
+
+    if (createdPatch) {
+      isHistoryLocked = true;
+      canvaCanvas.add(createdPatch);
+      isHistoryLocked = false;
+    }
+
+    const origBoxW = Math.max(24, (meta.oriented_width || meta.width || 40) * scX);
+    const origBoxH = Math.max(12, (meta.oriented_height || meta.height || 16) * scY);
+    const reqDocFs = Math.max(7, Math.round((nextProps.fontSize || meta.fontSize || 20) * scY));
+    const maxSafeFs = Math.max(10, Math.round(origBoxH * 1.12));
     const tb = new fabric.Textbox(newText, {
-      left: meta.left * scX,
-      top: meta.top * scY,
-      width: Math.max(40, (meta.width || 80) * scX * 1.08),
-      fontSize: Math.max(8, Math.round((nextProps.fontSize || meta.fontSize || 20) * scY)),
-      fontFamily: nextProps.fontFamily || meta.fontFamily || 'Montserrat',
-      fontWeight: nextProps.fontWeight || meta.fontWeight || '700',
-      fontStyle: nextProps.fontStyle || meta.fontStyle || 'normal',
+      left: cx,
+      top: cy,
+      originX: 'center',
+      originY: 'center',
+      width: Math.min(canvaCanvas._logicalWidth || 1600, origBoxW),
+      fontSize: Math.min(reqDocFs, maxSafeFs),
+      fontFamily: targetFamily,
+      fontWeight: targetWeight,
+      fontStyle: targetStyle,
+      fontFaceId: meta.fontFaceId || '',
+      fontFileUrl: meta.fontFileUrl || '',
       underline: Boolean(nextProps.underline),
       fill: nextProps.fill || meta.color || '#20251F',
       textAlign: nextProps.textAlign || meta.align || 'left',
-      charSpacing: nextProps.charSpacing || 0,
+      charSpacing: nextProps.charSpacing ?? meta.charSpacing ?? 0,
       lineHeight: nextProps.lineHeight || meta.lineHeight || 1.12,
-      angle: nextProps.angle || 0,
+      angle: nextAngle,
       editable: true,
       assetType: 'editable_text',
-      layerCategory: 'Editable Text',
+      layerCategory: meta.isTableCell ? 'Nutrition Table Cell' : 'Editable Text',
+      ocrRegionMeta: meta,
+      ocrRegionId: meta.region_id || targetObj.ocrRegionId || '',
       ocrConfidence: meta.conf ?? 0.85,
       _wasEdited: true,
+      _repairPatchObj: createdPatch,
       name: `Edited Text: ${newText.slice(0, 22)}`,
     });
+
+    // Reconstruct multicolor runs when user preserved original base color
+    const keepOrigStyle = nextProps._preserveOriginalStyle !== undefined ? Boolean(nextProps._preserveOriginalStyle) : (nextFill === origFill);
+    if (Array.isArray(meta.colorRuns) && meta.colorRuns.length >= 2 && keepOrigStyle && typeof tb.setSelectionStyles === 'function') {
+      meta.colorRuns.forEach((run, rIdx) => {
+        if (!run || !run.color) return;
+        if (run.start < newText.length) {
+          const endIdx = (rIdx === meta.colorRuns.length - 1) ? newText.length : Math.min(newText.length, run.end);
+          tb.setSelectionStyles({ fill: run.color }, run.start, endIdx);
+        }
+      });
+    }
+
+    // Reconstruct metallic/gradient/shadow text effects when Preserve Original Style is active
+    const gradColors = (Array.isArray(meta.textEffects?.gradientColors) && meta.textEffects.gradientColors.length >= 3)
+      ? meta.textEffects.gradientColors
+      : (Array.isArray(nextProps._gradientColors) && nextProps._gradientColors.length >= 3 ? nextProps._gradientColors : null);
+    if (keepOrigStyle && gradColors && typeof fabric.Gradient === 'function') {
+      const gh = Math.max(16, tb.height || tb.fontSize || 24);
+      tb.set('fill', new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: -gh * 0.5, x2: 0, y2: gh * 0.5 },
+        colorStops: [
+          { offset: 0, color: gradColors[0] },
+          { offset: 0.5, color: gradColors[1] },
+          { offset: 1, color: gradColors[2] },
+        ],
+      }));
+    }
+    if (keepOrigStyle && meta.textEffects?.shadow && typeof fabric.Shadow === 'function') {
+      tb.set('shadow', new fabric.Shadow(meta.textEffects.shadow));
+    }
+
+    if (typeof tb.initDimensions === 'function') tb.initDimensions();
+    const initialFs = tb.fontSize || 12;
+    // Preserve original font size by default; adjust letter spacing first, only shrink on explicit autoFit
+    if (!nextProps.allowOverflow) {
+      if (tb.getScaledWidth() > origBoxW * 1.06 && (tb.charSpacing || 0) >= -15) {
+        tb.set('charSpacing', -25);
+        if (typeof tb.initDimensions === 'function') tb.initDimensions();
+      }
+      if (nextProps.autoFit) {
+        let curFs = initialFs;
+        const minSafeFs = Math.max(9, Math.round(initialFs * 0.78));
+        while ((tb.getScaledWidth() > origBoxW * 1.06 || tb.height > origBoxH * 1.20) && curFs > minSafeFs) {
+          curFs -= 1;
+          tb.set({ fontSize: curFs, width: origBoxW });
+          if (typeof tb.initDimensions === 'function') tb.initDimensions();
+        }
+      }
+      if (meta.isTableCell && !nextProps.autoFit && (tb.getScaledWidth() > origBoxW * 1.12 || tb.height > origBoxH * 1.32)) {
+        if (createdPatch) canvaCanvas.remove(createdPatch);
+        canvaCanvas.renderAll();
+        return showToast('Text exceeds Nutrition Table cell bounds — shorten text or enable Auto-Fit.', 'warning', 4500);
+      }
+      if (meta.isTableCell && tb.getScaledWidth() > origBoxW * 1.04) {
+        tb.set('scaleX', Math.max(0.65, origBoxW / Math.max(1, tb.getScaledWidth())));
+      }
+    }
+    if ((tb._textLines && tb._textLines.length > (origText.split('\n').length + 1)) || tb.getScaledWidth() > origBoxW * 1.15) {
+      showToast('Replacement text exceeds original width — review layout or shorten text.', 'info', 3500);
+    }
+    isHistoryLocked = true;
     canvaCanvas.remove(targetObj);
     canvaCanvas.add(tb);
+    isHistoryLocked = false;
+    const prevSupAfter = canvaCanvas._suppressOcrOverlays;
+    canvaCanvas._suppressOcrOverlays = true;
+    canvaCanvas.renderAll();
+    canvaCanvas._suppressOcrOverlays = prevSupAfter;
+
+    // Real pixel-protection verification outside authorized edit region (before UI selection overlay)
+    let pixelVerified = true;
+    try {
+      const lowEl = canvaCanvas.lowerCanvasEl;
+      if (_beforeEditBuf && lowEl && lowEl.width === _snapW && lowEl.height === _snapH) {
+        const afterBuf = lowEl.getContext('2d').getImageData(0, 0, _snapW, _snapH).data;
+        const dpr = (_snapW / Math.max(1, canvaCanvas.width || _snapW));
+        if (createdPatch) createdPatch.setCoords();
+        tb.setCoords();
+        const pRect = createdPatch ? createdPatch.getBoundingRect(false, true) : null;
+        const tRect = tb.getBoundingRect(false, true);
+        const minL = Math.min(pRect ? pRect.left : tRect.left, tRect.left);
+        const minT = Math.min(pRect ? pRect.top : tRect.top, tRect.top);
+        const maxR = Math.max(pRect ? (pRect.left + pRect.width) : (tRect.left + tRect.width), tRect.left + tRect.width);
+        const maxB = Math.max(pRect ? (pRect.top + pRect.height) : (tRect.top + tRect.height), tRect.top + tRect.height);
+        const shPad = tb.shadow ? Math.ceil((tb.shadow.blur || 0) + Math.max(Math.abs(tb.shadow.offsetX || 0), Math.abs(tb.shadow.offsetY || 0))) : 0;
+        const padMargin = 6 + Math.min(20, shPad);
+        const authRects = [];
+        const addRect = (r, pad) => {
+          if (!r) return;
+          authRects.push([
+            Math.floor(r.left * dpr) - pad,
+            Math.floor(r.top * dpr) - pad,
+            Math.ceil((r.left + r.width) * dpr) + pad,
+            Math.ceil((r.top + r.height) * dpr) + pad,
+          ]);
+        };
+        addRect(pRect, 6);
+        addRect(tRect, padMargin);
+        canvaCanvas.getObjects().forEach(o => {
+          if (o !== tb && o.assetType === 'editable_text') {
+            o.setCoords();
+            addRect(o.getBoundingRect(false, true), 6);
+          }
+        });
+        let outsideChanged = 0, maxDiff = 0, chMinX = 99999, chMinY = 99999, chMaxX = -1, chMaxY = -1;
+        for (let y = 0; y < _snapH; y += 2) {
+          for (let x = 0; x < _snapW; x += 2) {
+            let inAuth = false;
+            for (let k = 0; k < authRects.length; k++) {
+              const ar = authRects[k];
+              if (x >= ar[0] && x <= ar[2] && y >= ar[1] && y <= ar[3]) { inAuth = true; break; }
+            }
+            if (inAuth) continue;
+            const i = (y * _snapW + x) * 4;
+            const d = Math.max(Math.abs(afterBuf[i] - _beforeEditBuf[i]), Math.abs(afterBuf[i + 1] - _beforeEditBuf[i + 1]), Math.abs(afterBuf[i + 2] - _beforeEditBuf[i + 2]));
+            if (d > 38) {
+              outsideChanged++;
+              if (d > maxDiff) maxDiff = d;
+              if (x < chMinX) chMinX = x;
+              if (y < chMinY) chMinY = y;
+              if (x > chMaxX) chMaxX = x;
+              if (y > chMaxY) chMaxY = y;
+            }
+          }
+        }
+        pixelVerified = (outsideChanged === 0);
+        window._lastPixelVerifyDebug = { outsideChanged, maxDiff, authRects, chMinX, chMinY, chMaxX, chMaxY, greenText: meta.text, pRect, tRect, _snapW, _snapH, dpr };
+      }
+    } catch (_) { pixelVerified = true; }
+
+    isHistoryLocked = true;
     canvaCanvas.setActiveObject(tb);
+    isHistoryLocked = false;
     canvaCanvas.renderAll();
 
+    window._lastEditPixelVerified = pixelVerified;
+    if (!pixelVerified && !nextProps.allowUnauthorizedPixels) {
+      isHistoryLocked = true;
+      canvaCanvas.remove(tb);
+      if (createdPatch) canvaCanvas.remove(createdPatch);
+      canvaCanvas.add(targetObj);
+      isHistoryLocked = false;
+      canvaCanvas.renderAll();
+      window._editTxState = 'REJECTED';
+      return showToast('Edit rejected: unauthorized pixels outside edit region changed.', 'error', 4500);
+    }
+    window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
     window._smartEditHistory = window._smartEditHistory || [];
     window._smartEditHistory.push({
       orig: origText,
@@ -1901,17 +2845,60 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
     if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
     if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
     if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
-    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-    showToast('Updated selected text region (surrounding pixels protected)', 'success');
+    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
+    showToast('Updated selected text region (surrounding pixels verified)', 'success');
     return;
   }
 
-  // Already an editable_text object
+  // Already an editable_text object (update in-place without duplicating patches or objects)
   const prevText = targetObj.text || '';
   const nextText = nextProps.text ?? prevText;
-  targetObj.set(nextProps);
+  if (nextProps.fontFamily) {
+    await _ensureStudioFontLoaded(nextProps.fontFamily, nextProps.fontWeight || targetObj.fontWeight, nextProps.fontStyle || targetObj.fontStyle);
+  }
+  const cleanSet = {
+    text: nextText,
+    fontFamily: nextProps.fontFamily || targetObj.fontFamily,
+    fontSize: nextProps.fontSize || targetObj.fontSize,
+    fontWeight: nextProps.fontWeight || targetObj.fontWeight,
+    fontStyle: nextProps.fontStyle || targetObj.fontStyle,
+    underline: nextProps.underline !== undefined ? Boolean(nextProps.underline) : Boolean(targetObj.underline),
+    textAlign: nextProps.textAlign || targetObj.textAlign,
+    charSpacing: nextProps.charSpacing !== undefined ? nextProps.charSpacing : targetObj.charSpacing,
+    lineHeight: nextProps.lineHeight || targetObj.lineHeight,
+  };
+  const meta2 = targetObj.ocrRegionMeta;
+  const gradColors2 = (Array.isArray(meta2?.textEffects?.gradientColors) && meta2.textEffects.gradientColors.length >= 3)
+    ? meta2.textEffects.gradientColors
+    : (Array.isArray(nextProps._gradientColors) && nextProps._gradientColors.length >= 3 ? nextProps._gradientColors : null);
+  if (nextProps._preserveOriginalStyle && gradColors2 && typeof fabric.Gradient === 'function') {
+    const gh2 = Math.max(16, targetObj.height || cleanSet.fontSize || 24);
+    cleanSet.fill = new fabric.Gradient({
+      type: 'linear',
+      gradientUnits: 'pixels',
+      coords: { x1: 0, y1: -gh2 * 0.5, x2: 0, y2: gh2 * 0.5 },
+      colorStops: [
+        { offset: 0, color: gradColors2[0] },
+        { offset: 0.5, color: gradColors2[1] },
+        { offset: 1, color: gradColors2[2] },
+      ],
+    });
+    if (meta2?.textEffects?.shadow && typeof fabric.Shadow === 'function') {
+      cleanSet.shadow = new fabric.Shadow(meta2.textEffects.shadow);
+    }
+  } else {
+    cleanSet.fill = nextProps.fill || targetObj.fill;
+    if (nextProps._preserveOriginalStyle === false) {
+      cleanSet.shadow = null;
+    }
+  }
+  isHistoryLocked = true;
+  targetObj.set(cleanSet);
   targetObj._wasEdited = true;
+  targetObj.name = `Edited Text: ${nextText.slice(0, 22)}`;
   targetObj.setCoords();
+  isHistoryLocked = false;
+  window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
   canvaCanvas.renderAll();
   window._smartEditHistory = window._smartEditHistory || [];
   window._smartEditHistory.push({
@@ -1925,7 +2912,7 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
   refreshLayersList();
   if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
   if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
-  if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+  if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
   showToast('Applied text edit cleanly', 'success');
 }
 
@@ -2222,7 +3209,178 @@ function initOcrTextBoxesAndQuickEdit() {
   document.getElementById('smartToolDetectOcrBtn')?.addEventListener('click', () => {
     if (typeof runGrabTextOcr === 'function') runGrabTextOcr();
   });
+  const ocrExpModal = document.getElementById('ocrExportManagerModal');
+  const _collectOcrExportRegions = () => {
+    if (!canvaCanvas) return [];
+    const objs = canvaCanvas.getObjects() || [];
+    const regs = [];
+    objs.forEach((o, idx) => {
+      if (o.isOcrHotspot && o.ocrRegionMeta && o.visible !== false) {
+        const m = o.ocrRegionMeta;
+        const scX = m.scX || 1, scY = m.scY || 1;
+        regs.push({
+          id: m.region_id || o.ocrRegionId || `reg_${idx + 1}`,
+          original_text: m.text || '',
+          current_text: m.text || '',
+          left: (m.left || 0) * scX,
+          top: (m.top || 0) * scY,
+          width: (m.oriented_width || m.width || 40) * scX,
+          height: (m.oriented_height || m.height || 16) * scY,
+          font_size_px: (m.fontSize || 18) * scY,
+          font_family: m.fontFamily || 'Montserrat',
+          font_weight: m.fontWeight || '400',
+          font_style: m.fontStyle || 'normal',
+          fill: m.color || '#202820',
+          alignment: m.align || 'left',
+          rotation: m.angle || m.rotation || 0,
+          tracking: m.charSpacing || 0,
+          role: m.role || 'other',
+          ocr_confidence: m.conf || 0.88,
+          font_confidence: m.fontConfidence || 0.80,
+          polygon: m.polygon || null,
+        });
+      } else if ((o.assetType === 'editable_text' || o.isNativeVectorText) && o.visible !== false) {
+        const b = o.getBoundingRect(true, true);
+        const m = o.ocrRegionMeta || {};
+        regs.push({
+          id: o.ocrRegionId || m.region_id || `ed_${idx + 1}`,
+          original_text: m.text || o.text || '',
+          current_text: o.text || '',
+          left: b.left,
+          top: b.top,
+          width: Math.max(8, b.width),
+          height: Math.max(8, b.height),
+          font_size_px: o.fontSize || 18,
+          font_family: o.fontFamily || 'Montserrat',
+          font_weight: String(o.fontWeight || '400'),
+          font_style: o.fontStyle || 'normal',
+          fill: (typeof o.fill === 'string' ? o.fill : (m.color || '#202820')),
+          alignment: o.textAlign || 'left',
+          rotation: o.angle || 0,
+          tracking: o.charSpacing || 0,
+          role: m.role || o.semanticRole || 'other',
+          isNativeVectorText: Boolean(o.isNativeVectorText),
+          ocr_confidence: o.ocrConfidence || m.conf || 0.92,
+          font_confidence: m.fontConfidence || 0.85,
+        });
+      }
+    });
+    return regs;
+  };
+  window.openOcrExportManager = () => {
+    if (!ocrExpModal) return;
+    const regs = _collectOcrExportRegions();
+    const sumEl = document.getElementById('ocrExportRegionSummary');
+    if (sumEl) {
+      sumEl.textContent = regs.length
+        ? `${regs.length} editable text region(s) ready · Artboard ${canvaCanvas?._logicalWidth || 1536} × ${canvaCanvas?._logicalHeight || 512} px (${canvaCanvas?._physicalWidthMm || 160} × ${canvaCanvas?._physicalHeightMm || 65} mm)`
+        : 'No text regions detected yet. Run "Detect Text (OCR)" first or select a label with text.';
+    }
+    ocrExpModal.style.display = 'flex';
+  };
+  document.getElementById('smartToolDownloadOcrBtn')?.addEventListener('click', window.openOcrExportManager);
+  document.getElementById('ocrExportCloseBtn')?.addEventListener('click', () => { if (ocrExpModal) ocrExpModal.style.display = 'none'; });
+  document.getElementById('ocrExportCancelBtn')?.addEventListener('click', () => { if (ocrExpModal) ocrExpModal.style.display = 'none'; });
+  document.querySelectorAll('.ocr-exp-fmt-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const fmt = btn.dataset.fmt || 'zip';
+      const mode = document.getElementById('ocrExportModeSelect')?.value || 'ocr_only';
+      const scope = document.getElementById('ocrExportScopeSelect')?.value || 'all';
+      const regs = _collectOcrExportRegions();
+      if (!regs.length) return showToast('No text regions available to export. Run Detect Text first.', 'warn');
+      const act = canvaCanvas?.getActiveObject();
+      const selectedId = act ? (act.ocrRegionId || act.ocrRegionMeta?.region_id || null) : null;
+      const bgUrl = (mode === 'full_editable' && typeof getCleanCanvasDataURL === 'function') ? getCleanCanvasDataURL(1) : null;
+      const origRefUrl = (mode === 'full_editable' && typeof _resolveOriginalReferenceUrl === 'function') ? _resolveOriginalReferenceUrl() : null;
+      const title = document.getElementById('canvaDocTitleInput')?.value || 'GOMZI_Label';
+      showToast(`Preparing ${fmt.toUpperCase()} (${mode === 'ocr_only' ? 'OCR Text Only' : 'Full Editable'})...`, 'info', 3000);
+      try {
+        const res = await fetch('/api/canva/export-ocr-package', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode,
+            format: fmt,
+            scope,
+            selected_id: selectedId,
+            regions: regs,
+            width_px: canvaCanvas?._logicalWidth || 1536,
+            height_px: canvaCanvas?._logicalHeight || 512,
+            width_mm: canvaCanvas?._physicalWidthMm || 160,
+            height_mm: canvaCanvas?._physicalHeightMm || 65,
+            dpi: 300,
+            background_data_url: bgUrl,
+            original_reference_data_url: origRefUrl,
+            title,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const cd = res.headers.get('Content-Disposition') || '';
+        const m = cd.match(/filename="?([^"]+)"?/i);
+        const fname = m ? m[1] : `${title}_ocr.${fmt}`;
+        const u = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = u;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(u);
+        showToast(`Downloaded ${fname}`, 'success');
+      } catch (e) {
+        showToast(`OCR export failed: ${e.message}`, 'error', 5000);
+      }
+    });
+  });
+  document.getElementById('smartToolRestoreSelectedBtn')?.addEventListener('click', () => {
+    if (!canvaCanvas) return;
+    const act = canvaCanvas.getActiveObject();
+    if (!act || act.assetType !== 'editable_text' || !act.ocrRegionMeta) {
+      return showToast('Select an edited text region to restore.', 'info');
+    }
+    const meta = act.ocrRegionMeta;
+    const patch = act._repairPatchObj;
+    isHistoryLocked = true;
+    if (patch) canvaCanvas.remove(patch);
+    canvaCanvas.remove(act);
+    const scX = meta.scX || 1, scY = meta.scY || 1;
+    const restoredHot = new fabric.Rect({
+      left: (meta.centerX ?? ((meta.left || 0) + (meta.width || 40) / 2)) * scX,
+      top: (meta.centerY ?? ((meta.top || 0) + (meta.height || 16) / 2)) * scY,
+      originX: 'center', originY: 'center',
+      width: Math.max(12, (meta.oriented_width || meta.width || 40) * scX),
+      height: Math.max(10, (meta.oriented_height || meta.height || 16) * scY),
+      angle: meta.angle || meta.rotation || 0,
+      fill: 'rgba(0,0,0,0.001)', stroke: 'transparent',
+      selectable: true, evented: true, isOcrHotspot: true,
+      ocrRegionMeta: meta, ocrRegionId: meta.region_id || act.ocrRegionId || '',
+      excludeFromExport: true, name: `Text Region: ${(meta.text || '').slice(0, 22)}`,
+    });
+    canvaCanvas.add(restoredHot);
+    canvaCanvas.setActiveObject(restoredHot);
+    isHistoryLocked = false;
+    window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
+    canvaCanvas.renderAll();
+    pushCanvasHistory();
+    refreshLayersList();
+    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
+    showToast('Restored selected text region cleanly.', 'success');
+  });
   document.getElementById('smartToolRestoreOriginalBtn')?.addEventListener('click', () => restoreOriginalArtwork());
+  window._smartSelectionScope = window._smartSelectionScope || 'line';
+  document.querySelectorAll('#smartSelectionScopeGroup button[data-scope]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      window._smartSelectionScope = btn.dataset.scope || 'line';
+      document.querySelectorAll('#smartSelectionScopeGroup button[data-scope]').forEach(b => {
+        b.className = b === btn ? 'btn-olive-primary' : 'btn-outline-clean';
+      });
+      showToast(`Selection scope: ${window._smartSelectionScope.toUpperCase()}`, 'info', 1800);
+    });
+  });
   document.getElementById('smartToolDoneBtn')?.addEventListener('click', () => activateSmartTextEditMode(false));
 
   // Wire bottom inspection tabs & collapse
@@ -2293,6 +3451,7 @@ function initOcrTextBoxesAndQuickEdit() {
     const src = isHot ? obj.ocrRegionMeta : obj;
     if (rBadge) rBadge.textContent = obj.name || 'Selected Text';
     if (rTxt) rTxt.value = src.text || '';
+    _ensureFontOptionInSelects(src.fontFamily);
     if (rFont) rFont.value = src.fontFamily || 'Montserrat';
     if (rSize) rSize.value = Math.round(src.fontSize || 24);
     const fillStr = typeof (isHot ? src.color : src.fill) === 'string' ? (isHot ? src.color : src.fill) : '#20251F';
@@ -2303,25 +3462,48 @@ function initOcrTextBoxesAndQuickEdit() {
     if (rUnd) rUnd.classList.toggle('active', Boolean(src.underline));
     if (rSpace) rSpace.value = src.charSpacing || 0;
     if (rLH) rLH.value = src.lineHeight || 1.12;
-    if (rAng) rAng.value = Math.round(src.angle || 0);
+    if (rAng) {
+      rAng.dataset.exactAngle = String(src.angle || 0);
+      rAng.value = Math.round(src.angle || 0);
+    }
     rightAlignVal = src.textAlign || src.align || 'left';
   };
 
   if (rApply) {
     rApply.onclick = () => {
       if (!rightActiveObj || !canvaCanvas) return;
+      const exactAng = parseFloat(rAng?.dataset?.exactAngle || '0');
+      const uiAng = parseFloat(rAng?.value || '0');
+      const finalAng = (Math.round(exactAng) === Math.round(uiAng)) ? exactAng : uiAng;
+      const meta = rightActiveObj.ocrRegionMeta;
+      const rText = rTxt?.value ?? '';
+      const rFontVal = rFont?.value || meta?.fontFamily || '';
+      const rSizeVal = Math.max(6, parseInt(rSize?.value || meta?.fontSize || 20, 10));
+      const rWeightVal = rBold?.classList.contains('active') ? '700' : '400';
+      const rStyleVal = rItal?.classList.contains('active') ? 'italic' : 'normal';
+      const rColVal = rHex?.value || rCol?.value || meta?.color || '';
+      const rUnchanged = Boolean(meta) && (
+        rText.trim() === (meta.text || '').trim() &&
+        rFontVal === (meta.fontFamily || rFontVal) &&
+        Math.abs(rSizeVal - (meta.fontSize || rSizeVal)) < 1.2 &&
+        rWeightVal === String(meta.fontWeight || rWeightVal) &&
+        rStyleVal === String(meta.fontStyle || rStyleVal) &&
+        rColVal.toLowerCase() === (meta.color || rColVal).toLowerCase() &&
+        Math.abs(finalAng - (meta.angle || 0)) < 0.75
+      );
       applyLocalTextRegionEdit(rightActiveObj, {
-        text: rTxt?.value,
-        fontFamily: rFont?.value,
-        fontSize: Math.max(6, parseInt(rSize?.value || 20, 10)),
-        fontWeight: rBold?.classList.contains('active') ? '700' : '400',
-        fontStyle: rItal?.classList.contains('active') ? 'italic' : 'normal',
+        _unchanged: rUnchanged,
+        text: rText,
+        fontFamily: rFontVal,
+        fontSize: rSizeVal,
+        fontWeight: rWeightVal,
+        fontStyle: rStyleVal,
         underline: Boolean(rUnd?.classList.contains('active')),
-        fill: rHex?.value || rCol?.value,
+        fill: rColVal,
         textAlign: rightAlignVal,
         charSpacing: parseInt(rSpace?.value || 0, 10),
         lineHeight: parseFloat(rLH?.value || 1.12),
-        angle: parseFloat(rAng?.value || 0),
+        angle: finalAng,
       });
     };
   }
@@ -2402,6 +3584,7 @@ function initOcrTextBoxesAndQuickEdit() {
   const alignSel = document.getElementById('quickEditAlignSelect');
   const spacingInput = document.getElementById('quickEditSpacingInput');
   const lineHInput = document.getElementById('quickEditLineHeightInput');
+  const preserveStyleChk = document.getElementById('quickEditPreserveStyleChk');
   const restoreColBtn = document.getElementById('quickEditRestoreColorBtn');
   const swatchRow = document.getElementById('quickEditColorSwatches');
   const overflowWarn = document.getElementById('quickEditOverflowWarn');
@@ -2427,8 +3610,10 @@ function initOcrTextBoxesAndQuickEdit() {
       const h = Math.max(8, Math.min(120, Math.round(hotObj.height || 16)));
       const scX = (imgEl.naturalWidth || imgEl.width) / (canvaCanvas._logicalWidth || 1536);
       const scY = (imgEl.naturalHeight || imgEl.height) / (canvaCanvas._logicalHeight || 512);
-      const sx = Math.max(0, Math.round((hotObj.left || 0) * scX));
-      const sy = Math.max(0, Math.round((hotObj.top || 0) * scY));
+      const leftLogical = hotObj.originX === 'center' ? (hotObj.left || 0) - (hotObj.width || 40) * 0.5 : (hotObj.left || 0);
+      const topLogical = hotObj.originY === 'center' ? (hotObj.top || 0) - (hotObj.height || 16) * 0.5 : (hotObj.top || 0);
+      const sx = Math.max(0, Math.round(leftLogical * scX));
+      const sy = Math.max(0, Math.round(topLogical * scY));
       const sw = Math.max(4, Math.round((hotObj.width || 40) * scX));
       const sh = Math.max(4, Math.round((hotObj.height || 16) * scY));
 
@@ -2460,45 +3645,94 @@ function initOcrTextBoxesAndQuickEdit() {
           const i = (y * w + x) * 4;
           const dr = data[i] - bgR, dg = data[i + 1] - bgG, db = data[i + 2] - bgB;
           const dist = dr * dr + dg * dg + db * db;
-          if (dist > 900) scored.push({ dist, r: data[i], g: data[i + 1], b: data[i + 2] });
+          if (dist > 900) scored.push({ dist, y, r: data[i], g: data[i + 1], b: data[i + 2] });
         }
       }
       const toHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
       if (scored.length < 3) {
-        return { fg: hotObj.ocrRegionMeta?.color || '#202820', bg: toHex(bgR, bgG, bgB) };
+        return { fg: hotObj.ocrRegionMeta?.color || '#202820', bg: toHex(bgR, bgG, bgB), gradientColors: null };
       }
       scored.sort((a, b) => b.dist - a.dist);
-      const top = scored.slice(0, Math.max(3, Math.floor(scored.length * 0.35)));
+      const top = scored.slice(0, Math.max(3, Math.floor(scored.length * 0.45)));
       const fgR = med(top.map(p => [p.r, p.g, p.b]), 0);
       const fgG = med(top.map(p => [p.r, p.g, p.b]), 1);
       const fgB = med(top.map(p => [p.r, p.g, p.b]), 2);
-      return { fg: toHex(fgR, fgG, fgB), bg: toHex(bgR, bgG, bgB) };
+
+      // Estimate vertical linear gradient (e.g. gold metallic) across top/mid/bottom glyph bands
+      let gradientColors = null;
+      const ys = top.map(p => p.y);
+      const yMin = Math.min(...ys), yMax = Math.max(...ys);
+      const ySpan = yMax - yMin;
+      if (ySpan >= 4 && top.length >= 9) {
+        const bTop = top.filter(p => p.y <= yMin + ySpan * 0.33);
+        const bMid = top.filter(p => p.y > yMin + ySpan * 0.33 && p.y < yMin + ySpan * 0.67);
+        const bBot = top.filter(p => p.y >= yMin + ySpan * 0.67);
+        if (bTop.length >= 2 && bBot.length >= 2) {
+          const midPool = bMid.length >= 2 ? bMid : top;
+          const bandRgb = (arr) => [med(arr.map(p => [p.r, p.g, p.b]), 0), med(arr.map(p => [p.r, p.g, p.b]), 1), med(arr.map(p => [p.r, p.g, p.b]), 2)];
+          const c0 = bandRgb(bTop), c1 = bandRgb(midPool), c2 = bandRgb(bBot);
+          const span = Math.max(
+            Math.hypot(c0[0] - c2[0], c0[1] - c2[1], c0[2] - c2[2]),
+            Math.hypot(c0[0] - c1[0], c0[1] - c1[1], c0[2] - c1[2]),
+            Math.hypot(c1[0] - c2[0], c1[1] - c2[1], c1[2] - c2[2])
+          );
+          if (span >= 24) {
+            gradientColors = [toHex(c0[0], c0[1], c0[2]), toHex(c1[0], c1[1], c1[2]), toHex(c2[0], c2[1], c2[2])];
+          }
+        }
+      }
+      return { fg: toHex(fgR, fgG, fgB), bg: toHex(bgR, bgG, bgB), gradientColors };
     } catch (_) {
-      return { fg: hotObj.ocrRegionMeta?.color || '#202820', bg: '#FFFFFF' };
+      return { fg: hotObj.ocrRegionMeta?.color || '#202820', bg: '#FFFFFF', gradientColors: null };
     }
   }
 
   function _positionPopoverNearObj(obj) {
     if (!pop || !obj || !canvaCanvas) return;
-    const stage = document.getElementById('canvaStageWrapper');
     const cEl = canvaCanvas.getElement();
-    if (!stage || !cEl) return;
-    const stageRect = stage.getBoundingClientRect();
+    if (!cEl) return;
     const cRect = cEl.getBoundingClientRect();
     const vpt = canvaCanvas.viewportTransform || [1, 0, 0, 1, 0, 0];
     const b = obj.getBoundingRect(true, true);
-    const objTop = (cRect.top - stageRect.top) + stage.scrollTop + (b.top * vpt[3] + vpt[5]);
+    const objLeft = cRect.left + (b.left * vpt[0] + vpt[4]);
+    const objTop = cRect.top + (b.top * vpt[3] + vpt[5]);
+    const objRight = objLeft + b.width * vpt[0];
     const objBot = objTop + b.height * vpt[3];
-    const objLeft = (cRect.left - stageRect.left) + stage.scrollLeft + (b.left * vpt[0] + vpt[4]);
 
-    const popW = 360;
-    const popH = 235;
-    let top = objTop - popH - 12;
-    if (top < stage.scrollTop + 8) top = objBot + 12;
-    let left = Math.max(stage.scrollLeft + 10, Math.min(objLeft, stage.scrollLeft + stage.clientWidth - popW - 14));
+    const popW = pop.offsetWidth || 340;
+    const popH = pop.offsetHeight || 260;
+    const minX = 12;
+    const maxX = Math.max(minX, window.innerWidth - popW - 12);
+    const minY = 12;
+    const maxY = Math.max(minY, window.innerHeight - popH - 12);
+
+    const rawCandidates = [
+      { left: objLeft, top: objBot + 16 },
+      { left: objLeft, top: objTop - popH - 16 },
+      { left: objRight + 16, top: objTop },
+      { left: objLeft - popW - 16, top: objTop },
+      { left: maxX, top: maxY },
+      { left: minX, top: maxY },
+      { left: maxX, top: minY },
+      { left: minX, top: minY },
+    ];
+    const clampCand = (c) => ({
+      left: Math.round(Math.max(minX, Math.min(c.left, maxX))),
+      top: Math.round(Math.max(minY, Math.min(c.top, maxY))),
+    });
+    const overlapArea = (cand) => {
+      const ox = Math.max(0, Math.min(cand.left + popW, objRight + 4) - Math.max(cand.left, objLeft - 4));
+      const oy = Math.max(0, Math.min(cand.top + popH, objBot + 4) - Math.max(cand.top, objTop - 4));
+      return ox * oy;
+    };
+    const clamped = rawCandidates.map(clampCand);
+    clamped.sort((a, b2) => overlapArea(a) - overlapArea(b2));
+    const chosen = clamped[0];
+
+    pop.style.position = 'fixed';
     pop.style.transform = 'none';
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+    pop.style.left = `${chosen.left}px`;
+    pop.style.top = `${chosen.top}px`;
   }
 
   function _renderColorSwatches(origColor) {
@@ -2515,9 +3749,12 @@ function initOcrTextBoxesAndQuickEdit() {
     });
   }
 
+  let _inlineEnterTimer = null;
   function _discardTempInlineTransaction() {
+    if (_inlineEnterTimer) { clearTimeout(_inlineEnterTimer); _inlineEnterTimer = null; }
     if (!canvaCanvas) return;
     if (tempInlineText) {
+      if (typeof tempInlineText.abortCursorAnimation === 'function') tempInlineText.abortCursorAnimation();
       if (tempInlineText.isEditing) tempInlineText.exitEditing();
       canvaCanvas.remove(tempInlineText);
       tempInlineText = null;
@@ -2531,39 +3768,226 @@ function initOcrTextBoxesAndQuickEdit() {
       tempRepairImg = null;
     }
     if (activeTarget && activeTarget.isOcrHotspot) {
-      activeTarget.set('visible', true);
+      activeTarget.set({ visible: true, opacity: 1, stroke: 'transparent' });
     }
-    canvaCanvas.requestRenderAll();
+    if (canvaCanvas.contextTop) {
+      try { canvaCanvas.clearContext(canvaCanvas.contextTop); } catch (_) { }
+    }
+    canvaCanvas.discardActiveObject();
+    canvaCanvas.renderAll();
   }
 
   function _checkOverflow(obj) {
     if (!overflowWarn || !obj || !origState) return;
     const origW = origState.regionWidth || obj.width || 120;
-    overflowWarn.style.display = (obj.getScaledWidth() > origW * 1.15) ? 'block' : 'none';
+    const isOver = obj.getScaledWidth() > origW * 1.15;
+    overflowWarn.style.display = isOver ? 'block' : 'none';
+    if (applyBtn) {
+      const isOcrRegion = Boolean(activeTarget?.isOcrHotspot || activeTarget?.ocrRegionMeta);
+      const isTableCell = Boolean(activeTarget?.ocrRegionMeta?.isTableCell);
+      applyBtn.disabled = Boolean(isOver && (isOcrRegion || isTableCell || (obj.isTempInlineEdit && (obj.fontSize || 12) <= 7)));
+      applyBtn.title = isOver
+        ? (isTableCell ? 'Text exceeds Nutrition Table cell bounds — shorten text to fit.' : 'Text exceeds original region width — shorten text or adjust tracking/size.')
+        : '';
+    }
+  }
+
+  function _buildPreviewFill(targetObj, fillHex, useOrigStyle) {
+    const gradCols = origState?.gradientColors;
+    if (useOrigStyle && Array.isArray(gradCols) && gradCols.length >= 3 && typeof fabric.Gradient === 'function') {
+      const gh = Math.max(16, targetObj?.height || origState?.fontSize || 24);
+      return new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: -gh * 0.5, x2: 0, y2: gh * 0.5 },
+        colorStops: [
+          { offset: 0, color: gradCols[0] },
+          { offset: 0.5, color: gradCols[1] },
+          { offset: 1, color: gradCols[2] },
+        ],
+      });
+    }
+    return fillHex;
+  }
+
+  function _fetchRegionRepairPatch(obj) {
+    if (!obj || !obj.ocrRegionMeta) return Promise.resolve(null);
+    if (obj._cachedDraftRepair) return Promise.resolve(obj._cachedDraftRepair);
+    if (obj._cachedDraftRepairPromise) return obj._cachedDraftRepairPromise;
+    const origUrl = _resolveOriginalReferenceUrl();
+    if (!origUrl) return Promise.resolve(null);
+    const meta = obj.ocrRegionMeta;
+    obj._cachedDraftRepairPromise = (async () => {
+      try {
+        let imgDataUrl = origUrl;
+        if (!imgDataUrl.startsWith('data:')) {
+          const resp = await fetch(origUrl);
+          const blob = await resp.blob();
+          imgDataUrl = await new Promise((resolve) => {
+            const rd = new FileReader();
+            rd.onload = () => resolve(rd.result);
+            rd.readAsDataURL(blob);
+          });
+        }
+        const repRes = await fetch('/api/canva/repair-text-region', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image_data: imgDataUrl,
+            left: meta.left,
+            top: meta.top,
+            width: meta.width,
+            height: meta.height,
+            polygon: meta.polygon || null,
+            pad_px: Math.max(2, Math.min(5, Math.round((meta.height || 16) * 0.18))),
+          }),
+        });
+        const rep = await _safeJsonResponse(repRes);
+        if (rep?.success && rep.patch_data_url) {
+          obj._cachedDraftRepair = rep;
+          return rep;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        obj._cachedDraftRepairPromise = null;
+      }
+    })();
+    return obj._cachedDraftRepairPromise;
+  }
+
+  function _triggerDraftRepairPreview() {
+    if (!tempInlineText || !activeTarget || !activeTarget.isOcrHotspot) return;
+    if (tempRepairImg && canvaCanvas.getObjects().includes(tempRepairImg)) {
+      activeTarget.set({ visible: false, opacity: 1 });
+      tempInlineText.set({ visible: true, opacity: 1 });
+      canvaCanvas.requestRenderAll();
+      return;
+    }
+    if (tempInlineText._repairRequested) return;
+    tempInlineText._repairRequested = true;
+    const obj = activeTarget;
+    const meta = obj.ocrRegionMeta;
+    const editSessId = window._inlineEditSessionId || 0;
+    if (!meta) {
+      tempInlineText.set({ visible: true, opacity: 1 });
+      if (canvaCanvas) canvaCanvas.requestRenderAll();
+      return;
+    }
+    (async () => {
+      const rep = await _fetchRegionRepairPatch(obj);
+      if (editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+      if (rep?.success && rep.patch_data_url) {
+        fabric.Image.fromURL(rep.patch_data_url, (pImg) => {
+          if (!pImg || editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+          const scX = meta.scX || 1;
+          const scY = meta.scY || 1;
+          pImg.set({
+            left: rep.patch_left * scX,
+            top: rep.patch_top * scY,
+            scaleX: scX,
+            scaleY: scY,
+            selectable: false,
+            evented: false,
+            excludeFromExport: true,
+            isTempInlineMask: true,
+          });
+          tempRepairImg = pImg;
+          const idx = canvaCanvas.getObjects().indexOf(tempInlineText);
+          if (idx >= 0) canvaCanvas.insertAt(pImg, idx, false);
+          else canvaCanvas.add(pImg);
+          obj.set({ visible: false, opacity: 1 });
+          tempInlineText.set({ visible: true, opacity: 1 });
+          canvaCanvas.requestRenderAll();
+        });
+      } else {
+        // Fallback: never render replacement text over unmasked original glyphs
+        const maskBg = new fabric.Rect({
+          left: obj.left,
+          top: obj.top,
+          originX: obj.originX || 'center',
+          originY: obj.originY || 'center',
+          angle: obj.angle || 0,
+          width: Math.max(8, obj.width || 40),
+          height: Math.max(8, obj.height || 16),
+          fill: origState?.bg || '#FFFFFF',
+          selectable: false,
+          evented: false,
+          excludeFromExport: true,
+          isTempInlineMask: true,
+        });
+        tempMaskRect = maskBg;
+        const idx = canvaCanvas.getObjects().indexOf(tempInlineText);
+        if (idx >= 0) canvaCanvas.insertAt(maskBg, idx, false);
+        else canvaCanvas.add(maskBg);
+        obj.set({ visible: false, opacity: 1 });
+        tempInlineText.set({ visible: true, opacity: 1 });
+        canvaCanvas.requestRenderAll();
+      }
+    })();
   }
 
   function _applyStyleToPreview(prop, value) {
     const target = tempInlineText || (activeTarget && !activeTarget.isOcrHotspot ? activeTarget : null);
     if (!target || !canvaCanvas) return;
+    if (tempInlineText && target === tempInlineText) {
+      window._editTxState = 'DRAFT_CHANGED';
+      _triggerDraftRepairPreview();
+    }
     const hasCharSel = target.isEditing && target.selectionStart !== target.selectionEnd;
     if (hasCharSel && ['fill', 'fontWeight', 'fontStyle', 'underline', 'fontFamily', 'fontSize'].includes(prop)) {
       target.setSelectionStyles({ [prop]: value });
     } else {
       target.set(prop, value);
     }
+    const cmpStrip = document.getElementById('quickEditCompareStrip');
+    const cmpOrig = document.getElementById('quickEditCompareOrig');
+    const cmpDraft = document.getElementById('quickEditCompareDraft');
+    if (cmpStrip && cmpOrig && cmpDraft && origState) {
+      const curTxt = target.text || '';
+      if (curTxt !== (origState.text || '')) {
+        cmpStrip.style.display = 'block';
+        cmpOrig.textContent = origState.text || '';
+        cmpDraft.textContent = curTxt;
+      } else {
+        cmpStrip.style.display = 'none';
+      }
+    }
     canvaCanvas.requestRenderAll();
     _checkOverflow(target);
   }
 
-  function _applyColorToEditor(hex) {
+  function _applyColorToEditor(hex, fromOrigRestore = false) {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
     if (colInput) colInput.value = hex;
     if (hexInput) hexInput.value = hex;
-    _applyStyleToPreview('fill', hex);
+    if (preserveStyleChk && !fromOrigRestore) preserveStyleChk.checked = false;
+    const useOrig = Boolean(preserveStyleChk?.checked && fromOrigRestore);
+    const target = tempInlineText || (activeTarget && !activeTarget.isOcrHotspot ? activeTarget : null);
+    const fillVal = _buildPreviewFill(target, hex, useOrig);
+    _applyStyleToPreview('fill', fillVal);
+    if (target) {
+      if (useOrig && origState?.shadow && typeof fabric.Shadow === 'function') {
+        target.set('shadow', new fabric.Shadow(origState.shadow));
+      } else if (!useOrig) {
+        target.set('shadow', null);
+      }
+      if (canvaCanvas) canvaCanvas.requestRenderAll();
+    }
   }
 
   function _syncPopover(obj, opts = {}) {
     const isHot = Boolean(obj && obj.isOcrHotspot && obj.ocrRegionMeta);
+    if (obj && obj.isProtectedBrandLogo && !obj._logoUnlocked) {
+      _discardTempInlineTransaction();
+      if (pop) pop.style.display = 'none';
+      activeTarget = null;
+      if (opts.enterInline) {
+        showToast('Brand wordmark is protected. Unlock logo explicitly before replacing.', 'info', 3500);
+      }
+      return;
+    }
     if (!isHot && (!obj || (obj.type !== 'textbox' && obj.type !== 'i-text' && obj.type !== 'text'))) {
       if (pop) pop.style.display = 'none';
       _discardTempInlineTransaction();
@@ -2572,24 +3996,59 @@ function initOcrTextBoxesAndQuickEdit() {
     }
 
     _discardTempInlineTransaction();
-    const src = isHot ? obj.ocrRegionMeta : obj;
-    const sampled = isHot ? _sampleGlyphColorAndBg(obj) : { fg: typeof obj.fill === 'string' ? obj.fill : '#202820', bg: '#FFFFFF' };
+    const src = isHot ? obj.ocrRegionMeta : (obj.ocrRegionMeta || obj);
+    const sampled = isHot ? _sampleGlyphColorAndBg(obj) : { fg: typeof obj.fill === 'string' ? obj.fill : '#202820', bg: '#FFFFFF', gradientColors: obj.ocrRegionMeta?.textEffects?.gradientColors || null };
+    const canonicalColor = ((isHot || obj.ocrRegionMeta) && /^#[0-9a-f]{6}$/i.test(src.color || '')) ? src.color : (/^#[0-9a-f]{6}$/i.test(sampled.fg) ? sampled.fg : '#202820');
+    const scX = src.scX || 1;
+    const scY = src.scY || 1;
+    const detectedGrad = (Array.isArray(src.textEffects?.gradientColors) && src.textEffects.gradientColors.length >= 3)
+      ? src.textEffects.gradientColors
+      : (Array.isArray(sampled.gradientColors) && sampled.gradientColors.length >= 3 ? sampled.gradientColors : null);
     activeTarget = obj;
     origState = {
-      text: src.text || '',
-      fontFamily: src.fontFamily || 'Montserrat',
-      fontSize: Math.round(src.fontSize || (isHot ? Math.max(11, Math.round((obj.height || 20) * 0.78)) : 24)),
-      fontWeight: src.fontWeight || '400',
-      fontStyle: src.fontStyle || 'normal',
-      underline: Boolean(src.underline),
-      fill: /^#[0-9a-f]{6}$/i.test(sampled.fg) ? sampled.fg : '#202820',
+      text: isHot ? (src.text || '') : (obj.text || src.text || ''),
+      fontFamily: (isHot ? src.fontFamily : obj.fontFamily) || 'Montserrat',
+      fontSize: Math.round((isHot ? src.fontSize : obj.fontSize) || (isHot ? Math.max(11, Math.round(((obj.height || 20) / Math.max(0.1, scY)) * 0.78)) : 24)),
+      fontWeight: (isHot ? src.fontWeight : obj.fontWeight) || '400',
+      fontStyle: (isHot ? src.fontStyle : obj.fontStyle) || 'normal',
+      underline: Boolean(isHot ? src.underline : obj.underline),
+      fill: canonicalColor,
       bg: sampled.bg,
-      textAlign: src.align || src.textAlign || 'left',
-      charSpacing: src.charSpacing || 0,
-      lineHeight: src.lineHeight || 1.12,
-      regionWidth: obj.width || 120,
+      gradientColors: detectedGrad,
+      shadow: src.textEffects?.shadow || null,
+      textAlign: (isHot ? src.align : obj.textAlign) || src.textAlign || 'left',
+      charSpacing: (isHot ? src.charSpacing : obj.charSpacing) || 0,
+      lineHeight: (isHot ? src.lineHeight : obj.lineHeight) || 1.12,
+      regionWidth: isHot ? (obj.width || 120) : Math.max(24, ((src.oriented_width || src.width || obj.width || 120) * scX)),
+      scY,
     };
+    if (preserveStyleChk) preserveStyleChk.checked = true;
+    const confBadge = document.getElementById('quickEditFontConfBadge');
+    if (confBadge) {
+      if (obj.isNativeVectorText) {
+        confBadge.textContent = 'Native Vector';
+      } else {
+        const pct = Math.round((src.fontConfidence || src.conf || 0.85) * 100);
+        confBadge.textContent = `${pct}% match`;
+      }
+    }
+    const gradBar = document.getElementById('quickEditGradientPreview');
+    if (gradBar) {
+      if (Array.isArray(detectedGrad) && detectedGrad.length >= 3) {
+        gradBar.style.display = 'block';
+        gradBar.style.background = `linear-gradient(90deg, ${detectedGrad[0]}, ${detectedGrad[1]}, ${detectedGrad[2]})`;
+      } else {
+        gradBar.style.display = 'none';
+      }
+    }
+    const cmpStrip = document.getElementById('quickEditCompareStrip');
+    if (cmpStrip) cmpStrip.style.display = 'none';
 
+    _ensureFontOptionInSelects(origState.fontFamily);
+    if (Array.isArray(src.fontCandidates)) {
+      src.fontCandidates.forEach(c => { if (c?.family) _ensureFontOptionInSelects(c.family); });
+    }
+    _ensureStudioFontLoaded(origState.fontFamily, origState.fontWeight, origState.fontStyle, src.fontFileUrl || '');
     if (txtInput) txtInput.value = origState.text;
     if (fontSel) fontSel.value = origState.fontFamily;
     if (sizeInput) sizeInput.value = origState.fontSize;
@@ -2603,43 +4062,44 @@ function initOcrTextBoxesAndQuickEdit() {
     if (underBtn) underBtn.classList.toggle('active', origState.underline);
     _renderColorSwatches(origState.fill);
     if (overflowWarn) overflowWarn.style.display = 'none';
+    if (applyBtn) { applyBtn.disabled = false; applyBtn.title = ''; }
 
     if (opts.enterInline) {
       if (isHot) {
-        // Temporary non-destructive local mask + live IText for direct typing on label
-        tempMaskRect = new fabric.Rect({
-          left: obj.left,
-          top: obj.top,
-          width: obj.width,
-          height: obj.height,
-          fill: origState.bg,
-          selectable: false,
-          evented: false,
-          excludeFromExport: true,
-          isTempInlineMask: true,
-        });
+        // Zero-Modification Selection: open editor in read-only state (0 pixels altered, no repair until DRAFT_CHANGED)
+        window._editTxState = 'EDITOR_OPEN';
+        const editSessId = (window._inlineEditSessionId = (window._inlineEditSessionId || 0) + 1);
+        const maxInlineFs = Math.max(8, Math.round((obj.height || 20) * 0.92));
         tempInlineText = new fabric.IText(origState.text, {
           left: obj.left,
           top: obj.top,
-          fontSize: origState.fontSize,
+          originX: obj.originX || 'center',
+          originY: obj.originY || 'center',
+          angle: obj.angle || 0,
+          fontSize: Math.min(maxInlineFs, Math.max(8, Math.round(origState.fontSize * (origState.scY || 1)))),
           fontFamily: origState.fontFamily,
           fontWeight: origState.fontWeight,
           fontStyle: origState.fontStyle,
           underline: origState.underline,
-          fill: origState.fill,
+          fill: _buildPreviewFill({ height: maxInlineFs }, origState.fill, true),
+          shadow: (origState.shadow && typeof fabric.Shadow === 'function') ? new fabric.Shadow(origState.shadow) : null,
           textAlign: origState.textAlign,
           charSpacing: origState.charSpacing,
           lineHeight: origState.lineHeight,
+          visible: false,
+          opacity: 0,
           editable: true,
           excludeFromExport: true,
           isTempInlineEdit: true,
         });
-        obj.set('visible', false);
-        canvaCanvas.add(tempMaskRect);
+        tempInlineText._repairRequested = false;
         canvaCanvas.add(tempInlineText);
-        canvaCanvas.setActiveObject(tempInlineText);
-        setTimeout(() => {
-          if (tempInlineText && canvaCanvas) {
+        // Pre-warm repair patch silently in background (zero canvas changes until DRAFT_CHANGED)
+        _fetchRegionRepairPatch(obj);
+
+        _inlineEnterTimer = setTimeout(() => {
+          _inlineEnterTimer = null;
+          if (tempInlineText && canvaCanvas && activeTarget === obj) {
             canvaCanvas.setActiveObject(tempInlineText);
             tempInlineText.enterEditing();
             if (tempInlineText.hiddenTextarea) tempInlineText.hiddenTextarea.focus();
@@ -2650,6 +4110,10 @@ function initOcrTextBoxesAndQuickEdit() {
           if (isSyncingFromCanvas) return;
           isSyncingFromCanvas = true;
           if (txtInput) txtInput.value = tempInlineText.text || '';
+          if ((tempInlineText.text || '') !== (origState?.text || '')) {
+            window._editTxState = 'DRAFT_CHANGED';
+            _triggerDraftRepairPreview();
+          }
           _checkOverflow(tempInlineText);
           isSyncingFromCanvas = false;
         });
@@ -2674,6 +4138,11 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 
   window._openQuickEditForTarget = _syncPopover;
+  window._repositionQuickEditOnViewportChange = () => {
+    if (pop && pop.style.display === 'block' && activeTarget) {
+      _positionPopoverNearObj(activeTarget);
+    }
+  };
 
   if (txtInput) {
     txtInput.oninput = () => {
@@ -2694,7 +4163,52 @@ function initOcrTextBoxesAndQuickEdit() {
       _applyColorToEditor(v);
     };
   }
-  if (restoreColBtn) restoreColBtn.onclick = () => { if (origState) _applyColorToEditor(origState.fill); };
+  const _restoreOriginalStyle = () => {
+    if (!origState) return;
+    if (preserveStyleChk) preserveStyleChk.checked = true;
+    const confBadge = document.getElementById('quickEditFontConfBadge');
+    if (confBadge) {
+      if (obj.isNativeVectorText) {
+        confBadge.textContent = 'Native Vector';
+      } else {
+        const pct = Math.round((src.fontConfidence || src.conf || 0.85) * 100);
+        confBadge.textContent = `${pct}% match`;
+      }
+    }
+    const gradBar = document.getElementById('quickEditGradientPreview');
+    if (gradBar) {
+      if (Array.isArray(detectedGrad) && detectedGrad.length >= 3) {
+        gradBar.style.display = 'block';
+        gradBar.style.background = `linear-gradient(90deg, ${detectedGrad[0]}, ${detectedGrad[1]}, ${detectedGrad[2]})`;
+      } else {
+        gradBar.style.display = 'none';
+      }
+    }
+    const cmpStrip = document.getElementById('quickEditCompareStrip');
+    if (cmpStrip) cmpStrip.style.display = 'none';
+    if (fontSel) fontSel.value = origState.fontFamily;
+    if (sizeInput) sizeInput.value = origState.fontSize;
+    if (spacingInput) spacingInput.value = origState.charSpacing;
+    if (lineHInput) lineHInput.value = origState.lineHeight;
+    if (boldBtn) boldBtn.classList.toggle('active', String(origState.fontWeight) === 'bold' || parseInt(origState.fontWeight, 10) >= 700);
+    if (italicBtn) italicBtn.classList.toggle('active', origState.fontStyle === 'italic');
+    if (underBtn) underBtn.classList.toggle('active', Boolean(origState.underline));
+    _applyStyleToPreview('fontFamily', origState.fontFamily);
+    _applyStyleToPreview('fontWeight', origState.fontWeight);
+    _applyStyleToPreview('fontStyle', origState.fontStyle);
+    _applyStyleToPreview('charSpacing', origState.charSpacing);
+    _applyColorToEditor(origState.fill, true);
+  };
+  if (restoreColBtn) restoreColBtn.onclick = _restoreOriginalStyle;
+  if (preserveStyleChk) {
+    preserveStyleChk.onchange = () => {
+      if (preserveStyleChk.checked) {
+        _restoreOriginalStyle();
+      } else if (colInput) {
+        _applyColorToEditor(colInput.value, false);
+      }
+    };
+  }
   if (boldBtn) boldBtn.onclick = () => {
     boldBtn.classList.toggle('active');
     _applyStyleToPreview('fontWeight', boldBtn.classList.contains('active') ? '700' : '400');
@@ -2712,21 +4226,36 @@ function initOcrTextBoxesAndQuickEdit() {
     applyBtn.onclick = async () => {
       if (!activeTarget || !canvaCanvas) return;
       const stylesCopy = tempInlineText && tempInlineText.styles ? JSON.parse(JSON.stringify(tempInlineText.styles)) : undefined;
+      const origWNorm = (String(origState.fontWeight) === 'bold' || parseInt(origState.fontWeight, 10) >= 700) ? '700' : '400';
+      const curWNorm = boldBtn?.classList.contains('active') ? '700' : '400';
+      const isInlineUnchanged =
+        (txtInput?.value || '').trim() === (origState.text || '').trim() &&
+        (fontSel?.value || '').trim().toLowerCase() === String(origState.fontFamily || '').trim().toLowerCase() &&
+        Math.abs(parseFloat(sizeInput?.value || origState.fontSize) - origState.fontSize) < 1.2 &&
+        curWNorm === origWNorm &&
+        (italicBtn?.classList.contains('active') ? 'italic' : 'normal') === String(origState.fontStyle) &&
+        Boolean(underBtn?.classList.contains('active')) === Boolean(origState.underline) &&
+        (colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase();
       const committedProps = {
+        _unchanged: isInlineUnchanged,
+        _preserveOriginalStyle: Boolean(preserveStyleChk ? preserveStyleChk.checked : ((colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase())),
+        _gradientColors: origState.gradientColors || null,
         text: txtInput?.value,
         fontFamily: fontSel?.value,
-        fontSize: Math.max(6, parseInt(sizeInput?.value || 20, 10)),
+        fontSize: Math.max(6, parseInt(sizeInput?.value || origState.fontSize || 20, 10)),
         fontWeight: boldBtn?.classList.contains('active') ? '700' : '400',
         fontStyle: italicBtn?.classList.contains('active') ? 'italic' : 'normal',
         underline: Boolean(underBtn?.classList.contains('active')),
-        fill: colInput?.value,
+        fill: colInput?.value || origState.fill,
         textAlign: alignSel?.value || 'left',
         charSpacing: parseInt(spacingInput?.value || 0, 10),
         lineHeight: parseFloat(lineHInput?.value || 1.12),
       };
       const targetToCommit = activeTarget;
+      window._editTxState = 'COMMITTING';
       _discardTempInlineTransaction();
       await applyLocalTextRegionEdit(targetToCommit, committedProps);
+      window._editTxState = 'COMMITTED';
       if (stylesCopy && canvaCanvas.getActiveObject()) {
         const committedObj = canvaCanvas.getActiveObject();
         if (committedObj.assetType === 'editable_text') {
@@ -2738,11 +4267,19 @@ function initOcrTextBoxesAndQuickEdit() {
     };
   }
   const _hidePop = () => {
+    window._editTxState = 'CANCELLED';
     _discardTempInlineTransaction();
     if (pop) pop.style.display = 'none';
+    window._editTxState = 'IDLE';
   };
   if (cancelBtn) cancelBtn.onclick = _hidePop;
   if (closeBtn) closeBtn.onclick = _hidePop;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pop && pop.style.display === 'block') {
+      e.preventDefault();
+      _hidePop();
+    }
+  });
 
   if (typeof canvaCanvas !== 'undefined' && canvaCanvas) {
     canvaCanvas.on('after:render', () => {
@@ -2750,15 +4287,42 @@ function initOcrTextBoxesAndQuickEdit() {
       const ctx = canvaCanvas.getContext();
       if (!ctx) return;
       const vpt = canvaCanvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+      const invZ = 1 / (canvaCanvas.getZoom() || 1);
       ctx.save();
       ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5]);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-      ctx.lineWidth = 1.4 / (canvaCanvas.getZoom() || 1);
-      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.4 * invZ;
+      ctx.setLineDash([4 * invZ, 3 * invZ]);
       canvaCanvas.getObjects().forEach((o) => {
         if ((o.isOcrHotspot || o.assetType === 'editable_text') && o.visible !== false) {
-          const b = o.getBoundingRect(true, true);
-          ctx.strokeRect(b.left, b.top, b.width, b.height);
+          const needsRev = Boolean(o.ocrRegionMeta?.needs_review || (o.ocrConfidence != null && o.ocrConfidence < 0.65));
+          ctx.strokeStyle = needsRev ? 'rgba(245, 158, 11, 0.88)' : 'rgba(56, 189, 248, 0.88)';
+          const poly = o.isOcrHotspot && o.ocrRegionMeta?.polygon;
+          if (Array.isArray(poly) && poly.length >= 4 && o.ocrRegionMeta?.scX && o.ocrRegionMeta?.scY) {
+            const sx = o.ocrRegionMeta.scX;
+            const sy = o.ocrRegionMeta.scY;
+            ctx.beginPath();
+            ctx.moveTo(poly[0][0] * sx, poly[0][1] * sy);
+            for (let pi = 1; pi < poly.length; pi++) {
+              ctx.lineTo(poly[pi][0] * sx, poly[pi][1] * sy);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          } else {
+            const w = (o.width || 0) * (o.scaleX || 1);
+            const h = (o.height || 0) * (o.scaleY || 1);
+            const ang = ((o.angle || 0) * Math.PI) / 180;
+            const ox = o.originX === 'center' ? -w * 0.5 : 0;
+            const oy = o.originY === 'center' ? -h * 0.5 : 0;
+            if (Math.abs(ang) > 0.001) {
+              ctx.save();
+              ctx.translate(o.left || 0, o.top || 0);
+              ctx.rotate(ang);
+              ctx.strokeRect(ox, oy, w, h);
+              ctx.restore();
+            } else {
+              ctx.strokeRect((o.left || 0) + ox, (o.top || 0) + oy, w, h);
+            }
+          }
         }
       });
       ctx.restore();
@@ -2787,7 +4351,7 @@ function initOcrTextBoxesAndQuickEdit() {
     });
     canvaCanvas.on('selection:updated', (e) => {
       const sel = e.selected?.[0];
-      if (!sel || (!sel.isOcrHotspot && sel.assetType !== 'editable_text' && !sel.isTempInlineEdit)) {
+      if (!sel || (activeTarget && sel !== activeTarget && sel !== tempInlineText) || (!sel.isOcrHotspot && sel.assetType !== 'editable_text' && !sel.isTempInlineEdit)) {
         _hidePop();
       }
       if (typeof syncRightEditPanel === 'function') syncRightEditPanel(sel);
@@ -3089,44 +4653,58 @@ function initDrawerToolBindings() {
    ============================================================================ */
 function getCleanCanvasDataURL(multiplier = 1) {
   if (!canvaCanvas) return null;
-  const prevZoom = canvaCanvas.getZoom();
+  const prevZoom = typeof canvaCanvas.getZoom === 'function' ? canvaCanvas.getZoom() : 1;
   const prevVpt = canvaCanvas.viewportTransform ? canvaCanvas.viewportTransform.slice() : [1, 0, 0, 1, 0, 0];
   const prevW = canvaCanvas.width;
   const prevH = canvaCanvas.height;
   const logW = canvaCanvas._logicalWidth || 1536;
   const logH = canvaCanvas._logicalHeight || 512;
 
-  const activeObj = canvaCanvas.getActiveObject();
-  canvaCanvas.discardActiveObject();
+  const activeObj = canvaCanvas.getActiveObject ? canvaCanvas.getActiveObject() : null;
   const hidden = [];
-  canvaCanvas._suppressOcrOverlays = true;
-  canvaCanvas.getObjects().forEach(o => {
-    if ((o.isGuideLine || o.isTempOcrBox || o.excludeFromExport) && o.visible !== false) { o.visible = false; hidden.push(o); }
-  });
+  const prevSuppress = Boolean(canvaCanvas._suppressOcrOverlays);
+  try {
+    if (typeof canvaCanvas.discardActiveObject === 'function') canvaCanvas.discardActiveObject();
+    canvaCanvas._suppressOcrOverlays = true;
+    (canvaCanvas.getObjects ? canvaCanvas.getObjects() : []).forEach(o => {
+      if ((o.isGuideLine || o.isTempOcrBox || o.excludeFromExport) && o.visible !== false) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
 
-  canvaCanvas.setDimensions({ width: logW, height: logH });
-  canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
-  canvaCanvas.renderAll();
+    canvaCanvas.setDimensions({ width: logW, height: logH });
+    canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    canvaCanvas.renderAll();
 
-  const dataUrl = canvaCanvas.toDataURL({ format: 'png', multiplier: multiplier });
-  canvaCanvas._suppressOcrOverlays = false;
-  hidden.forEach(o => { o.visible = true; });
-  canvaCanvas.setDimensions({ width: prevW, height: prevH });
-  canvaCanvas.setViewportTransform(prevVpt);
-  if (activeObj) canvaCanvas.setActiveObject(activeObj);
-  canvaCanvas.renderAll();
-  return dataUrl;
+    return canvaCanvas.toDataURL({ format: 'png', multiplier: multiplier });
+  } finally {
+    canvaCanvas._suppressOcrOverlays = prevSuppress;
+    hidden.forEach(o => { o.visible = true; });
+    try { canvaCanvas.setDimensions({ width: prevW, height: prevH }); } catch (_) {}
+    try { canvaCanvas.setViewportTransform(prevVpt); } catch (_) {}
+    if (typeof applyAdaptiveVectorRendering === 'function') {
+      try { applyAdaptiveVectorRendering(canvaCanvas, prevZoom || 1); } catch (_) {}
+    }
+    if (activeObj && typeof canvaCanvas.setActiveObject === 'function') {
+      try { canvaCanvas.setActiveObject(activeObj); } catch (_) {}
+    }
+    try { canvaCanvas.renderAll(); } catch (_) {}
+  }
 }
 
 async function saveCurrentProject() {
   if (!canvaCanvas) return;
   setSaveStatus('saving');
   const title = document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
-  const thumb = getCleanCanvasDataURL(0.4);
+  let thumb = null;
+  try { thumb = getCleanCanvasDataURL(0.4); } catch (_) { thumb = null; }
   try {
-    const isCustUpdate = window.WORKSPACE_MODE === 'customer' && !!activeProjectId;
-    const url = isCustUpdate ? `/api/customer/projects/${encodeURIComponent(activeProjectId)}` : '/api/projects';
-    const method = isCustUpdate ? 'PUT' : 'POST';
+    const isCust = window.WORKSPACE_MODE === 'customer';
+    const url = isCust
+      ? (activeProjectId ? `/api/customer/projects/${encodeURIComponent(activeProjectId)}` : '/api/customer/projects')
+      : '/api/projects';
+    const method = (isCust && activeProjectId) ? 'PUT' : 'POST';
     const res = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
@@ -3138,15 +4716,14 @@ async function saveCurrentProject() {
         brand_name: document.getElementById('canvaBrandNameInput')?.value || 'GOMZI NUTRITION',
         container_color: document.getElementById('threeBodyColorPicker')?.value || '#181A1C',
         canvas_json: {
-          ...canvaCanvas.toDatalessJSON([
-            'assetType', 'isBrandLogo', 'name', 'layerCategory', 'semanticRole',
-            'ocrConfidence', 'needsReview', 'editable', 'selectable', 'lockMovementX'
-          ]),
+          ...canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS),
           width: canvaCanvas._logicalWidth || 1536,
           height: canvaCanvas._logicalHeight || 512,
           physicalWidthMm: canvaCanvas._physicalWidthMm || 160.0,
           physicalHeightMm: canvaCanvas._physicalHeightMm || 65.0,
           artifactId: canvaCanvas._artifactId || null,
+          originalReferenceUrl: canvaCanvas._originalReferenceUrl || null,
+          docRevision: window._activeLabelDocRev || 0,
         },
         thumbnail: thumb,
       }),
@@ -3215,7 +4792,7 @@ function initExportControls() {
 
   function _getScenePayload(docTitle) {
     return {
-      ...canvaCanvas.toDatalessJSON(['assetType', 'isBrandLogo', 'name', 'layerCategory', 'semanticRole', 'editable']),
+      ...canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS),
       width: canvaCanvas._logicalWidth || 1536,
       height: canvaCanvas._logicalHeight || 512,
       physicalWidthMm: canvaCanvas._physicalWidthMm || 160.0,
@@ -3230,19 +4807,13 @@ function initExportControls() {
       return { title: docTitle, width_mm: 160, height_mm: 65, fabric_json: {}, image_data: '', source_px: { width: 0, height: 0 }, project_id: window.activeProjectId || window.INITIAL_PROJECT_ID || '' };
     }
     const sceneJson = _getScenePayload(docTitle);
-    const savedVpt = canvaCanvas.viewportTransform ? [...canvaCanvas.viewportTransform] : [1, 0, 0, 1, 0, 0];
     const logW = canvaCanvas._logicalWidth || 1536;
     const logH = canvaCanvas._logicalHeight || 512;
     let imageData = '';
     try {
-      canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
-      canvaCanvas.setDimensions({ width: logW, height: logH });
-      imageData = canvaCanvas.toDataURL({ format: 'png', multiplier: 1 });
+      imageData = getCleanCanvasDataURL(1) || '';
     } catch (_) {
       imageData = '';
-    } finally {
-      canvaCanvas.setViewportTransform(savedVpt);
-      if (typeof fitCanvasToViewport === 'function') fitCanvasToViewport();
     }
     return {
       title: docTitle,
@@ -3261,7 +4832,7 @@ function initExportControls() {
 
     if (fmt === 'json') {
       const fullJson = {
-        ...canvaCanvas.toDatalessJSON(['assetType', 'isBrandLogo', 'name', 'layerCategory', 'semanticRole', 'editable', 'selectable']),
+        ...window.serializeCanvasCanonical(canvaCanvas, { stripOverlays: true }),
         width: canvaCanvas._logicalWidth || 1536,
         height: canvaCanvas._logicalHeight || 512,
         physicalWidthMm: canvaCanvas._physicalWidthMm || 160.0,

@@ -236,18 +236,42 @@
   };
 
   window.loadAdminReports = async function () {
-    const res = await fetch('/api/admin/overview');
+    const [res, healthRes] = await Promise.all([
+      fetch('/api/admin/overview'),
+      fetch('/api/system/health'),
+    ]);
     if (!res.ok) return;
     const data = await res.json();
     const m = data.metrics || {};
+    const h = healthRes.ok ? await healthRes.json() : {};
+    const r = h.resources || {};
+    const w = r.workers || {};
     document.getElementById('apReportsBox').innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">Customers</div><div style="font-size:20px;font-weight:800;">${m.total_customers ?? 0}</div></div>
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">Active Projects</div><div style="font-size:20px;font-weight:800;">${m.active_projects ?? 0}</div></div>
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">Pending Approvals</div><div style="font-size:20px;font-weight:800;">${m.pending_approvals ?? 0}</div></div>
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">Completed Designs</div><div style="font-size:20px;font-weight:800;">${m.completed_designs ?? 0}</div></div>
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">AI Generations</div><div style="font-size:20px;font-weight:800;">${m.ai_generations ?? 0}</div></div>
         <div style="padding:12px;border:1px solid #E2E8DA;border-radius:10px;"><div style="font-size:11.5px;color:#687264;">API Cost (USD)</div><div style="font-size:20px;font-weight:800;">$${m.monthly_api_cost ?? 0}</div></div>
+      </div>
+      <div style="border-top:1px solid #E2E8DA;padding-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:13.5px;color:#233020;">System Health Monitor</strong>
+          <span style="font-size:11px;padding:3px 9px;border-radius:999px;background:#E5F4C8;color:#233020;font-weight:700;">${r.memory_pressure || 'Normal'} · ${r.operating_mode || 'BALANCED'}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+          <div style="padding:10px;border:1px solid #E2E8DA;border-radius:10px;background:#F8FAF5;"><div style="font-size:11px;color:#687264;">RAM Usage</div><div style="font-size:15px;font-weight:800;">${r.ram_used_gb ?? 0} / ${r.ram_total_gb ?? 0} GB</div></div>
+          <div style="padding:10px;border:1px solid #E2E8DA;border-radius:10px;background:#F8FAF5;"><div style="font-size:11px;color:#687264;">CPU Usage</div><div style="font-size:15px;font-weight:800;">${r.cpu_percent ?? 0}%</div></div>
+          <div style="padding:10px;border:1px solid #E2E8DA;border-radius:10px;background:#F8FAF5;"><div style="font-size:11px;color:#687264;">Disk Usage</div><div style="font-size:15px;font-weight:800;">${r.disk_percent ?? 0}%</div></div>
+          <div style="padding:10px;border:1px solid #E2E8DA;border-radius:10px;background:#F8FAF5;"><div style="font-size:11px;color:#687264;">Database</div><div style="font-size:15px;font-weight:800;color:#287C3D;">${r.database_connected ? 'Connected' : 'Error'}</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:12px;">
+          <div style="padding:7px 10px;border:1px solid #E2E8DA;border-radius:8px;">Python Main Server: <strong>${w.python_main_server || 'Running'}</strong></div>
+          <div style="padding:7px 10px;border:1px solid #E2E8DA;border-radius:8px;">CDR Worker: <strong>${w.cdr_worker || 'Ready'}</strong></div>
+          <div style="padding:7px 10px;border:1px solid #E2E8DA;border-radius:8px;">OCR Worker: <strong>${w.ocr_worker || 'Idle'}</strong></div>
+          <div style="padding:7px 10px;border:1px solid #E2E8DA;border-radius:8px;">3D &amp; Export Workers: <strong>${w.model_3d_worker || 'Ready'}</strong></div>
+        </div>
       </div>
     `;
   };

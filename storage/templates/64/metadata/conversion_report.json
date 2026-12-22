@@ -1,14 +1,12 @@
 {
   "template_id": 64,
   "source_format": "cdr",
-  "conversion_engine": "cdr_preview",
+  "conversion_engine": "inkscape_libcdr",
   "conversion_status": "ready",
-  "editability_status": "preview_only",
-  "width_mm": 120.0,
-  "height_mm": 140.0,
+  "editability_status": "vector_editable",
+  "width_mm": 600.0,
+  "height_mm": 155.0,
   "missing_fonts": [],
-  "unsupported_features": [
-    "Native CorelDRAW COM bridge or Inkscape not active; extracted embedded CDR preview & preserved original .cdr bytes."
-  ],
-  "verified_at": "2026-11-27T11:28:24.530920"
+  "unsupported_features": [],
+  "verified_at": "2026-11-27T12:06:29.114528"
 }

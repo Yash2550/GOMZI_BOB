@@ -214,32 +214,52 @@ def convert_artwork_to_editable_fabric(preview_bytes: bytes, width_mm: float = 1
         bw = max(1, int(round(max(xs) - min(xs))))
         bh = max(1, int(round(max(ys) - min(ys))))
 
-        # Mark inpaint mask for text region
-        margin = max(3, int(bh * 0.12))
-        y1 = max(0, by - margin)
-        y2 = min(h, by + bh + margin)
-        x1 = max(0, bx - margin)
-        x2 = min(w, bx + bw + margin)
-        inpaint_mask[y1:y2, x1:x2] = 255
+        # V27: Derive true oriented width, height, and rotation angle from the 4-corner OCR polygon
+        # instead of an inflated axis-aligned bounding box (fixes giant rotated text explosion).
+        pts = np.array(poly, dtype=np.float32).reshape(-1, 2)
+        if len(pts) >= 4:
+            dx = float(pts[1, 0] - pts[0, 0])
+            dy = float(pts[1, 1] - pts[0, 1])
+            edge_w = max(1.0, float(np.hypot(dx, dy)))
+            edge_h = max(1.0, float(np.hypot(pts[3, 0] - pts[0, 0], pts[3, 1] - pts[0, 1])))
+            angle_deg = float(np.degrees(np.arctan2(dy, dx)))
+            if abs(angle_deg) < 1.5:
+                angle_deg = 0.0
+            anchor_x = float(pts[0, 0])
+            anchor_y = float(pts[0, 1])
+        else:
+            edge_w = float(bw)
+            edge_h = float(bh)
+            angle_deg = 0.0
+            anchor_x = float(bx)
+            anchor_y = float(by)
+
+        # V27: Fill the actual OCR polygon (not a giant axis-aligned rectangle) to protect neighbors
+        poly_i32 = np.round(pts).astype(np.int32).reshape((-1, 1, 2))
+        cv2.fillPoly(inpaint_mask, [poly_i32], 255)
 
         # Extract dominant text color
         color_hex = extract_robust_text_color(img_bgr, bx, by, bw, bh)
-        font_size_px = max(12, int(round(bh * canvas_scale * 0.88)))
+        font_size_px = max(8, int(round(edge_h * canvas_scale * 0.88)))
 
-        # Create Fabric.js Textbox
+        # Create Fabric.js Textbox preserving true orientation & scale
         fabric_textbox = {
             "type": "textbox",
             "text": text_str,
-            "left": int(round(bx * canvas_scale)),
-            "top": int(round(by * canvas_scale)),
-            "width": max(60, int(round(bw * canvas_scale * 1.05))),
+            "left": int(round(anchor_x * canvas_scale)),
+            "top": int(round(anchor_y * canvas_scale)),
+            "width": max(24, int(round(edge_w * canvas_scale * 1.05))),
+            "angle": round(angle_deg, 2),
+            "scaleX": 1.0,
+            "scaleY": 1.0,
             "fontSize": font_size_px,
             "fontFamily": "Montserrat",
             "fill": color_hex,
-            "fontWeight": "bold" if bh > 28 else "normal",
+            "fontWeight": "bold" if edge_h > 28 else "normal",
             "textAlign": "left",
             "editable": True,
             "isImportedText": True,
+            "source_polygon": [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in pts],
             "layer_id": f"text_layer_{text_count + 1}"
         }
         fabric_objects.append(fabric_textbox)
@@ -250,6 +270,9 @@ def convert_artwork_to_editable_fabric(preview_bytes: bytes, width_mm: float = 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         dilated_mask = cv2.dilate(inpaint_mask, kernel, iterations=1)
         clean_bg_bgr = cv2.inpaint(img_bgr, dilated_mask, inpaintRadius=7, flags=cv2.INPAINT_TELEA)
+        # V27 strict outside-mask pixel-lock invariant
+        outside_mask = dilated_mask == 0
+        clean_bg_bgr[outside_mask] = img_bgr[outside_mask]
     else:
         clean_bg_bgr = img_bgr
 

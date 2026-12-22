@@ -669,6 +669,16 @@ def api_logout():
     return jsonify({"ok": True, "redirect_url": "/login"}), 200
 
 
+@auth_bp.route("/api/auth/csrf-token", methods=["GET"])
+@login_required
+def api_csrf_token():
+    """Issue a fresh CSRF token for an already-authenticated session."""
+    from flask_wtf.csrf import generate_csrf
+    resp = jsonify({"csrf_token": generate_csrf()})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, 200
+
+
 @auth_bp.route("/api/auth/me", methods=["GET"])
 @login_required
 def api_me():

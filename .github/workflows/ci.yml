@@ -1,0 +1,25 @@
+name: GOMZI BOB PRO CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  pytest-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv
+      - name: Run unit & integration regression suite (no paid external API calls)
+        env:
+          SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
+        run: |
+          pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v

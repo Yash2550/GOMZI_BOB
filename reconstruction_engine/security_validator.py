@@ -112,6 +112,24 @@ def sanitize_svg_strict(svg_text: str) -> tuple[str, list[str]]:
         def _local_tag(tag_name: str) -> str:
             return tag_name.split("}", 1)[-1].lower() if "}" in tag_name else tag_name.lower()
 
+        def _sanitize_attrs(el):
+            for attr_k in list(el.attrib.keys()):
+                attr_local = _local_tag(attr_k)
+                attr_v = el.attrib.get(attr_k, "")
+                if attr_local.startswith("on"):
+                    del el.attrib[attr_k]
+                    warnings.append(f"Stripped script handler '{attr_local}'")
+                elif attr_local in ("href", "xlink:href", "src"):
+                    if attr_v and not SVG_SAFE_URL_RE.match(attr_v):
+                        del el.attrib[attr_k]
+                        warnings.append(f"Removed unsafe external reference in '{attr_local}'")
+                elif "javascript:" in attr_v.lower() or "vbscript:" in attr_v.lower():
+                    del el.attrib[attr_k]
+                    warnings.append(f"Removed unsafe URI in '{attr_local}'")
+                elif attr_local == "style" and "url(http" in attr_v.lower():
+                    el.attrib[attr_k] = re.sub(r"url\(['\"]?https?://[^)]+\)", "none", attr_v, flags=re.IGNORECASE)
+                    warnings.append("Removed external CSS url() from SVG style")
+
         def _prune_element(parent):
             to_remove = []
             for child in list(parent):
@@ -120,29 +138,12 @@ def sanitize_svg_strict(svg_text: str) -> tuple[str, list[str]]:
                     to_remove.append(child)
                     warnings.append(f"Removed unsafe SVG element <{lname}>")
                     continue
-
-                # Strip dangerous event attributes and external URLs
-                for attr_k in list(child.attrib.keys()):
-                    attr_local = _local_tag(attr_k)
-                    attr_v = child.attrib.get(attr_k, "")
-                    if attr_local.startswith("on"):
-                        del child.attrib[attr_k]
-                        warnings.append(f"Stripped script handler '{attr_local}'")
-                    elif attr_local in ("href", "xlink:href", "src"):
-                        if attr_v and not SVG_SAFE_URL_RE.match(attr_v):
-                            del child.attrib[attr_k]
-                            warnings.append(f"Removed unsafe external reference in '{attr_local}'")
-                    elif "javascript:" in attr_v.lower() or "vbscript:" in attr_v.lower():
-                        del child.attrib[attr_k]
-                        warnings.append(f"Removed unsafe URI in '{attr_local}'")
-                    elif attr_local == "style" and "url(http" in attr_v.lower():
-                        child.attrib[attr_k] = re.sub(r"url\(['\"]?https?://[^)]+\)", "none", attr_v, flags=re.IGNORECASE)
-                        warnings.append("Removed external CSS url() from SVG style")
-
+                _sanitize_attrs(child)
                 _prune_element(child)
             for item in to_remove:
                 parent.remove(item)
 
+        _sanitize_attrs(root)
         _prune_element(root)
         serialized = ET.tostring(root, encoding="unicode")
         if not serialized.lstrip().startswith("<"):

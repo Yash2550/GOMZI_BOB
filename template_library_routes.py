@@ -227,22 +227,86 @@ def api_admin_download_template_asset(tpl_id, kind):
 @template_bp.route("/api/templates/assets/<int:tpl_id>/<kind>", methods=["GET"])
 @login_required
 def api_shared_template_asset(tpl_id, kind):
-    """Authenticated asset serving for thumbnails, previews, and SVGs."""
+    """Authenticated asset serving for thumbnails, previews, and studio-optimized SVGs."""
     tpl = db.session.get(TemplateItem, tpl_id)
     if not tpl:
         return jsonify({"error": "Template not found."}), 404
     if current_user.role == "CUSTOMER" and (tpl.publication_status != "published" or not tpl.is_active):
         return jsonify({"error": "Forbidden"}), 403
+    studio_svg = None
+    if tpl.svg_path:
+        cand_studio = os.path.join(os.path.dirname(tpl.svg_path), "artwork_studio.svg")
+        if os.path.exists(cand_studio):
+            studio_svg = cand_studio
     path_map = {
         "thumbnail": tpl.thumbnail_path or tpl.preview_path,
         "preview": tpl.preview_path or tpl.thumbnail_path,
-        "svg": tpl.svg_path,
+        "svg": studio_svg or tpl.svg_path,
     }
     fpath = path_map.get(kind)
     if not fpath or not os.path.exists(fpath):
+        # Fallback to inline data-URL thumbnail stored on TemplateItem (e.g. seeded templates 1..11)
+        if kind in ("thumbnail", "preview"):
+            if getattr(tpl, "thumbnail", None):
+                raw_thumb = str(tpl.thumbnail).strip()
+                if raw_thumb.startswith("data:image/") and ";base64," in raw_thumb:
+                    import base64 as _b64
+                    import io as _io
+                    header, b64_data = raw_thumb.split(";base64,", 1)
+                    mime = header.split(":", 1)[1] or "image/png"
+                    resp = make_response(send_file(_io.BytesIO(_b64.b64decode(b64_data)), mimetype=mime))
+                    resp.headers["Cache-Control"] = "private, max-age=86400"
+                    return resp
+            # Seeded text-only template fallback SVG card (prevents 404 broken image icons)
+            import html as _html
+            import io as _io
+            bg = _html.escape((getattr(tpl, "color_tag", None) or "#18181B").strip())
+            title_txt = _html.escape((getattr(tpl, "title", None) or "Packaging Template")[:34])
+            sub_txt = _html.escape(f"{getattr(tpl, 'packaging_type', 'Jar')} · {getattr(tpl, 'dimensions', 'Standard')}")
+            svg_bytes = (
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240" viewBox="0 0 600 240">'
+                f'<rect width="600" height="240" rx="16" fill="{bg}"/>'
+                f'<rect x="14" y="14" width="572" height="212" rx="12" fill="none" stroke="#DDEBC0" stroke-width="2" opacity="0.65"/>'
+                f'<text x="300" y="108" text-anchor="middle" fill="#FAFBF7" font-family="Arial,sans-serif" font-size="24" font-weight="700">{title_txt}</text>'
+                f'<text x="300" y="142" text-anchor="middle" fill="#DDEBC0" font-family="Arial,sans-serif" font-size="14">{sub_txt}</text>'
+                f'</svg>'
+            ).encode("utf-8")
+            resp = make_response(send_file(_io.BytesIO(svg_bytes), mimetype="image/svg+xml"))
+            resp.headers["Cache-Control"] = "private, max-age=3600"
+            return resp
         return jsonify({"error": "Asset not found."}), 404
+
+    if kind == "svg" and request.args.get("raw") != "1":
+        try:
+            from services.hybrid_vector_asset_service import externalize_svg_raster_assets
+            ext_res = externalize_svg_raster_assets(fpath, tpl.id)
+            if ext_res.get("ok") and ext_res.get("studio_svg_path") and os.path.exists(ext_res["studio_svg_path"]):
+                fpath = ext_res["studio_svg_path"]
+        except Exception:
+            pass
+
     resp = make_response(send_file(fpath))
     resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp
+
+
+@template_bp.route("/api/templates/assets/<int:tpl_id>/raster/<filename>", methods=["GET"])
+@login_required
+def api_shared_template_raster_pyramid(tpl_id, filename):
+    """Serve externalized multi-resolution raster assets (`thumb`, `base`, `hd`, `orig`) for hybrid SVGs."""
+    tpl = db.session.get(TemplateItem, tpl_id)
+    if not tpl:
+        return jsonify({"error": "Template not found."}), 404
+    if current_user.role == "CUSTOMER" and (tpl.publication_status != "published" or not tpl.is_active):
+        return jsonify({"error": "Forbidden"}), 403
+    from services.hybrid_vector_asset_service import resolve_raster_pyramid_file
+
+    level = request.args.get("level", "base")
+    fpath = resolve_raster_pyramid_file(tpl.svg_path, filename, level=level)
+    if not fpath or not os.path.exists(fpath):
+        return jsonify({"error": "Raster asset not found."}), 404
+    resp = make_response(send_file(fpath))
+    resp.headers["Cache-Control"] = "private, max-age=604800"
     return resp
 
 

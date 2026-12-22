@@ -188,16 +188,20 @@ input[type=range] {
   cursor: pointer;
 }
 .sidebar-logo-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--sb-logo-bg);
+  width: auto;
+  height: auto;
+  background: transparent;
   display: flex;
   align-items: center;
-  justify-content: center;
-  color: var(--sb-logo-color);
-  font-weight: 800;
+  justify-content: flex-start;
   flex-shrink: 0;
+}
+.sidebar-logo-mark img {
+  height: 28px;
+  width: auto;
+  max-width: 78px;
+  object-fit: contain;
+  display: block;
 }
 .sidebar-brand-text {
   display: flex;
@@ -205,15 +209,18 @@ input[type=range] {
   line-height: 1.15;
 }
 .sidebar-brand-title {
-  font-size: 14px;
+  font-family: 'Montserrat', sans-serif;
+  font-size: 13.5px;
   font-weight: 800;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   color: var(--sb-text);
 }
 .sidebar-brand-sub {
-  font-size: 10px;
+  font-family: 'Montserrat', sans-serif;
+  font-size: 10.5px;
   color: var(--sb-text-secondary);
-  font-weight: 500;
+  font-weight: 600;
+  margin-top: 1px;
 }
 
 .sidebar-menu {

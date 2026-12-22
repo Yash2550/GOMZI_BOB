@@ -233,6 +233,20 @@ def init_db(app):
 
     db.init_app(app)
 
+    if db_uri.startswith("sqlite:"):
+        from sqlalchemy import event
+        with app.app_context():
+            @event.listens_for(db.engine, "connect")
+            def _set_sqlite_pragmas(dbapi_conn, _conn_record):
+                try:
+                    cur = dbapi_conn.cursor()
+                    cur.execute("PRAGMA journal_mode=WAL;")
+                    cur.execute("PRAGMA synchronous=NORMAL;")
+                    cur.execute("PRAGMA busy_timeout=15000;")
+                    cur.close()
+                except Exception:
+                    pass
+
     # Import all models so SQLAlchemy knows about them before create_all()
     from models import (  # noqa: F401
         UploadedImage, JobHistory, SavedProject, ApiUsageLog, BrandKitProfile,

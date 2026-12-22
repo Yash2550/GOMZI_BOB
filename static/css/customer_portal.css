@@ -73,6 +73,9 @@ html, body {
 .sidebar-logo {
   height: 28px;
   width: auto;
+  max-width: 82px;
+  object-fit: contain;
+  display: block;
   flex-shrink: 0;
 }
 

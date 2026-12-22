@@ -55,6 +55,11 @@ def _record_export_file(
         .order_by(DesignVersion.version_number.desc())
         .first()
     )
+    is_verified_approved = bool(
+        latest_v
+        and latest_v.is_approved
+        and proj.status in ("Approved", "Completed")
+    )
     ef = ExportFile(
         project_id=proj.id,
         version_id=latest_v.id if latest_v else None,
@@ -62,7 +67,7 @@ def _record_export_file(
         file_format=fmt.upper()[:32],
         file_path=fpath,
         file_size=len(out_bytes),
-        is_approved_release=bool(proj.status in ("Approved", "Completed")),
+        is_approved_release=is_verified_approved,
     )
     db.session.add(ef)
     db.session.commit()

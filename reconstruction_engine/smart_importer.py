@@ -39,9 +39,9 @@ def detect_file_type_strict(file_bytes: bytes, filename: str = "") -> str:
                 names = z.namelist()
                 if any("content/" in n or "metadata/metadata.xml" in n or "previews/" in n for n in names):
                     return "cdr"
+                return "zip"
         except Exception:
-            pass
-        return "cdr" if lower_name.endswith(".cdr") else "zip"
+            return "unknown"
 
     if header[:4] == b"RIFF" and b"CDR" in file_bytes[:16]:
         return "cdr_legacy"
@@ -74,8 +74,8 @@ def detect_file_type_strict(file_bytes: bytes, filename: str = "") -> str:
     except Exception:
         pass
 
-    ext = os.path.splitext(lower_name)[1].lstrip(".")
-    return ext if ext in ("cdr", "svg", "pdf", "ai", "eps", "png", "jpg", "jpeg", "webp") else "unknown"
+    # Do NOT blindly trust file extension when magic-byte signature fails
+    return "unknown"
 
 
 def _parse_len_mm(val: str, default_mm: float = 150.0, px_dpi: float = 96.0) -> float:
@@ -100,25 +100,39 @@ def _parse_len_mm(val: str, default_mm: float = 150.0, px_dpi: float = 96.0) -> 
 
 
 def _parse_svg_transform(tr_str: str) -> tuple[float, float, float, float, float, float]:
-    """Parses basic SVG translate/scale/matrix transforms into affine (a,b,c,d,e,f)."""
-    a, b, c, d, e, f = 1.0, 0.0, 0.0, 1.0, 0.0, 0.0
+    """Parses SVG translate/scale/rotate/skewX/skewY/matrix transforms into affine (a,b,c,d,e,f)."""
+    cur = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     if not tr_str:
-        return a, b, c, d, e, f
-    for kind, args_s in re.findall(r"(translate|scale|matrix)\s*\(([^)]+)\)", tr_str, re.IGNORECASE):
+        return cur
+    for kind, args_s in re.findall(r"(translate|scale|rotate|skewX|skewY|matrix)\s*\(([^)]+)\)", tr_str, re.IGNORECASE):
         nums = [float(x) for x in re.findall(r"[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?", args_s)]
         k = kind.lower()
+        m = None
         if k == "translate" and len(nums) >= 1:
-            e += nums[0] * a
-            f += (nums[1] if len(nums) > 1 else 0.0) * d
+            tx = nums[0]
+            ty = nums[1] if len(nums) > 1 else 0.0
+            m = (1.0, 0.0, 0.0, 1.0, tx, ty)
         elif k == "scale" and len(nums) >= 1:
             sx = nums[0]
             sy = nums[1] if len(nums) > 1 else sx
-            a *= sx
-            d *= sy
+            m = (sx, 0.0, 0.0, sy, 0.0, 0.0)
+        elif k == "rotate" and len(nums) >= 1:
+            rad = math.radians(nums[0])
+            ca, sa = math.cos(rad), math.sin(rad)
+            if len(nums) >= 3:
+                cx_r, cy_r = nums[1], nums[2]
+                m = _mul_affine((1.0, 0.0, 0.0, 1.0, cx_r, cy_r), _mul_affine((ca, sa, -sa, ca, 0.0, 0.0), (1.0, 0.0, 0.0, 1.0, -cx_r, -cy_r)))
+            else:
+                m = (ca, sa, -sa, ca, 0.0, 0.0)
+        elif k == "skewx" and len(nums) >= 1:
+            m = (1.0, 0.0, math.tan(math.radians(nums[0])), 1.0, 0.0, 0.0)
+        elif k == "skewy" and len(nums) >= 1:
+            m = (1.0, math.tan(math.radians(nums[0])), 0.0, 1.0, 0.0, 0.0)
         elif k == "matrix" and len(nums) == 6:
-            na, nb, nc, nd, ne, nf = nums
-            a, b, c, d, e, f = na, nb, nc, nd, ne, nf
-    return a, b, c, d, e, f
+            m = tuple(nums)  # type: ignore
+        if m is not None:
+            cur = _mul_affine(cur, m)
+    return cur
 
 
 def _mul_affine(m1, m2):
@@ -141,14 +155,15 @@ def _apply_pt(m, x, y):
 
 def _parse_style_dict(elem) -> dict:
     st = {}
+    for k in ("fill", "stroke", "stroke-width", "opacity", "fill-opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "stop-color"):
+        if k in elem.attrib:
+            st[k] = elem.attrib[k]
+    # Inline CSS style must override presentation attributes per W3C CSS cascade
     raw = elem.attrib.get("style", "")
     for part in raw.split(";"):
         if ":" in part:
             k, v = part.split(":", 1)
             st[k.strip().lower()] = v.strip()
-    for k in ("fill", "stroke", "stroke-width", "opacity", "fill-opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor"):
-        if k in elem.attrib:
-            st[k] = elem.attrib[k]
     return st
 
 
@@ -247,10 +262,14 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_di
 
     # Collect gradients in <defs>
     gradients = {}
+    defs_by_id = {}
     for elem in root.iter():
+        eid = elem.attrib.get("id")
+        if eid:
+            defs_by_id[eid] = elem
         ln = _lname(elem.tag)
-        if ln in ("lineargradient", "radialgradient") and elem.attrib.get("id"):
-            gid = elem.attrib["id"]
+        if ln in ("lineargradient", "radialgradient") and eid:
+            gid = eid
             stops = []
             for st in elem:
                 if _lname(st.tag) == "stop":
@@ -260,12 +279,21 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_di
                     col = st_style.get("stop-color") or st.attrib.get("stop-color") or "#74883D"
                     stops.append({"offset": max(0.0, min(1.0, off)), "color": col})
             if stops:
-                gradients[gid] = stops[0]["color"]  # fallback solid color if Fabric gradient coords ambiguous
+                gradients[gid] = stops[0]["color"]
                 if len(stops) >= 2:
+                    def _gcoord(val_s, default_v):
+                        if val_s is None:
+                            return default_v
+                        s_v = str(val_s).strip()
+                        return float(s_v.rstrip("%")) / (100.0 if "%" in s_v else 1.0)
+                    gx1 = _gcoord(elem.attrib.get("x1"), 0.0)
+                    gy1 = _gcoord(elem.attrib.get("y1"), 0.0)
+                    gx2 = _gcoord(elem.attrib.get("x2"), 1.0)
+                    gy2 = _gcoord(elem.attrib.get("y2"), 0.0)
                     gradients[gid] = {
                         "type": "linear" if ln == "lineargradient" else "radial",
-                        "coords": {"x1": 0, "y1": 0, "x2": 1, "y2": 0},
-                        "gradientUnits": "percentage",
+                        "coords": {"x1": gx1, "y1": gy1, "x2": gx2, "y2": gy2},
+                        "gradientUnits": elem.attrib.get("gradientUnits", "objectBoundingBox"),
                         "colorStops": stops,
                     }
         elif ln in ("filter", "pattern"):
@@ -287,6 +315,17 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_di
         if ln == "g":
             for ch in node:
                 _walk(ch, cur_m, node.attrib.get("id") or group_label, st)
+            return
+
+        if ln == "use":
+            href = node.attrib.get("{http://www.w3.org/1999/xlink}href") or node.attrib.get("href") or ""
+            ref_id = href.lstrip("#").strip()
+            ref_el = defs_by_id.get(ref_id)
+            if ref_el is not None:
+                ux = float(re.findall(r"[-+]?[0-9.]+", node.attrib.get("x", "0"))[0])
+                uy = float(re.findall(r"[-+]?[0-9.]+", node.attrib.get("y", "0"))[0])
+                use_m = _mul_affine(cur_m, (1.0, 0.0, 0.0, 1.0, ux, uy))
+                _walk(ref_el, use_m, node.attrib.get("id") or group_label, st)
             return
 
         if ln == "rect":
@@ -397,18 +436,21 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_di
             px, py = _apply_pt(cur_m, tx, ty)
             sy = math.hypot(cur_m[2], cur_m[3])
             fs_raw = float(re.findall(r"[0-9.]+", st.get("font-size", "16"))[0]) * sy * scale
-            text_pieces = []
-            if node.text and node.text.strip():
-                text_pieces.append(node.text.strip())
+            inline_parts = []
+            if node.text:
+                inline_parts.append(node.text)
             for ts in node:
-                if _lname(ts.tag) == "tspan" and ts.text and ts.text.strip():
-                    text_pieces.append(ts.text.strip())
-            txt_full = "\n".join(text_pieces).strip()
+                if _lname(ts.tag) == "tspan":
+                    if ts.text:
+                        inline_parts.append(ts.text)
+                    if ts.tail:
+                        inline_parts.append(ts.tail)
+            txt_full = "".join(inline_parts).strip()
             if not txt_full:
                 return
             anchor = (st.get("text-anchor") or "start").lower()
             align = "center" if anchor == "middle" else ("right" if anchor == "end" else "left")
-            est_w = max(80.0, fs_raw * 0.62 * max(len(l) for l in txt_full.splitlines()) * 1.08)
+            est_w = max(24.0, fs_raw * 0.62 * max(len(l) for l in txt_full.splitlines()) * 1.08)
             adj_left = px * scale - (est_w * 0.5 if align == "center" else (est_w if align == "right" else 0.0))
             objects.append({
                 "type": "textbox",
@@ -416,7 +458,7 @@ def import_native_svg(file_bytes: bytes, filename: str = "artwork.svg", asset_di
                 "left": round(max(0.0, adj_left), 2),
                 "top": round(max(0.0, py * scale - fs_raw * 0.9), 2),
                 "width": round(est_w, 2),
-                "fontSize": max(10, int(round(fs_raw))),
+                "fontSize": max(1, round(fs_raw, 2)),
                 "fontFamily": (st.get("font-family", "Montserrat").split(",")[0].strip().strip("'\"")) or "Montserrat",
                 "fontWeight": st.get("font-weight", "normal"),
                 "fontStyle": st.get("font-style", "normal"),
@@ -591,6 +633,10 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
         if d_cmds:
             if drw.get("closePath"):
                 d_cmds.append("Z")
+            raw_op = drw.get("fill_opacity")
+            if raw_op is None:
+                raw_op = drw.get("stroke_opacity")
+            vec_opacity = 1.0 if raw_op is None else max(0.0, min(1.0, float(raw_op)))
             objects.append({
                 "type": "svg_path_raw",
                 "svg_d": " ".join(d_cmds),
@@ -601,7 +647,7 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
                 "fill": fill_hex,
                 "stroke": stroke_hex,
                 "strokeWidth": round(sw_pt * scale, 2) if stroke_hex else 0,
-                "opacity": float(drw.get("fill_opacity") or drw.get("stroke_opacity") or 1.0),
+                "opacity": vec_opacity,
                 "selectable": True,
                 "assetType": "reconstructed_vector",
                 "layerCategory": "Native PDF Vector Shapes",
@@ -610,6 +656,7 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
             vec_count += 1
 
     # 2. Extract embedded raster images
+    img_extract_errors: List[str] = []
     for img_info in page.get_image_info(xrefs=True):
         xref = img_info.get("xref")
         bbox = img_info.get("bbox")
@@ -635,8 +682,8 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
                     "name": f"PDF Embedded Image {img_count + 1}",
                 })
                 img_count += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            img_extract_errors.append(f"xref={xref}: {exc}")
 
     # 3. Extract native text spans
     text_dict = page.get_text("dict")
@@ -656,18 +703,20 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
             bx1 = max(s["bbox"][2] for s in spans) * scale
             by1 = max(s["bbox"][3] for s in spans) * scale
             font_name = first.get("font", "Montserrat")
+            clean_pdf_font = font_name.split("+")[-1].strip() if "+" in font_name else font_name.strip()
+            base_pdf_fam = clean_pdf_font.split("-")[0].split(",")[0].strip() or "Inter"
             is_bold = ("bold" in font_name.lower()) or bool(first.get("flags", 0) & 16)
             is_italic = ("italic" in font_name.lower() or "oblique" in font_name.lower()) or bool(first.get("flags", 0) & 2)
             col_hex = _fitz_color_to_hex(first.get("color")) or "#111827"
-            fs_px = max(10, int(round(float(first.get("size", 12.0)) * scale)))
+            fs_px = max(1, round(float(first.get("size", 12.0)) * scale, 2))
             objects.append({
                 "type": "textbox",
                 "text": merged_text,
                 "left": round(bx0, 2),
                 "top": round(by0, 2),
-                "width": round(max(60.0, (bx1 - bx0) * 1.12), 2),
+                "width": round(max(24.0, (bx1 - bx0) * 1.12), 2),
                 "fontSize": fs_px,
-                "fontFamily": "Montserrat" if is_bold else "Inter",
+                "fontFamily": base_pdf_fam,
                 "originalPdfFont": font_name,
                 "fontWeight": "700" if is_bold else "400",
                 "fontStyle": "italic" if is_italic else "normal",
@@ -681,9 +730,40 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
             })
             txt_count += 1
 
-    is_flattened_raster_pdf = (txt_count == 0 and vec_count <= 2)
+    # Order extracted objects by PyMuPDF paint sequence (get_bboxlog) so covered text stays behind shapes
+    try:
+        bboxlog = page.get_bboxlog() or []
+        if bboxlog and objects:
+            def _paint_rank(obj_d: dict) -> int:
+                ol = float(obj_d.get("left", 0)) / max(1e-6, scale)
+                ot = float(obj_d.get("top", 0)) / max(1e-6, scale)
+                ow = float(obj_d.get("width", 20)) / max(1e-6, scale)
+                oh = float(obj_d.get("height", 20)) / max(1e-6, scale)
+                ocx, ocy = ol + ow * 0.5, ot + oh * 0.5
+                want_kind = "text" if obj_d.get("type") == "textbox" else ("image" if obj_d.get("type") == "image" else "path")
+                best_idx = len(bboxlog)
+                best_dist = 1e12
+                for bi, (op_name, bb) in enumerate(bboxlog):
+                    if want_kind not in op_name:
+                        continue
+                    bcx = (bb[0] + bb[2]) * 0.5
+                    bcy = (bb[1] + bb[3]) * 0.5
+                    dist = (ocx - bcx) ** 2 + (ocy - bcy) ** 2
+                    if dist < best_dist:
+                        best_dist = dist
+                        best_idx = bi
+                return best_idx
+            objects.sort(key=_paint_rank)
+    except Exception:
+        pass
+
+    if img_extract_errors:
+        warnings.append(f"Failed to extract {len(img_extract_errors)} embedded PDF image(s): " + "; ".join(img_extract_errors[:3]))
+
+    # PDF-08: only classify as flattened raster when images are present and zero native text/vectors exist
+    is_flattened_raster_pdf = (img_count > 0 and txt_count == 0 and vec_count == 0)
     if is_flattened_raster_pdf:
-        warnings.append("PDF page contains flattened raster artwork with no native text objects; running Hybrid AI Reconstruction.")
+        warnings.append("PDF page contains flattened raster artwork with no native text or vector objects; Hybrid AI Reconstruction recommended.")
 
     return {
         "success": True,
@@ -702,6 +782,7 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
             "text_objects": txt_count,
             "vector_objects": vec_count,
             "image_objects": img_count,
+            "image_extraction_errors": len(img_extract_errors),
             "format_type": "Native PDF Vector Document" if not is_flattened_raster_pdf else "Flattened Raster PDF",
         },
         "warnings": warnings,

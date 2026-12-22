@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>GOMZI BOB PRO · Creative Studio</title>
+  <script>
+    window.WORKSPACE_MODE = {{ (workspace_mode or 'admin') | tojson }};
+  </script>
+  <script src="/static/js/api_client.js?v=1.0"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/ai_generator.css?v=8.0" />
+</head>
+<body class="sig-creative-body">
+  <div class="sig-shell" id="sigShell">
+    <!-- Original Clean Navigation Sidebar (No bottom promotional card) -->
+    <aside class="sig-sidebar aig-sidebar" id="aigSidebar" aria-label="Primary navigation">
+      <a class="sig-sidebar-brand" href="{% if workspace_mode == 'customer' %}/customer/dashboard{% else %}/{% endif %}" title="GOMZI Life Sciences">
+        <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.src='/static/assets/gomzi_logo.svg'" alt="GOMZI" />
+      </a>
+
+      <nav class="sig-sidebar-nav">
+        {% if workspace_mode == 'customer' %}
+        <a class="sig-nav-link" href="/customer/dashboard"><i data-lucide="home"></i><span>Dashboard</span></a>
+        <a class="sig-nav-link active" href="/ai-design-generator"><i data-lucide="sparkles"></i><span>AI Studio</span></a>
+        <a class="sig-nav-link" href="/customer/studio"><i data-lucide="pen-tool"></i><span>Design Studio</span></a>
+        <a class="sig-nav-link" href="/customer/templates"><i data-lucide="layout-grid"></i><span>Templates</span></a>
+        <a class="sig-nav-link" href="/customer/mockups"><i data-lucide="box"></i><span>3D Mockup</span></a>
+        <a class="sig-nav-link" href="/customer/designs"><i data-lucide="folder"></i><span>My Designs</span></a>
+        <a class="sig-nav-link" href="/customer/brand-kit"><i data-lucide="briefcase"></i><span>Brand Kit</span></a>
+        {% else %}
+        <a class="sig-nav-link" href="/"><i data-lucide="home"></i><span>Dashboard</span></a>
+        <a class="sig-nav-link active" href="/ai-design-generator"><i data-lucide="sparkles"></i><span>AI Studio</span></a>
+        <a class="sig-nav-link" href="/design-studio"><i data-lucide="pen-tool"></i><span>Design Studio</span></a>
+        {% endif %}
+      </nav>
+    </aside>
+
+    <!-- Main Right Area: Header + 3-Region Creative Studio -->
+    <div class="sig-main-wrap">
+      <!-- 64px Creative Studio Header -->
+      <header class="sig-header">
+        <div class="sig-header-left">
+          <button type="button" class="aig-btn-ghost sig-mobile-btn" id="aigMobileSidebarBtn" title="Menu" aria-label="Toggle Menu"><i data-lucide="menu"></i></button>
+          <h1 class="sig-header-title">Creative Studio</h1>
+          <span class="sig-header-sub" id="aigSelectedPkgReadout">Protein Jar · 1kg · 465.2 × 180.0 mm</span>
+        </div>
+
+        <div class="sig-header-right">
+          <label class="sig-project-pill" for="sigProjectSelect">
+            <span class="sig-project-label">Project:</span>
+            <select id="sigProjectSelect" class="sig-project-select" aria-label="Current Project">
+              <option value="active">Whey Protein</option>
+            </select>
+          </label>
+          <span class="sig-save-status" id="sigSaveStatus">
+            <i data-lucide="check-circle-2"></i><span>All changes saved</span>
+          </span>
+          <a class="aig-btn-ghost sig-icon-only" href="{% if workspace_mode == 'customer' %}/customer/approvals{% else %}/{% endif %}" title="Notifications" aria-label="Notifications"><i data-lucide="bell"></i></a>
+          <a class="sig-avatar-btn" href="{% if workspace_mode == 'customer' %}/customer/settings{% else %}/{% endif %}" title="Account Settings" aria-label="Account Settings">Y</a>
+        </div>
+      </header>
+
+      <!-- Studio Grid: Create Packaging | Central Workspace + Composer | Creations Gallery -->
+      <div class="sig-studio-grid">
+        <!-- LEFT PANEL: Create Packaging (300-330px) -->
+        <aside class="sig-card sig-config-panel" id="sigConfigPanel" aria-label="Create Packaging">
+          <div class="sig-panel-header">
+            <h2>Create Packaging</h2>
+            <p>Configure your product and artwork.</p>
+          </div>
+
+          <!-- 3 Configuration Tabs: Product | Assets | Details -->
+          <div class="sig-seg-tabs" role="tablist" aria-label="Configuration sections">
+            <button type="button" class="sig-seg-btn active" data-pkg-tab="product" role="tab" aria-selected="true">Product</button>
+            <button type="button" class="sig-seg-btn" data-pkg-tab="assets" role="tab" aria-selected="false">Assets</button>
+            <button type="button" class="sig-seg-btn" data-pkg-tab="details" role="tab" aria-selected="false">Details</button>
+          </div>
+
+          <!-- TAB 1: PRODUCT -->
+          <div class="sig-tab-pane active" data-pkg-pane="product">
+            <section class="sig-subsec" id="aigPackagingSection">
+              <div class="sig-field-head">
+                <span class="sig-label">Packaging Type</span>
+                <div class="aig-cat-bar" id="aigCategoryBar" role="tablist" aria-label="Packaging category">
+                  <button type="button" class="aig-cat-pill active" data-group="all">All</button>
+                  <button type="button" class="aig-cat-pill" data-group="Jars">Jar</button>
+                  <button type="button" class="aig-cat-pill" data-group="Bottles">Bottle</button>
+                  <button type="button" class="aig-cat-pill" data-group="Pouches">Pouch</button>
+                  <button type="button" class="aig-cat-pill" data-group="Sachets">Sachet</button>
+                  <button type="button" class="aig-cat-pill" data-group="Boxes">Box</button>
+                  <button type="button" class="aig-cat-pill" data-group="Custom">Custom</button>
+                </div>
+              </div>
+              <div class="aig-pkg-grid" id="aigPackagingGrid"></div>
+
+              <div class="aig-capacity-bar">
+                <span class="sig-label">Capacity</span>
+                <div class="aig-capacity-chips" id="aigCapacityChips"></div>
+              </div>
+
+              <div class="aig-custom-pkg-panel" id="aigCustomPkgPanel" style="display:none;">
+                <div class="aig-compact-grid">
+                  <div class="aig-field">
+                    <label for="aigCustomShapeSelect">Shape</label>
+                    <select id="aigCustomShapeSelect" class="aig-select">
+                      <option value="jar">Jar / Tub</option>
+                      <option value="bottle">Bottle</option>
+                      <option value="pouch">Pouch</option>
+                      <option value="sachet">Sachet</option>
+                      <option value="box">Box</option>
+                    </select>
+                  </div>
+                  <div class="aig-field">
+                    <label for="aigCustomCapInput">Capacity</label>
+                    <input id="aigCustomCapInput" class="aig-input" type="text" value="Custom 750g" />
+                  </div>
+                  <div class="aig-field">
+                    <label for="aigCustomDiaInput">Width (mm)</label>
+                    <input id="aigCustomDiaInput" class="aig-input" type="number" min="20" max="450" value="140" />
+                  </div>
+                  <div class="aig-field">
+                    <label for="aigCustomHeightInput">Height (mm)</label>
+                    <input id="aigCustomHeightInput" class="aig-input" type="number" min="30" max="600" value="210" />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Artwork Size -->
+            <section class="sig-subsec" id="aigDimensionsSection">
+              <div class="sig-field-head">
+                <span class="sig-label">Artwork Size</span>
+                <button type="button" class="aig-link-btn" id="aigApplyPkgSizeBtn">Match Wrap</button>
+              </div>
+              <div class="aig-compact-grid">
+                <div class="aig-field">
+                  <label for="aigWidthInput">Width</label>
+                  <input id="aigWidthInput" class="aig-input" type="number" step="0.1" min="1" value="300" />
+                </div>
+                <div class="aig-field">
+                  <label for="aigHeightInput">Height</label>
+                  <input id="aigHeightInput" class="aig-input" type="number" step="0.1" min="1" value="100" />
+                </div>
+                <div class="aig-field">
+                  <label for="aigUnitSelect">Unit</label>
+                  <select id="aigUnitSelect" class="aig-select">
+                    <option value="mm" selected>mm</option>
+                    <option value="cm">cm</option>
+                    <option value="in">in</option>
+                    <option value="px">px</option>
+                  </select>
+                </div>
+                <div class="aig-field">
+                  <label for="orbitDpiSelect">Export DPI</label>
+                  <select id="orbitDpiSelect" class="aig-select">
+                    <option value="300" selected>300 DPI</option>
+                    <option value="600">600 DPI</option>
+                    <option value="1200">1200 DPI</option>
+                  </select>
+                </div>
+              </div>
+              <div class="sig-ratio-pill-bar">
+                <span class="aig-ratio-live-badge" id="aigCalculatedRatioBadge">Aspect Ratio: 3.00:1</span>
+                <span class="sig-px-readout" id="orbitPrintPxReadout">3,543 × 1,181 px</span>
+              </div>
+              <div class="aig-ratio-chips" id="aigRatioChips"></div>
+              <span class="aig-provider-note" id="aigProviderRatioNote" style="display:none;">Adapts to 3:1</span>
+              <details class="aig-compact-details">
+                <summary>Size Presets</summary>
+                <div class="aig-size-preset-chips" id="aigSizePresetChips" style="margin-top:6px;"></div>
+              </details>
+              <details class="aig-compact-details" id="sigCapacityCalcDetails">
+                <summary>Capacity Calculator (Density &amp; Headspace)</summary>
+                <div class="aig-compact-grid" style="margin-top:8px;">
+                  <div class="aig-field"><label for="sigCalcWeightG">Weight (g)</label><input id="sigCalcWeightG" class="aig-input" type="number" min="10" step="10" value="1000" /></div>
+                  <div class="aig-field"><label for="sigCalcDensity">Bulk Density (g/ml)</label><input id="sigCalcDensity" class="aig-input" type="number" min="0.1" max="2.0" step="0.01" value="0.45" /></div>
+                  <div class="aig-field"><label for="sigCalcHeadspace">Headspace (%)</label><input id="sigCalcHeadspace" class="aig-input" type="number" min="0" max="60" step="1" value="15" /></div>
+                  <div class="aig-field"><label>Min Capacity</label><div id="sigCalcReadout" style="font-size:12px;font-weight:700;color:var(--gomzi-active-text);padding:8px 0;">2,614 ml</div></div>
+                </div>
+                <div style="font-size:10.5px;color:var(--gomzi-muted);margin-top:4px;">Estimated volume only; physical fill &amp; scoop clearance testing required.</div>
+              </details>
+            </section>
+
+            <!-- Collapsible Advanced Settings -->
+            <section class="sig-subsec">
+              <button type="button" class="sig-accordion-btn" id="aigToggleAdvBtn">
+                <span><i data-lucide="sliders-horizontal"></i> Advanced Settings</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="aig-subpanel" id="aigAdvPanel">
+                <div class="aig-compact-grid" style="margin-bottom:8px;">
+                  <div class="aig-field">
+                    <label for="aigModeSelect">Mode</label>
+                    <select id="aigModeSelect" class="aig-select">
+                      <option value="text_to_packaging" selected>Text to Label</option>
+                      <option value="reference_to_packaging">Reference Image</option>
+                      <option value="label_to_packaging">Re-imagine</option>
+                    </select>
+                  </div>
+                  <div class="aig-field">
+                    <label for="aigConceptsSelect">Concepts</label>
+                    <select id="aigConceptsSelect" class="aig-select">
+                      <option value="1">1 Concept</option>
+                      <option value="2" selected>2 Concepts</option>
+                      <option value="3">3 Concepts</option>
+                      <option value="4">4 Concepts</option>
+                    </select>
+                  </div>
+                  <div class="aig-field" style="grid-column:span 2;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                      <label for="aigModelSelect">AI Model</label>
+                      <button type="button" id="aigManageApisBtn" class="aig-link-btn">Manage APIs</button>
+                    </div>
+                    <select id="aigModelSelect" class="aig-select">
+                      <option value="auto">Auto Select</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="aigModelCapabilitiesBar" style="font-size:11.5px;color:var(--aig-muted);margin-bottom:6px;">
+                  Auto Select routes to the highest-priority configured provider.
+                </div>
+                <div class="aig-field">
+                  <label for="aigNegativeInput">Negative Prompt</label>
+                  <input id="aigNegativeInput" class="aig-input" value="3d jar, bottle mockup, perspective, curved label, watermark, blurry text" />
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- TAB 2: ASSETS -->
+          <div class="sig-tab-pane" data-pkg-pane="assets">
+            <section class="sig-subsec">
+              <div class="sig-field-head">
+                <span class="sig-label">Brand Assets</span>
+                <button type="button" class="aig-link-btn" id="aigToggleBrandBtn">Lock Identity</button>
+              </div>
+              <div class="aig-subpanel open" id="aigBrandPanel" style="margin-top:0;">
+                <div id="aigBrandSummary" style="font-size:12px;color:var(--aig-muted);margin-bottom:6px;">Checking brand kit...</div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:500;cursor:pointer;">
+                  <input type="checkbox" id="aigBrandLockCheck" /> Apply Brand Colors &amp; Logo
+                </label>
+              </div>
+            </section>
+            <section class="sig-subsec">
+              <div class="sig-field-head"><span class="sig-label">Reference Images</span></div>
+              <label class="sig-upload-box" title="Upload reference artwork">
+                <i data-lucide="image-plus"></i><span>Add Reference Artwork</span>
+                <input type="file" id="aigRefInput" accept="image/*" multiple style="display:none;" />
+              </label>
+              <div id="aigRefThumbs" class="aig-ref-thumbs"></div>
+            </section>
+          </div>
+
+          <!-- TAB 3: DETAILS -->
+          <div class="sig-tab-pane" data-pkg-pane="details">
+            <section class="sig-subsec" id="aigProductPanel">
+              <div class="sig-field-head"><span class="sig-label">Product Details</span></div>
+              <div class="aig-compact-grid">
+                <div class="aig-field"><label>Brand</label><input id="aigProdBrand" class="aig-input" placeholder="GOMZI" /></div>
+                <div class="aig-field"><label>Product</label><input id="aigProdName" class="aig-input" placeholder="Whey Protein" /></div>
+                <div class="aig-field"><label>Flavour</label><input id="aigProdFlavour" class="aig-input" placeholder="Rich Chocolate" /></div>
+                <div class="aig-field"><label>Weight</label><input id="aigProdWeight" class="aig-input" placeholder="1 kg" /></div>
+                <div class="aig-field" style="grid-column:span 2;"><label>Key Claims</label><input id="aigProdClaims" class="aig-input" placeholder="24g Protein · 5.5g BCAA · 0g Sugar" /></div>
+                <div class="aig-field" style="grid-column:span 2;"><label>Nutrition</label><input id="aigProdNutrition" class="aig-input" placeholder="30 Servings · Lab Tested" /></div>
+              </div>
+            </section>
+            <section class="sig-subsec" id="aigStylesSection">
+              <div class="sig-field-head"><span class="sig-label">Creative Style</span></div>
+              <div class="aig-styles-grid" id="aigStylesGrid"></div>
+            </section>
+          </div>
+        </aside>
+
+        <!-- CENTER: Creative Workspace + Bottom AI Prompt Composer -->
+        <main class="sig-center-col" id="sigCenterCol">
+          <div class="sig-stage-card">
+            <!-- Top Segmented View Mode Control -->
+            <div class="sig-view-bar" role="tablist" aria-label="Preview view modes">
+              <button type="button" class="sig-view-pill active" data-sig-view="flat" role="tab" aria-selected="true"><i data-lucide="file-image"></i><span>Flat Artwork</span></button>
+              <button type="button" class="sig-view-pill" data-sig-view="3d" role="tab" aria-selected="false"><i data-lucide="box"></i><span>3D Mockup</span></button>
+              <button type="button" class="sig-view-pill" data-sig-view="wrap" role="tab" aria-selected="false"><i data-lucide="cylinder"></i><span>Wrap View</span></button>
+            </div>
+
+            <!-- Vertical Preview Toolbar -->
+            <div class="sig-preview-toolbar" aria-label="Preview controls">
+              <button type="button" class="sig-tool-btn" id="sigFullscreenBtn" title="Fullscreen"><i data-lucide="maximize-2"></i></button>
+              <button type="button" class="sig-tool-btn" id="sigZoomInBtn" title="Zoom In"><i data-lucide="plus"></i></button>
+              <button type="button" class="sig-tool-btn" id="sigZoomOutBtn" title="Zoom Out"><i data-lucide="minus"></i></button>
+              <button type="button" class="sig-tool-btn" id="sigResetViewBtn" title="Reset View"><i data-lucide="rotate-ccw"></i></button>
+              <button type="button" class="sig-tool-btn" id="sigQuick3dBtn" title="3D View"><i data-lucide="box"></i></button>
+            </div>
+
+            <!-- Status Banner -->
+            <div class="aig-status-bar" id="aigStatusBar">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div class="aig-spinner" id="aigStatusSpinner"></div>
+                <span id="aigStatusText" style="font-size:13px;font-weight:500;">Generating packaging artwork...</span>
+              </div>
+              <span class="aig-pill-badge" id="aigStatusBadge">GENERATING</span>
+            </div>
+
+            <!-- Empty State before generation -->
+            <div class="sig-empty-stage" id="aigPreviewEmptyState">
+              <div class="sig-empty-glow"></div>
+              <div class="sig-empty-icon"><i data-lucide="sparkles"></i></div>
+              <h3>Ready to Create</h3>
+              <p>Configure your packaging on the left and describe your label design below.</p>
+            </div>
+
+            <!-- Conditional Results Workspace (Exclusive View Mode: Flat Artwork OR 3D Mockup/Wrap) -->
+            <section class="aig-results-workspace" id="aigResultsWorkspace" aria-hidden="true">
+              <div class="aig-card-head" style="margin-bottom:4px;">
+                <div id="aigActiveMeta" style="font-size:12.5px;font-weight:600;color:var(--aig-muted);">Print-ready flat wraparound layout</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="aig-btn-ghost" id="aigSaveDesignsBtn"><i data-lucide="bookmark-plus"></i><span>Save</span></button>
+                  <button type="button" class="aig-btn-ghost" id="aigOpenStudioBtn"><i data-lucide="pen-tool"></i><span>Design Studio</span></button>
+                  <button type="button" class="aig-btn-ghost" id="aigDownloadFlatBtn"><i data-lucide="download"></i><span>PNG</span></button>
+                  <button type="button" class="aig-btn-ghost" id="aigNewDesignBtn"><i data-lucide="rotate-ccw"></i><span>Reset</span></button>
+                </div>
+              </div>
+              <div class="aig-results-grid" id="aigResultsGrid">
+                <div class="aig-card" id="aigFlatCard">
+                  <div class="aig-concepts-strip" id="aigConceptsGrid"></div>
+                  <div class="aig-active-preview">
+                    <img id="aigActivePreviewImg" alt="Generated flat packaging label" />
+                  </div>
+                  <div class="aig-edit-bar">
+                    <input id="aigEditInput" class="aig-input" placeholder="Refine artwork... e.g. 'matte charcoal background'" />
+                    <button type="button" class="aig-btn-primary" id="aigEditSendBtn"><i data-lucide="wand-2"></i><span>Apply Edit</span></button>
+                  </div>
+                  <div class="aig-revisions-row" id="aigRevisionsRow"></div>
+                </div>
+
+                <div class="aig-card" id="aig3dCard" style="display:none;">
+                  <div class="aig-card-head">
+                    <div>
+                      <h3>3D Mockup</h3>
+                      <div id="aig3dSpecLabel" style="font-size:12px;color:var(--aig-muted);">Capacity-accurate physical mockup</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="aig-btn-ghost" id="aig3dExpandBtn" title="Expand 3D"><i data-lucide="maximize-2"></i><span>Expand</span></button>
+                      <button type="button" class="aig-btn-ghost" id="aig3dExportBtn"><i data-lucide="camera"></i><span>Export</span></button>
+                    </div>
+                  </div>
+                  <div class="aig-3d-pres-row" id="aig3dPresentationModes">
+                    <button type="button" class="aig-3d-cam-btn active" data-pres="single">Front</button>
+                    <button type="button" class="aig-3d-cam-btn" data-pres="front_back">Front &amp; Back</button>
+                    <button type="button" class="aig-3d-cam-btn" data-pres="lineup">Lineup</button>
+                  </div>
+                  <div class="aig-3d-viewport" id="aig3dViewport"></div>
+                  <div class="aig-3d-toolbar">
+                    <button type="button" class="aig-3d-cam-btn active" data-cam="front">Front</button>
+                    <button type="button" class="aig-3d-cam-btn" data-cam="back">Back</button>
+                    <button type="button" class="aig-3d-cam-btn" data-cam="side">Side</button>
+                    <button type="button" class="aig-3d-cam-btn" data-cam="threeQuarter">3/4</button>
+                    <button type="button" class="aig-3d-cam-btn" data-cam="top">Top</button>
+                    <button type="button" class="aig-3d-cam-btn" id="aig3dSpinBtn">Spin</button>
+                    <button type="button" class="aig-3d-cam-btn" id="aig3dResetBtn">Reset</button>
+                  </div>
+                  <details class="sig-3d-drawer" id="sig3dSettingsDrawer">
+                    <summary>3D Material &amp; Color Settings</summary>
+                    <div class="aig-3d-controls">
+                      <div class="aig-field"><label>Capacity</label><select id="aig3dCapacitySelect" class="aig-select"></select></div>
+                      <div class="aig-field">
+                        <label>Material</label>
+                        <select id="aig3dMaterialSelect" class="aig-select">
+                          <option value="matte_plastic" selected>Matte Plastic</option>
+                          <option value="glossy_plastic">Glossy Plastic</option>
+                          <option value="metallic_foil">Metallic Foil</option>
+                          <option value="gold_foil">Gold Foil (Metallic)</option>
+                          <option value="kraft_paper">Kraft Paper</option>
+                        </select>
+                      </div>
+                      <div class="aig-field"><label>Body</label><input id="aig3dBodyColor" class="aig-input" type="color" value="#18181b" style="height:34px;padding:3px;" /></div>
+                      <div class="aig-field"><label>Cap</label><input id="aig3dCapColor" class="aig-input" type="color" value="#111827" style="height:34px;padding:3px;" /></div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- BOTTOM AI PROMPT COMPOSER -->
+          <section class="sig-card sig-composer" id="aigComposerCard" aria-label="AI Prompt Composer">
+            <!-- Voice Drawer -->
+            <div class="aig-subpanel" id="aigVoicePanel">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <span class="aig-subpanel-title" style="margin:0;">Multilingual Voice Input</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="aig-pill-badge" id="aigVoiceStateBadge">IDLE</span>
+                  <span id="aigVoiceTimer" style="font-size:12px;font-weight:600;">00:00</span>
+                  <button type="button" class="aig-btn-primary" id="aigVoiceStartBtn" style="height:28px;padding:0 10px;font-size:12px;"><i data-lucide="mic"></i><span>Speak</span></button>
+                  <button type="button" class="aig-btn-ghost" id="aigVoiceStopBtn" style="display:none;height:28px;padding:0 10px;font-size:12px;"><i data-lucide="square"></i><span>Stop</span></button>
+                  <button type="button" class="aig-btn-ghost" id="aigVoiceCancelBtn" style="display:none;height:28px;padding:0 10px;font-size:12px;">Cancel</button>
+                </div>
+              </div>
+              <div id="aigVoiceStatusText" style="font-size:12px;color:var(--aig-muted);margin-bottom:6px;">Speak in Gujarati, Hindi, or English.</div>
+              <canvas id="aigVoiceWaveCanvas" width="480" height="30" style="width:100%;height:30px;border-radius:6px;background:#FFFFFF;border:1px solid var(--aig-border);display:block;margin-bottom:6px;"></canvas>
+              <textarea id="aigVoiceTranscript" class="aig-prompt-textarea" style="min-height:46px;font-size:13px;" placeholder="Transcript appears here..."></textarea>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" class="aig-btn-primary" id="aigVoiceAppendBtn" style="height:28px;padding:0 10px;font-size:12px;">Append</button>
+                <button type="button" class="aig-btn-ghost" id="aigVoiceReplaceBtn">Replace</button>
+                <button type="button" class="aig-btn-ghost" id="aigVoiceEnhanceBtn">Translate</button>
+                <button type="button" class="aig-btn-ghost" id="aigVoiceRetryBtn">Retry</button>
+              </div>
+            </div>
+
+            <div class="sig-composer-input-row">
+              <i data-lucide="sparkles" class="sig-composer-sparkle"></i>
+              <textarea id="aigPromptInput" class="sig-prompt-textarea" rows="2" placeholder="Describe your packaging design..."></textarea>
+            </div>
+
+            <div class="sig-composer-bar">
+              <div class="sig-composer-actions">
+                <button type="button" class="aig-btn-ghost" id="sigRefShortcutBtn" title="Attach Reference" onclick="document.getElementById('aigRefInput').click()"><i data-lucide="image"></i><span>Reference</span></button>
+                <select id="aigVoiceLangSelect" class="aig-select sig-compact-select" title="Voice language">
+                  <option value="gu-IN" selected>ગુજરાતી</option>
+                  <option value="hi-IN">हिन्दी</option>
+                  <option value="en-IN">EN (IN)</option>
+                  <option value="en-US">EN (US)</option>
+                  <option value="auto">Auto</option>
+                </select>
+                <button type="button" class="aig-btn-ghost" id="aigVoiceBtn" title="Voice Input"><i data-lucide="mic"></i><span>Voice</span></button>
+                <button type="button" class="aig-btn-ghost" id="aigEnhanceBtn" title="Enhance Prompt"><i data-lucide="wand-2"></i><span>Enhance</span></button>
+                <button type="button" class="aig-btn-ghost sig-icon-only" id="aigCopyBriefBtn" title="Copy brief"><i data-lucide="copy"></i></button>
+              </div>
+
+              <div class="sig-composer-right">
+                <select id="aigRatioSelect" class="aig-select sig-compact-select" aria-label="Aspect Ratio">
+                  <option value="3:1" selected>3:1 Wide</option>
+                </select>
+                <select id="aigQualitySelect" class="aig-select sig-compact-select" aria-label="Quality">
+                  <option value="High" selected>High Quality</option>
+                  <option value="Ultra">Ultra 4K</option>
+                  <option value="Fast">Fast Draft</option>
+                </select>
+                <button type="button" class="aig-btn-primary sig-generate-btn" id="aigGenerateBtn">
+                  <span>Generate</span><i data-lucide="sparkles"></i>
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- RIGHT PANEL: Creations & Inspiration Gallery (296px) -->
+        <aside class="sig-card sig-gallery-panel" id="aigHistorySection" aria-label="Creations and Inspiration Gallery">
+          <div class="sig-seg-tabs" role="tablist" aria-label="Gallery tabs">
+            <button type="button" class="sig-seg-btn active" data-gal-tab="creations" role="tab" aria-selected="true">Creations</button>
+            <button type="button" class="sig-seg-btn" data-gal-tab="inspiration" role="tab" aria-selected="false">Inspiration</button>
+          </div>
+
+          <div class="sig-gallery-tools">
+            <input id="aigPrevSearchInput" class="aig-input" type="search" placeholder="Search creations..." />
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="aigPrevCatSelect" class="aig-select" style="flex:1;">
+                <option value="all">All</option>
+                <option value="protein">Protein</option>
+                <option value="creatine">Creatine</option>
+                <option value="capsules">Capsules</option>
+                <option value="pouches">Pouches</option>
+                <option value="favourites">Favourites</option>
+              </select>
+              <select id="aigPrevSortSelect" class="aig-select" style="width:94px;">
+                <option value="newest" selected>Newest</option>
+                <option value="oldest">Oldest</option>
+              </select>
+              <button type="button" class="aig-btn-ghost sig-icon-only" id="aigPrevViewToggleBtn" title="Grid / List"><i data-lucide="list"></i></button>
+              <button type="button" class="aig-btn-ghost sig-icon-only" id="aigPrevRefreshBtn" title="Refresh"><i data-lucide="refresh-cw"></i></button>
+            </div>
+          </div>
+
+          <div class="aig-prev-pills" id="aigPrevCatPills" style="display:none;">
+            <button type="button" class="aig-chip active" data-pcat="all">All</button>
+            <button type="button" class="aig-chip" data-pcat="protein">Protein</button>
+            <button type="button" class="aig-chip" data-pcat="creatine">Creatine</button>
+            <button type="button" class="aig-chip" data-pcat="capsules">Capsules</button>
+            <button type="button" class="aig-chip" data-pcat="pouches">Pouches</button>
+            <button type="button" class="aig-chip" data-pcat="favourites">Favourites</button>
+          </div>
+
+          <div class="sig-gal-pane active" data-gal-pane="creations">
+            <div class="sig-gal-meta">
+              <span class="aig-pill-badge" id="aigPrevCountBadge">0 designs</span>
+            </div>
+            <div class="aig-prev-grid" id="aigPrevDesignsGrid"></div>
+            <div id="aigPrevEmptyState" class="aig-empty-note" style="display:none;">No saved creations yet.</div>
+            <button type="button" class="aig-btn-ghost sig-view-all-btn" id="aigPrevLoadMoreBtn" style="display:none;">View All Creations →</button>
+          </div>
+
+          <div class="sig-gal-pane" data-gal-pane="inspiration">
+            <div class="sig-insp-note">Select a packaging style preset from the Details tab or upload a reference image to guide layout and palette.</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden compatibility hooks for legacy optional buttons if referenced -->
+  <button type="button" id="aigToggleProductBtn" style="display:none;" aria-hidden="true"></button>
+
+  <!-- Fullscreen Lightbox -->
+  <div class="aig-lightbox" id="aigLightboxModal" style="display:none;">
+    <div class="aig-lightbox-backdrop" id="aigLightboxBackdrop"></div>
+    <div class="aig-lightbox-content">
+      <button type="button" class="aig-btn-ghost aig-lightbox-close" id="aigLightboxClose"><i data-lucide="x"></i><span>Close</span></button>
+      <img id="aigLightboxImg" alt="Fullscreen packaging preview" />
+      <div class="aig-lightbox-caption" id="aigLightboxCaption"></div>
+    </div>
+  </div>
+
+  <!-- Inline API Connections Modal -->
+  <div class="aig-lightbox" id="aigApiModal" style="display:none;">
+    <div class="aig-lightbox-backdrop" id="aigApiModalBackdrop"></div>
+    <div class="aig-lightbox-content" style="width:min(780px,94vw);max-height:86vh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <h3 style="margin:0;">API Connections &amp; Model Registry</h3>
+          <div style="font-size:12px;color:var(--aig-muted);">Live provider status from Python backend.</div>
+        </div>
+        <button type="button" class="aig-btn-ghost" id="aigApiModalClose"><i data-lucide="x"></i><span>Close</span></button>
+      </div>
+      <div id="aigApiModalBody" style="display:flex;flex-direction:column;gap:10px;margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <script src="/static/js/flexible_packaging_engine.js?v=13.0"></script>
+  <script src="/static/js/parametric_jar_engine.js?v=13.0"></script>
+  <script src="/static/js/parametric_bottle_engine.js?v=13.0"></script>
+  <script src="/static/js/parametric_carton_engine.js?v=13.0"></script>
+  <script src="/static/js/gomzi_3d_core.js?v=16.0"></script>
+  <script src="/static/js/v18_pipeline_client.js?v=18.0"></script>
+  <script src="/static/js/ai_generator.js?v=14.0"></script>
+  <script src="/static/js/orbit_workspace.js?v=13.0"></script>
+</body>
+</html>

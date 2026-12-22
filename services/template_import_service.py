@@ -174,6 +174,11 @@ def _convert_single_template(file_bytes: bytes, filename: str, tpl_dir: str, tpl
         svg_path = os.path.join(vec_dir, "artwork.svg")
         with open(svg_path, "w", encoding="utf-8") as f:
             f.write(svg_text)
+        try:
+            from services.hybrid_vector_asset_service import externalize_svg_raster_assets
+            externalize_svg_raster_assets(svg_path, tpl_id, force=True)
+        except Exception:
+            pass
         conversion_engine = "svg_native"
         conversion_status = "ready"
         editability_status = "native_editable"
@@ -202,12 +207,29 @@ def _convert_single_template(file_bytes: bytes, filename: str, tpl_dir: str, tpl
             img = Image.open(io.BytesIO(pix.tobytes("png")))
             preview_path, thumb_path, _ = _save_preview_variants(img, prev_dir)
             text_blocks = page.get_text("blocks")
-            conversion_engine = "pymupdf"
+            # Extract native vector SVG from PDF page so PDFs stay razor-sharp at 6400% zoom
+            try:
+                from services.hybrid_vector_asset_service import (
+                    extract_pdf_page_as_svg_or_hi_res,
+                    externalize_svg_raster_assets,
+                )
+                pdf_svg_res = extract_pdf_page_as_svg_or_hi_res(file_bytes, 0)
+                if pdf_svg_res.get("ok") and pdf_svg_res.get("svg_bytes"):
+                    svg_path = os.path.join(vec_dir, "artwork.svg")
+                    with open(svg_path, "wb") as f:
+                        f.write(pdf_svg_res["svg_bytes"])
+                    externalize_svg_raster_assets(svg_path, tpl_id, force=True)
+            except Exception:
+                pass
+            conversion_engine = "pymupdf_vector" if svg_path else "pymupdf"
             conversion_status = "ready"
-            editability_status = "partially_editable" if text_blocks else "preview_only"
+            editability_status = "vector_editable" if svg_path else ("partially_editable" if text_blocks else "preview_only")
             scene_obj = {
                 "version": "5.3.1",
                 "sourceFormat": fmt,
+                "physicalWidthMm": width_mm,
+                "physicalHeightMm": height_mm,
+                "svgUrl": f"/api/templates/assets/{tpl_id}/svg" if svg_path else "",
                 "backgroundImageUrl": f"/api/templates/assets/{tpl_id}/preview",
                 "objects": [],
             }
@@ -222,6 +244,11 @@ def _convert_single_template(file_bytes: bytes, filename: str, tpl_dir: str, tpl
             svg_path = os.path.join(vec_dir, "artwork.svg")
             with open(svg_path, "wb") as f:
                 f.write(ink_res["svg_bytes"])
+            try:
+                from services.hybrid_vector_asset_service import externalize_svg_raster_assets
+                externalize_svg_raster_assets(svg_path, tpl_id, force=True)
+            except Exception:
+                pass
             if ink_res.get("pdf_bytes"):
                 pdf_path = os.path.join(vec_dir, "artwork.pdf")
                 with open(pdf_path, "wb") as f:

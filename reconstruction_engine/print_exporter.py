@@ -65,7 +65,7 @@ def render_print_export(
     if norm_fmt not in {"png", "png_transparent", "jpg", "tiff"}:
         raise ValueError(f"Unsupported print format: {fmt}")
 
-    dpi_val = max(72, min(600, int(dpi or 300)))
+    dpi_val = max(72, min(1200, int(dpi or 300)))
     w_mm = max(10.0, float(width_mm or 160.0))
     h_mm = max(10.0, float(height_mm or 65.0))
     bleed_val = max(0.0, min(25.0, float(bleed_mm or 0.0)))
@@ -80,15 +80,17 @@ def render_print_export(
         trim_h = max(16, round(h_mm * dpi_val / 25.4))
         bleed_px = max(0, round(bleed_val * dpi_val / 25.4))
 
-        # Safety cap to prevent excessive memory allocation on very large banners
+        # Safety cap: preserve physical print dimensions by negotiating lower effective_dpi
         max_dim = 12000
         total_w = trim_w + 2 * bleed_px
         total_h = trim_h + 2 * bleed_px
+        effective_dpi = dpi_val
         if max(total_w, total_h) > max_dim:
             scale = max_dim / float(max(total_w, total_h))
             trim_w = max(16, round(trim_w * scale))
             trim_h = max(16, round(trim_h * scale))
             bleed_px = max(0, round(bleed_px * scale))
+            effective_dpi = max(72, round(dpi_val * scale))
 
         if norm_fmt == "png_transparent":
             base = src.convert("RGBA")
@@ -128,22 +130,24 @@ def render_print_export(
 
     out_io = io.BytesIO()
     if norm_fmt in ("png", "png_transparent"):
-        final_img.save(out_io, format="PNG", dpi=(dpi_val, dpi_val), optimize=True)
+        final_img.save(out_io, format="PNG", dpi=(effective_dpi, effective_dpi), optimize=True)
         mime = "image/png"
         suffix = "_transparent" if norm_fmt == "png_transparent" else ""
-        dl_name = f"{stem}_{dpi_val}dpi{suffix}.png"
+        dl_name = f"{stem}_{effective_dpi}dpi{suffix}.png"
     elif norm_fmt == "jpg":
-        final_img.save(out_io, format="JPEG", dpi=(dpi_val, dpi_val), quality=96, subsampling=0)
+        final_img.save(out_io, format="JPEG", dpi=(effective_dpi, effective_dpi), quality=96, subsampling=0)
         mime = "image/jpeg"
-        dl_name = f"{stem}_{dpi_val}dpi.jpg"
+        dl_name = f"{stem}_{effective_dpi}dpi.jpg"
     else:
-        final_img.save(out_io, format="TIFF", dpi=(dpi_val, dpi_val), compression="tiff_lzw")
+        final_img.save(out_io, format="TIFF", dpi=(effective_dpi, effective_dpi), compression="tiff_lzw")
         mime = "image/tiff"
-        dl_name = f"{stem}_{dpi_val}dpi.tiff"
+        dl_name = f"{stem}_{effective_dpi}dpi.tiff"
 
     meta = {
         "format": norm_fmt,
-        "dpi": dpi_val,
+        "dpi": effective_dpi,
+        "requested_dpi": dpi_val,
+        "effective_dpi": effective_dpi,
         "width_mm": round(w_mm, 2),
         "height_mm": round(h_mm, 2),
         "bleed_mm": round(bleed_val, 2),

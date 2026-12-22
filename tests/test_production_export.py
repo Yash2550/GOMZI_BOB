@@ -240,7 +240,9 @@ def test_login_page_renders_realistic_packaging_showcase(client):
     r = client.get("/login")
     assert r.status_code == 200
     html = r.data.decode("utf-8")
-    assert "/static/models/packaging/thumbnails/jar.png" in html
-    assert "/static/models/packaging/thumbnails/pouch.png" in html
-    assert "/static/models/packaging/thumbnails/sachet.png" in html
-    assert "/static/models/packaging/thumbnails/bottle.png" in html
+    assert "Create Professional" in html
+    assert "AI Label Generation" in html
+    assert "Smart Editing (OCR)" in html
+    assert "3D Packaging Preview" in html
+    assert "Print Ready Export" in html
+    assert "/static/assets/login_packaging_hero.webp" in html

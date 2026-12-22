@@ -70,10 +70,10 @@ def _sample_text_ink_color(img_bgr: np.ndarray, bx: int, by: int, bw: int, bh: i
     d_lo = float(np.linalg.norm(med_lo - bg_col))
     fg_med = med_hi if d_hi >= d_lo else med_lo
 
-    # If the outer box itself sits inside a colored pill/header bar (`bg_col` dark/saturated),
-    # prefer the high-contrast lighter glyph pixels if d_hi and d_lo are close.
+    # Only prefer lighter cluster when the darker cluster is close to background (true white-on-dark),
+    # NEVER override black text on a saturated red/colored banner when `d_lo` is clearly distinct!
     bg_luma = float(0.114 * bg_col[0] + 0.587 * bg_col[1] + 0.299 * bg_col[2])
-    if bg_luma < 140 and float(np.linalg.norm(med_hi - bg_col)) > 45:
+    if bg_luma < 90 and d_lo < 32 and d_hi > 55:
         fg_med = med_hi
     elif bg_luma >= 180 and min(d_hi, d_lo) < 25 and max(d_hi, d_lo) >= 35:
         fg_med = med_hi if d_hi >= d_lo else med_lo
@@ -167,33 +167,77 @@ def _run_tiled_easyocr(img_bgr: np.ndarray, fast_mode: bool = False) -> list[dic
 
     raw_detections = []
 
-    def _collect(sub_img, off_x: int, off_y: int, sc: float):
-        res = reader.readtext(sub_img, text_threshold=0.20, low_text=0.18, link_threshold=0.18)
+    def _collect(sub_img, off_x: int, off_y: int, sc: float, is_inverted: bool = False):
+        res = reader.readtext(
+            sub_img,
+            text_threshold=0.45,
+            low_text=0.30,
+            link_threshold=0.45,
+            width_ths=0.25,
+        )
+        min_conf = 0.48 if is_inverted else 0.30
         for poly, txt, conf in res:
             clean = str(txt).strip()
-            if not clean or float(conf) < 0.16:
+            if not clean or float(conf) < min_conf:
                 continue
-            xs = [(pt[0] + off_x) / sc for pt in poly]
-            ys = [(pt[1] + off_y) / sc for pt in poly]
+            if len(clean) == 1 and not clean.isalnum():
+                continue
+            if is_inverted and len(clean) < 2:
+                continue
+            pts = [[(pt[0] + off_x) / sc, (pt[1] + off_y) / sc] for pt in poly]
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
             bx = max(0, int(round(min(xs))))
             by = max(0, int(round(min(ys))))
             bw = max(2, min(w - bx, int(round(max(xs) - min(xs)))))
             bh = max(2, min(h - by, int(round(max(ys) - min(ys)))))
+            if bw < 3 or bh < 3:
+                continue
+            # Compute true oriented angle & text-line height from polygon edges
+            dx_top = pts[1][0] - pts[0][0]
+            dy_top = pts[1][1] - pts[0][1]
+            edge_top = float(np.hypot(dx_top, dy_top))
+            edge_side = float(np.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]))
+            rot_deg = float(np.degrees(np.arctan2(dy_top, dx_top)))
+            # If vertical text (e.g. PEACH BLISS FLAVOUR), keep true stroke height as oriented_height
+            if edge_top < edge_side * 0.65 and bh > bw * 1.4:
+                oriented_w = max(edge_side, float(bh))
+                oriented_h = max(edge_top, float(bw))
+                if abs(rot_deg) < 45.0:
+                    rot_deg = -90.0
+            else:
+                oriented_w = max(2.0, edge_top)
+                oriented_h = max(2.0, edge_side)
             raw_detections.append({
                 "text": clean,
                 "left": bx,
                 "top": by,
                 "width": bw,
                 "height": bh,
+                "angle": round(rot_deg, 2),
+                "oriented_width": round(oriented_w, 2),
+                "oriented_height": round(oriented_h, 2),
+                "polygon": [[int(round(p[0])), int(round(p[1]))] for p in pts],
                 "conf": float(conf),
                 "source": "easyocr",
             })
 
     # Pass 1: Upscaled Frame
-    _collect(sharp_work, 0, 0, up_scale)
+    _collect(sharp_work, 0, 0, up_scale, is_inverted=False)
 
     if not fast_mode:
-        # Pass 2: Single bounded inverted CLAHE pass for white/light text inside dark/colored pills & bands
+        # Pass 2: Overlapping upscaled panel tiles for wide wraparound labels (catches small Ingredients & Nutrition text!)
+        if w >= 1100 and (w / max(1.0, float(h))) >= 1.8:
+            tile_sc = 1.75
+            for x0_f, x1_f in ((0.0, 0.44), (0.28, 0.72), (0.56, 1.0)):
+                tx0 = int(round(w * x0_f))
+                tx1 = int(round(w * x1_f))
+                crop_bgr = img_bgr[:, tx0:tx1]
+                if crop_bgr.shape[1] >= 40:
+                    up_tile = cv2.resize(crop_bgr, (int(round(crop_bgr.shape[1] * tile_sc)), int(round(crop_bgr.shape[0] * tile_sc))), interpolation=cv2.INTER_LANCZOS4)
+                    _collect(up_tile, int(round(tx0 * tile_sc)), 0, tile_sc, is_inverted=False)
+
+        # Pass 3: Single bounded inverted CLAHE pass for white/light text inside dark/colored pills & bands
         inv_max = 820.0
         inv_sc = min(up_scale, max(1.0, inv_max / float(max(w, h))))
         if abs(inv_sc - up_scale) < 0.05:
@@ -202,7 +246,7 @@ def _run_tiled_easyocr(img_bgr: np.ndarray, fast_mode: bool = False) -> list[dic
             inv_src = cv2.resize(img_bgr, (int(round(w * inv_sc)), int(round(h * inv_sc))), interpolation=cv2.INTER_AREA)
         inv_gray = 255 - cv2.cvtColor(inv_src, cv2.COLOR_BGR2GRAY)
         clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
-        _collect(cv2.cvtColor(clahe.apply(inv_gray), cv2.COLOR_GRAY2BGR), 0, 0, inv_sc)
+        _collect(cv2.cvtColor(clahe.apply(inv_gray), cv2.COLOR_GRAY2BGR), 0, 0, inv_sc, is_inverted=True)
 
     # Deduplicate overlapping boxes: prefer full multi-char words/phrases over tiny fragments!
     raw_detections.sort(
@@ -216,6 +260,8 @@ def _run_tiled_easyocr(img_bgr: np.ndarray, fast_mode: bool = False) -> list[dic
         cand_area = max(1, cand["width"] * cand["height"])
         dup = False
         for k in kept:
+            if abs(float(cand.get("angle", 0.0)) - float(k.get("angle", 0.0))) > 20.0:
+                continue
             kx1, ky1 = k["left"], k["top"]
             kx2, ky2 = kx1 + k["width"], ky1 + k["height"]
             ix = max(0, min(cx2, kx2) - max(cx1, kx1))
@@ -414,17 +460,26 @@ def _normalize_box_2d(box) -> list[float] | None:
     ]
 
 
-def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True) -> dict:
+def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True, ocr_mode: str = "professional") -> dict:
     """
     Main hybrid OCR & document layout analyzer.
-    Caches results by image SHA-256 so repeat inspections are instant.
+    Supports 3 modes ('fast', 'professional', 'ultra_precision') and caches by SHA-256 + mode.
     """
-    digest = hashlib.sha256(image_bytes).hexdigest() + f"_v{int(use_vision)}"
+    from reconstruction_engine.ocr_router import normalize_ocr_mode
+    eff_mode = normalize_ocr_mode(ocr_mode)
+    digest = hashlib.sha256(image_bytes).hexdigest() + f"_v{int(use_vision)}_{eff_mode}_algo23"
     if digest in _OCR_CACHE:
         return _OCR_CACHE[digest]
 
-    arr = np.frombuffer(image_bytes, np.uint8)
-    img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    # EXIF-aware decode so mobile/WhatsApp photos keep exact orientation
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(image_bytes)) as pim:
+            pim = ImageOps.exif_transpose(pim).convert("RGB")
+            img_bgr = cv2.cvtColor(np.array(pim), cv2.COLOR_RGB2BGR)
+    except Exception:
+        arr = np.frombuffer(image_bytes, np.uint8)
+        img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img_bgr is None:
         raise ValueError("Could not decode image for label OCR analysis")
     h, w = img_bgr.shape[:2]
@@ -445,7 +500,7 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
     has_rich_vision = bool(vision_data and len(vision_data.get("text_blocks") or []) >= 4)
     routed_ocr = route_and_fuse_ocr(
         img_bgr,
-        mode="fast" if has_rich_vision else "cpu",
+        mode="fast" if (has_rich_vision and eff_mode == "fast") else eff_mode,
         easyocr_runner=_run_tiled_easyocr,
     )
     ocr_boxes = routed_ocr["items"]
@@ -499,13 +554,34 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
 
             lines = [ln for ln in txt.splitlines() if ln.strip()]
             num_lines = _estimate_visual_line_count(img_bgr, sbx, sby, sbw, sbh, len(lines), txt=txt)
-            line_h = sbh / float(num_lines)
+            # Recover rotation & oriented height from overlapping OCR polygon when available
+            rot_angle = 0.0
+            eff_h = float(sbh)
+            eff_w = float(sbw)
+            poly_out = None
+            cx_val = float(sbx) + float(sbw) / 2.0
+            cy_val = float(sby) + float(sbh) / 2.0
+            if overlapping_ocr:
+                best_ob = max(overlapping_ocr, key=lambda pair: pair[1].get("conf", 0.0))[1]
+                rot_angle = float(best_ob.get("angle") or best_ob.get("rotation") or 0.0)
+                if abs(rot_angle) >= 1.5:
+                    eff_h = float(best_ob.get("oriented_height") or sbh)
+                    eff_w = float(best_ob.get("oriented_width") or sbw)
+                poly_out = best_ob.get("polygon")
+                if poly_out and len(poly_out) >= 4:
+                    cx_val = float(sum(p[0] for p in poly_out)) / float(len(poly_out))
+                    cy_val = float(sum(p[1] for p in poly_out)) / float(len(poly_out))
+
+            line_h = eff_h / float(num_lines)
             role = str(vb.get("role") or "other")
-            cap_fill_factor = 0.86 if role == "product_title" else (0.58 if num_lines >= 2 else 0.68)
+            cap_fill_factor = 0.80 if role == "product_title" else (0.58 if num_lines >= 2 else 0.68)
             font_px = max(5, int(round(line_h * cap_fill_factor)))
             align = str(vb.get("align") or "left")
             color_hex = _sample_text_ink_color(img_bgr, sbx, sby, sbw, sbh)
-            fmeta = match_font_for_region(img_bgr, sbx, sby, sbw, sbh, lines[0], role=role)
+            try:
+                fmeta = match_font_for_region(img_bgr, sbx, sby, sbw, sbh, lines[0], role=role)
+            except Exception:
+                fmeta = {"fontFamily": "Inter", "fontWeight": "400", "fontStyle": "normal", "charSpacing": 0, "fontMatchConfidence": 0.5}
             if vb.get("bold") is True:
                 fmeta["fontWeight"] = "800" if role == "product_title" else "700"
             elif vb.get("bold") is False or (num_lines >= 2 and role in ("product_description", "caution", "key_benefit", "manufacturer", "marketed_by")):
@@ -515,8 +591,12 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
                 "text": txt,
                 "left": int(sbx),
                 "top": int(sby),
-                "width": int(sbw),
-                "height": int(sbh),
+                "centerX": round(cx_val, 2),
+                "centerY": round(cy_val, 2),
+                "width": int(round(eff_w)) if abs(rot_angle) >= 1.5 else int(sbw),
+                "height": int(round(eff_h)) if abs(rot_angle) >= 1.5 else int(sbh),
+                "angle": round(rot_angle, 2),
+                "polygon": poly_out,
                 "fontSize": font_px,
                 "color": color_hex,
                 "align": align if align in ("left", "center", "right") else "left",
@@ -564,7 +644,15 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
             if overlaps_vision:
                 continue
         # Drop tiny isolated OCR noise inside graphic/illustration icons or very short low-conf punctuation
-        if len(ob["text"]) <= 2 and ob["conf"] < 0.65 and not ob["text"].isdigit():
+        txt_clean = (ob.get("text") or "").strip()
+        if not txt_clean or (len(txt_clean) == 1 and not txt_clean.isalnum()):
+            continue
+        if len(txt_clean) <= 2 and ob["conf"] < 0.65 and not txt_clean.isdigit():
+            continue
+        # Reject bloated 1-2 char curve/illustration artifacts (e.g. 'Z' 169x62 or '5' 88x23)
+        if len(txt_clean) <= 2 and (ob["height"] > max(22, h * 0.09) or ob["width"] > max(80, ob["height"] * 2.8)):
+            continue
+        if ob["conf"] < 0.35:
             continue
         ocx = ob["left"] + ob["width"] * 0.5
         ocy = ob["top"] + ob["height"] * 0.5
@@ -586,9 +674,17 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
                 if j in used:
                     continue
                 cand = unmatched_ocr[j]
+                ang_a = float(anchor.get("angle") or 0.0)
+                ang_c = float(cand.get("angle") or 0.0)
+                if abs(ang_a - ang_c) > 15.0:
+                    continue
+                is_vert_a = anchor["height"] > anchor["width"] * 1.5 and abs(ang_a) >= 45.0
+                is_vert_c = cand["height"] > cand["width"] * 1.5 and abs(ang_c) >= 45.0
+                if is_vert_a != is_vert_c:
+                    continue
                 ccy = cand["top"] + cand["height"] * 0.5
                 min_h = min(anchor["height"], cand["height"])
-                if abs(ccy - acy) <= min_h * 0.40 and 0.55 <= (cand["height"] / max(1.0, anchor["height"])) <= 1.8:
+                if abs(ccy - acy) <= min_h * 0.40 and 0.74 <= (cand["height"] / max(1.0, anchor["height"])) <= 1.35:
                     line_items.append(cand)
                     used.add(j)
             line_items.sort(key=lambda b: b["left"])
@@ -597,7 +693,7 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
             for prev_b, curr_b in zip(line_items, line_items[1:]):
                 gap = curr_b["left"] - (prev_b["left"] + prev_b["width"])
                 avg_h = (prev_b["height"] + curr_b["height"]) * 0.5
-                if gap > max(14.0, avg_h * 1.15):
+                if gap > max(8.0, avg_h * 0.85):
                     clusters.append(cur)
                     cur = [curr_b]
                 else:
@@ -613,18 +709,63 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
                 bx2 = max(c["left"] + c["width"] for c in cl)
                 by2 = max(c["top"] + c["height"] for c in cl)
                 bw, bh = max(2, bx2 - bx), max(2, by2 - by)
+                has_ink, _ = _verify_ink_presence(img_bgr, bx, by, bw, bh)
+                if not has_ink:
+                    continue
+                rot_angle = float(cl[0].get("angle") or cl[0].get("rotation") or 0.0) if len(cl) == 1 else 0.0
+                if abs(rot_angle) < 1.5:
+                    bx, by, bw, bh = _snap_box_to_ink(img_bgr, bx, by, bw, bh, pad=2)
                 conf = float(np.mean([c["conf"] for c in cl]))
                 col_hex = extract_robust_text_color(img_bgr, bx, by, bw, bh)
+                color_runs = []
+                if len(cl) >= 2:
+                    cursor_pos = 0
+                    distinct_colors = set()
+                    for idx_c, seg in enumerate(cl):
+                        seg_txt = str(seg.get("text", "")).strip()
+                        if not seg_txt:
+                            continue
+                        seg_col = extract_robust_text_color(img_bgr, seg["left"], seg["top"], seg["width"], seg["height"])
+                        distinct_colors.add(seg_col.lower())
+                        start_pos = cursor_pos
+                        end_pos = start_pos + len(seg_txt)
+                        color_runs.append({"start": start_pos, "end": end_pos, "color": seg_col, "text": seg_txt})
+                        cursor_pos = end_pos + 1
+                    if len(distinct_colors) <= 1:
+                        color_runs = []
+                if img_bgr is not None:
+                    try:
+                        from reconstruction_engine.display_typography_engine import recover_word_spacing_from_crop
+                        crop_ws = img_bgr[max(0, by):min(h, by + max(1, bh)), max(0, bx):min(w, bx + max(1, bw))]
+                        txt = recover_word_spacing_from_crop(crop_ws, txt, angle_deg=rot_angle)
+                    except Exception:
+                        pass
                 role = "product_title" if (bh >= h * 0.12 and bx > w * 0.25 and bx < w * 0.70) else "other"
-                fmeta = match_font_for_region(img_bgr, bx, by, bw, bh, txt, role=role)
+                try:
+                    fmeta = match_font_for_region(img_bgr, bx, by, bw, bh, txt, role=role, angle=rot_angle)
+                except Exception:
+                    fmeta = {"fontFamily": "Inter", "fontWeight": "400", "fontStyle": "normal", "charSpacing": 0, "fontMatchConfidence": 0.5}
+                eff_h = float(cl[0].get("oriented_height") or bh) if (len(cl) == 1 and abs(rot_angle) >= 1.5) else float(bh)
+                eff_w = float(cl[0].get("oriented_width") or bw) if (len(cl) == 1 and abs(rot_angle) >= 1.5) else float(bw)
+                poly_single = cl[0].get("polygon") if len(cl) == 1 else None
+                cx_s = float(bx) + float(bw) / 2.0
+                cy_s = float(by) + float(bh) / 2.0
+                if poly_single and len(poly_single) >= 4:
+                    cx_s = float(sum(p[0] for p in poly_single)) / float(len(poly_single))
+                    cy_s = float(sum(p[1] for p in poly_single)) / float(len(poly_single))
                 final_blocks.append({
                     "text": txt,
                     "left": int(bx),
                     "top": int(by),
-                    "width": int(bw),
-                    "height": int(bh),
-                    "fontSize": max(8, int(round(bh * 0.82))),
+                    "centerX": round(cx_s, 2),
+                    "centerY": round(cy_s, 2),
+                    "width": int(round(eff_w)),
+                    "height": int(round(eff_h)),
+                    "angle": round(rot_angle, 2),
+                    "polygon": poly_single,
+                    "fontSize": max(6, int(round(eff_h * 0.72))),
                     "color": col_hex,
+                    "colorRuns": color_runs,
                     "align": "left",
                     "role": role,
                     "conf": round(conf, 3),
@@ -633,6 +774,22 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
                     "lineHeight": 1.12,
                     **fmeta,
                 })
+
+    # Post-process: structure Nutrition Facts table cells and group multiline paragraphs cleanly
+    final_blocks, nutrition_tables = _structure_paragraphs_and_nutrition_tables(final_blocks, w, h, img_bgr=img_bgr)
+    from reconstruction_engine.display_typography_engine import is_protected_brand_or_tm
+    for r_idx, blk in enumerate(final_blocks, start=1):
+        blk["region_id"] = f"reg_{r_idx:03d}"
+        if is_protected_brand_or_tm(
+            blk.get("text", ""),
+            float(blk.get("left", 0)),
+            float(blk.get("top", 0)),
+            float(blk.get("width", 40)),
+            float(blk.get("height", 20)),
+            final_blocks,
+        ):
+            blk["isProtectedBrandLogo"] = True
+            blk["role"] = "brand_logo"
 
     # Convert detected semantic region hints from 0..1000 into pixels
     regions_px = {}
@@ -675,13 +832,18 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
             ]
 
     out = {
+        "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
         "image_width": w,
         "image_height": h,
         "text_blocks": final_blocks,
+        "nutrition_tables": nutrition_tables,
         "regions": regions_px,
         "label_bounds": label_bounds_px,
         "vision_provider": vision_data.get("_provider") if vision_data else None,
         "ocr_engines_used": routed_ocr.get("engines_used", []),
+        "ocr_mode": routed_ocr.get("ocr_mode", eff_mode),
+        "ocr_mode_label": routed_ocr.get("mode_label", "Professional Detection"),
+        "ocr_duration_ms": routed_ocr.get("duration_ms", 0.0),
         "ocr_quality": routed_ocr.get("quality", {}),
         "warnings": warnings,
     }
@@ -689,3 +851,271 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
         _OCR_CACHE.pop(next(iter(_OCR_CACHE)))
     _OCR_CACHE[digest] = out
     return out
+
+
+_NUTRI_HEADER_RE = re.compile(
+    r"(nutrition\s*(facts|information)|supplement\s*facts|amount\s*per\s*serving|%\s*(daily\s*value|dv|rda))",
+    re.IGNORECASE,
+)
+_NUTRI_VALUE_RE = re.compile(
+    r"^(?:<\s*)?\d+(?:[.,]\d+)?\s*(?:k?cal|kj|mg|mcg|ug|g|ml|iu|%|\*|g\b)|^(?:nil|trace|-+)$",
+    re.IGNORECASE,
+)
+_REGULATORY_FIELD_RE = re.compile(
+    r"\b(?:batch\s*no|lot\s*no|mfg\.?\s*date|mfd\.?\s*date|exp\.?\s*date|expiry|best\s*before|m\.?r\.?p\.?|net\s*wt|net\s*weight|serving\s*size|fssai|lic\.?\s*no)\b",
+    re.IGNORECASE,
+)
+
+
+def _hex_to_rgb(hx: str) -> tuple[int, int, int]:
+    s = str(hx or "#202020").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(c * 2 for c in s)
+    if len(s) != 6:
+        return (32, 32, 32)
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return (32, 32, 32)
+
+
+def _has_horizontal_divider_between(
+    img_bgr: np.ndarray | None, x1: int, x2: int, y_top: int, y_bot: int
+) -> bool:
+    """Detects a horizontal table border/divider line between two vertically adjacent blocks."""
+    if img_bgr is None or y_bot <= y_top + 1:
+        return False
+    h, w = img_bgr.shape[:2]
+    ax1, ax2 = max(0, x1), min(w, max(x1 + 8, x2))
+    ay1, ay2 = max(0, y_top), min(h, y_bot)
+    if ax2 - ax1 < 12 or ay2 - ay1 < 2:
+        return False
+    strip = cv2.cvtColor(img_bgr[ay1:ay2, ax1:ax2], cv2.COLOR_BGR2GRAY)
+    row_means = np.mean(strip, axis=1)
+    row_stds = np.std(strip, axis=1)
+    med_bg = float(np.median(row_means))
+    for r_m, r_s in zip(row_means, row_stds):
+        if abs(float(r_m) - med_bg) >= 18.0 and float(r_s) <= 22.0:
+            return True
+    return False
+
+
+def _structure_paragraphs_and_nutrition_tables(
+    blocks: list[dict], img_w: int, img_h: int, img_bgr: np.ndarray | None = None
+) -> tuple[list[dict], list[dict]]:
+    """
+    1. Identifies Nutrition/Supplement Facts tables and tags individual cells
+       with row/col indices & alignment so cells never merge or overflow neighbors.
+    2. Groups vertically adjacent non-table lines with matching size, color, and
+       left/center alignment into logical multiline paragraphs.
+    """
+    if not blocks:
+        return blocks, []
+
+    # Sort top-to-bottom, left-to-right
+    ordered = sorted(blocks, key=lambda b: (float(b.get("top", 0)), float(b.get("left", 0))))
+
+    # Step 1: Detect table rows (2+ horizontal blocks on same baseline with numeric/unit value on right)
+    row_groups: list[list[dict]] = []
+    used_for_row: set[int] = set()
+    for i, b in enumerate(ordered):
+        if i in used_for_row:
+            continue
+        cy_i = float(b.get("top", 0)) + float(b.get("height", 12)) * 0.5
+        h_i = max(6.0, float(b.get("height", 12)))
+        row = [b]
+        used_for_row.add(i)
+        is_b_header = bool(_NUTRI_HEADER_RE.search(str(b.get("text", ""))))
+        max_col_gap = min(140.0, max(48.0, h_i * 4.8))
+        if not is_b_header:
+            for j in range(i + 1, len(ordered)):
+                if j in used_for_row:
+                    continue
+                bj = ordered[j]
+                if _NUTRI_HEADER_RE.search(str(bj.get("text", ""))):
+                    continue
+                cy_j = float(bj.get("top", 0)) + float(bj.get("height", 12)) * 0.5
+                h_j = max(6.0, float(bj.get("height", 12)))
+                row_left = min(float(x.get("left", 0)) for x in row)
+                row_right = max(float(x.get("left", 0)) + float(x.get("width", 20)) for x in row)
+                bj_left = float(bj.get("left", 0))
+                bj_right = bj_left + float(bj.get("width", 20))
+                h_gap = bj_left - row_right
+                is_val_cand = bool(_NUTRI_VALUE_RE.match(str(bj.get("text", "")).strip()))
+                eff_col_gap = min(180.0, max(96.0, h_i * 8.0)) if is_val_cand else min(90.0, max(36.0, h_i * 3.5))
+                if abs(cy_j - cy_i) <= min(h_i, h_j) * 0.50 and 0.55 <= (h_j / h_i) <= 1.8 and -4.0 <= h_gap <= eff_col_gap:
+                    row.append(bj)
+                    used_for_row.add(j)
+        row.sort(key=lambda x: float(x.get("left", 0)))
+        row_groups.append(row)
+
+    has_nutri_header = any(_NUTRI_HEADER_RE.search(str(b.get("text", ""))) for b in ordered)
+    nutri_headers = [b for b in ordered if _NUTRI_HEADER_RE.search(str(b.get("text", "")))]
+    nutri_min_y = min((float(b.get("top", 0)) for b in nutri_headers), default=float(img_h))
+    nutri_max_x1 = min((float(b.get("left", 0)) for b in nutri_headers), default=0.0) - 30.0
+    nutri_max_x2 = max((float(b.get("left", 0)) + float(b.get("width", 40)) for b in nutri_headers), default=float(img_w)) + 160.0
+
+    nutrition_tables: list[dict] = []
+    table_rows: list[dict] = []
+    table_block_ids: set[int] = set()
+
+    row_idx = 0
+    for row in row_groups:
+        is_header = len(row) == 1 and bool(_NUTRI_HEADER_RE.search(str(row[0].get("text", ""))))
+        has_value_cell = len(row) >= 2 and any(_NUTRI_VALUE_RE.match(str(c.get("text", "")).strip()) for c in row[1:])
+        in_nutri_col = (
+            has_nutri_header
+            and float(row[0].get("top", 0)) >= nutri_min_y
+            and float(row[0].get("left", 0)) >= nutri_max_x1
+            and float(row[0].get("left", 0)) <= nutri_max_x2
+            and len(str(row[0].get("text", "")).strip()) <= 36
+            and "." not in str(row[0].get("text", ""))
+        )
+        if is_header or has_value_cell or (has_nutri_header and len(row) >= 2 and row_idx > 0) or in_nutri_col:
+            cells_meta = []
+            for col_idx, c in enumerate(row):
+                txt_c = str(c.get("text", "")).strip()
+                is_val = col_idx > 0 and bool(_NUTRI_VALUE_RE.match(txt_c))
+                c["isTableCell"] = True
+                c["tableRole"] = "header" if is_header else ("value" if is_val else "label")
+                c["tableRowIndex"] = row_idx
+                c["tableColIndex"] = col_idx
+                if is_val:
+                    c["align"] = "right"
+                table_block_ids.add(id(c))
+                cells_meta.append({
+                    "col": col_idx,
+                    "role": c["tableRole"],
+                    "text": txt_c,
+                    "left": c.get("left"),
+                    "top": c.get("top"),
+                    "width": c.get("width"),
+                    "height": c.get("height"),
+                })
+            table_rows.append({"row_index": row_idx, "cells": cells_meta})
+            row_idx += 1
+
+    if table_rows:
+        nutrition_tables.append({
+            "table_index": 0,
+            "row_count": len(table_rows),
+            "rows": table_rows,
+        })
+
+    # Step 2: Group non-table, non-rotated lines into multiline paragraphs
+    para_candidates = [b for b in ordered if id(b) not in table_block_ids]
+    merged_blocks: list[dict] = [b for b in ordered if id(b) in table_block_ids]
+    used_p: set[int] = set()
+
+    for i, first in enumerate(para_candidates):
+        if i in used_p:
+            continue
+        used_p.add(i)
+        if abs(float(first.get("angle", 0.0))) >= 1.5 or "\n" in str(first.get("text", "")):
+            merged_blocks.append(first)
+            continue
+
+        group = [first]
+        align_mode = "left"
+        while True:
+            prev = group[-1]
+            ph = max(6.0, float(prev.get("height", 12)))
+            p_bot = float(prev.get("top", 0)) + ph
+            p_left = float(prev.get("left", 0))
+            p_cx = p_left + float(prev.get("width", 20)) * 0.5
+            p_rgb = _hex_to_rgb(prev.get("color", "#202020"))
+            best_j = None
+
+            for j in range(i + 1, len(para_candidates)):
+                if j in used_p:
+                    continue
+                cand = para_candidates[j]
+                if abs(float(cand.get("angle", 0.0))) >= 1.5 or "\n" in str(cand.get("text", "")):
+                    continue
+                ch = max(6.0, float(cand.get("height", 12)))
+                if not (0.82 <= (ch / ph) <= 1.22):
+                    continue
+                # Do not merge large display/heading lines, regulatory/batch fields, or mixed-case vs ALL-CAPS lines
+                prev_txt = str(prev.get("text", "")).strip()
+                cand_txt = str(cand.get("text", "")).strip()
+                if (
+                    (ph >= 26 or ch >= 26)
+                    or (prev_txt.isupper() != cand_txt.isupper() and len(prev_txt) >= 3 and len(cand_txt) >= 3)
+                    or _REGULATORY_FIELD_RE.search(prev_txt)
+                    or _REGULATORY_FIELD_RE.search(cand_txt)
+                    or prev.get("role") == "batch_info"
+                    or cand.get("role") == "batch_info"
+                ):
+                    continue
+                gap_y = float(cand.get("top", 0)) - p_bot
+                if gap_y < -ph * 0.2 or gap_y > max(5.0, ph * 0.65):
+                    continue
+                c_left = float(cand.get("left", 0))
+                c_w = max(8.0, float(cand.get("width", 20)))
+                p_w = max(8.0, float(prev.get("width", 20)))
+                if (c_w / p_w) > 1.75 or (c_w / p_w) < 0.52:
+                    continue
+                c_cx = c_left + c_w * 0.5
+                left_match = abs(c_left - p_left) <= max(10.0, ph * 0.85)
+                center_match = abs(c_cx - p_cx) <= max(12.0, ph * 0.95)
+                if not (left_match or center_match):
+                    continue
+                # Guard against oversized bounding box expansion swallowing adjacent elements
+                u_x1 = min(p_left, c_left)
+                u_x2 = max(p_left + p_w, c_left + c_w)
+                u_y1 = float(prev.get("top", 0))
+                u_y2 = float(cand.get("top", 0)) + ch
+                union_area = max(1.0, (u_x2 - u_x1) * (u_y2 - u_y1))
+                sum_area = max(1.0, (p_w * ph) + (c_w * ch))
+                if union_area > sum_area * 1.45:
+                    continue
+                if _has_horizontal_divider_between(
+                    img_bgr, int(u_x1), int(u_x2), int(float(prev.get("top", 0)) + ph), int(cand.get("top", 0))
+                ):
+                    continue
+                c_rgb = _hex_to_rgb(cand.get("color", "#202020"))
+                col_dist = sum((a - b) ** 2 for a, b in zip(p_rgb, c_rgb)) ** 0.5
+                if col_dist > 40.0:
+                    continue
+                best_j = j
+                align_mode = "center" if (center_match and not left_match) else "left"
+                break
+
+            if best_j is None:
+                break
+            used_p.add(best_j)
+            group.append(para_candidates[best_j])
+
+        if len(group) == 1:
+            merged_blocks.append(first)
+        else:
+            bx = min(int(g["left"]) for g in group)
+            by = min(int(g["top"]) for g in group)
+            bx2 = max(int(g["left"]) + int(g["width"]) for g in group)
+            by2 = max(int(g["top"]) + int(g["height"]) for g in group)
+            bw, bh = max(4, bx2 - bx), max(4, by2 - by)
+            avg_line_h = sum(float(g["height"]) for g in group) / len(group)
+            avg_step = (float(group[-1]["top"]) - float(group[0]["top"])) / max(1, len(group) - 1)
+            line_height_ratio = round(max(0.95, min(1.6, avg_step / max(6.0, avg_line_h))), 2)
+            para = dict(group[0])
+            para.update({
+                "text": "\n".join(str(g.get("text", "")).strip() for g in group if str(g.get("text", "")).strip()),
+                "left": bx,
+                "top": by,
+                "width": bw,
+                "height": bh,
+                "centerX": round(bx + bw * 0.5, 2),
+                "centerY": round(by + bh * 0.5, 2),
+                "fontSize": max(6, int(round(avg_line_h * 0.72))),
+                "align": align_mode,
+                "lineHeight": line_height_ratio,
+                "isParagraph": True,
+                "lineCount": len(group),
+                "conf": round(min(float(g.get("conf", 0.85)) for g in group), 3),
+                "needs_review": any(bool(g.get("needs_review")) for g in group),
+                "polygon": None,
+            })
+            merged_blocks.append(para)
+
+    merged_blocks.sort(key=lambda b: (float(b.get("top", 0)), float(b.get("left", 0))))
+    return merged_blocks, nutrition_tables

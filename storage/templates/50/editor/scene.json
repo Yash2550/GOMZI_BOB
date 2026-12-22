@@ -1,1 +1,1 @@
-{"version": "5.3.1", "sourceFormat": "cdr", "backgroundImageUrl": "/api/templates/assets/50/preview", "objects": []}
+{"version": "5.3.1", "schema": "gomzi.doc.v1", "sourceFormat": "cdr", "physicalWidthMm": 599.72, "physicalHeightMm": 154.87, "svgUrl": "/api/templates/assets/50/svg", "backgroundImageUrl": "/api/templates/assets/50/preview", "stats": {"width_mm": 599.72, "height_mm": 154.87, "path_count": 317, "text_count": 0, "image_count": 7, "group_count": 11, "gradient_count": 20, "svg_bytes": 40268173}, "objects": []}

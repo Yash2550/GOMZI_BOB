@@ -22,15 +22,27 @@ async function initAiStudioEngine() {
 }
 
 async function loadAiProviderCatalog() {
+  const pSelect = document.getElementById('aiProviderSelect');
   try {
     const res = await fetch('/api/ai/providers');
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
     const data = await res.json();
-    if (data.success && data.providers) {
+    if (data.success && Array.isArray(data.providers)) {
       window.gomziAiProviders = data.providers;
       populateAiProviderDropdown(data.providers);
+    } else {
+      throw new Error(data.error || 'Provider catalog unavailable');
     }
   } catch (e) {
     console.error('Failed to load AI provider catalog:', e);
+    if (pSelect) {
+      pSelect.innerHTML = '<option value="">AI Providers unavailable — check connection</option>';
+    }
+    if (typeof showToast === 'function') {
+      showToast(`AI provider catalog failed to load: ${e.message}`, 'error', 5000);
+    }
   }
 }
 
@@ -171,7 +183,59 @@ function initWebSpeechEngine() {
 
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    if (micBtn) micBtn.onclick = () => showToast('Web Speech API unavailable in this browser. Type your prompt directly.', 'warn');
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let activeStream = null;
+    const stopRec = () => {
+      try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (_) {}
+      try { activeStream?.getTracks().forEach(t => t.stop()); } catch (_) {}
+      isVoiceRecording = false;
+      micBtn?.classList.remove('recording');
+    };
+    if (btnStop) btnStop.onclick = stopRec;
+    if (btnCancel) btnCancel.onclick = () => { audioChunks = []; stopRec(); if (tray) tray.style.display = 'none'; };
+    if (micBtn) {
+      micBtn.onclick = async () => {
+        if (isVoiceRecording) { stopRec(); return; }
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+          showToast('Voice recording unavailable in this browser. Type your prompt directly.', 'warn', 4000);
+          return;
+        }
+        try {
+          activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioChunks = [];
+          mediaRecorder = new MediaRecorder(activeStream);
+          mediaRecorder.ondataavailable = (ev) => { if (ev.data?.size) audioChunks.push(ev.data); };
+          mediaRecorder.onstop = async () => {
+            if (!audioChunks.length) return;
+            const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+            const fd = new FormData();
+            fd.append('audio', blob, 'voice.webm');
+            fd.append('lang', langSelect?.value || 'gu-IN');
+            if (interimEl) interimEl.textContent = 'Transcribing audio...';
+            try {
+              const trRes = await fetch('/api/ai/transcribe', { method: 'POST', body: fd });
+              const trData = await trRes.json().catch(() => ({}));
+              if (trRes.ok && trData.transcript && promptInput) {
+                promptInput.value = `${promptInput.value} ${trData.transcript}`.trim();
+                if (interimEl) interimEl.textContent = 'Transcript ready — review before generating.';
+              } else {
+                showToast(trData.error || 'Voice transcription service unavailable; please type or edit prompt.', 'warn', 4500);
+              }
+            } catch (err) {
+              showToast(`Transcription error: ${err.message}`, 'error', 4000);
+            }
+          };
+          isVoiceRecording = true;
+          micBtn.classList.add('recording');
+          if (tray) tray.style.display = 'flex';
+          if (interimEl) interimEl.textContent = `Recording audio (${langSelect?.value || 'gu-IN'})...`;
+          mediaRecorder.start(250);
+        } catch (err) {
+          showToast(`Microphone permission error: ${err.message}`, 'error', 4000);
+        }
+      };
+    }
     return;
   }
 
@@ -704,7 +768,13 @@ async function runUpscaleSelection() {
           canvaCanvas.renderAll();
         });
       } else {
-        openImageAsFullLabel(d.result_url, 'Upscaled Label Master');
+        const prevOrig = canvaCanvas?._originalSourceUrl || canvaCanvas?._originalReferenceUrl;
+        const prevSize = canvaCanvas?._originalSourceSize || null;
+        openImageAsFullLabel(d.result_url, 'Enhanced Label Preview (2x)', { skipConfirm: true, preserveOriginalSource: true });
+        if (canvaCanvas && prevOrig) {
+          canvaCanvas._originalSourceUrl = prevOrig;
+          if (prevSize) canvaCanvas._originalSourceSize = prevSize;
+        }
       }
       showToast('Super-resolution clarity applied', 'success');
     }

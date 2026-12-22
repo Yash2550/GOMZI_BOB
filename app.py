@@ -34,6 +34,9 @@ from customer_routes import customer_bp
 from admin_platform_routes import admin_platform_bp
 from template_library_routes import template_bp
 from export_routes import export_bp
+from ai_generator_routes import ai_gen_bp
+from services.document_registry_service import register_cli_commands
+from services.results_sync_service import register_results_cli, start_background_results_sync
 
 # ---------------------------------------------------------------------------
 # Bootstrap
@@ -45,8 +48,33 @@ app = Flask(__name__)
 # ---------------------------------------------------------------------------
 # Security & Session Configuration
 # ---------------------------------------------------------------------------
+def _resolve_persistent_secret_key(prod: bool = False) -> str:
+    env_key = (os.getenv("SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    if prod:
+        raise RuntimeError("SECRET_KEY environment variable must be configured in production.")
+    inst_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance")
+    key_file = os.path.join(inst_dir, ".secret_key")
+    try:
+        if os.path.isfile(key_file):
+            with open(key_file, "r", encoding="utf-8") as kf:
+                stored = kf.read().strip()
+                if len(stored) >= 32:
+                    return stored
+        os.makedirs(inst_dir, exist_ok=True)
+        import secrets
+        generated = secrets.token_hex(32)
+        with open(key_file, "w", encoding="utf-8") as kf:
+            kf.write(generated)
+        return generated
+    except Exception:
+        import secrets
+        return secrets.token_hex(32)
+
+
 _prod = is_production_env()
-app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or "gomzi-bob-pro-dev-secret-change-in-prod"
+app.config["SECRET_KEY"] = _resolve_persistent_secret_key(prod=_prod)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = _prod
@@ -54,6 +82,7 @@ app.config["REMEMBER_COOKIE_HTTPONLY"] = True
 app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
 app.config["REMEMBER_COOKIE_SECURE"] = _prod
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+app.config["WTF_CSRF_TIME_LIMIT"] = int(os.getenv("WTF_CSRF_TIME_LIMIT", "14400"))
 app.config["WTF_CSRF_HEADERS"] = ["X-CSRFToken", "X-CSRF-Token"]
 
 csrf = CSRFProtect(app)
@@ -68,6 +97,7 @@ app.register_blueprint(customer_bp)
 app.register_blueprint(admin_platform_bp)
 app.register_blueprint(template_bp)
 app.register_blueprint(export_bp)
+app.register_blueprint(ai_gen_bp)
 
 
 @app.cli.group("templates")
@@ -84,6 +114,184 @@ def templates_sync_cmd():
     print(json.dumps(res, indent=2))
 
 
+@app.cli.group("cdr-library")
+def cdr_library_cli():
+    """CDR library discovery, conversion, and preview commands."""
+
+
+@cdr_library_cli.command("scan")
+def cdr_library_scan_cmd():
+    """List discovered .cdr files in configured CDR directory without converting."""
+    src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+    files = [os.path.join(r, f) for r, _, fs in os.walk(src) for f in sorted(fs) if f.lower().endswith(".cdr")]
+    print(json.dumps({"source_dir": src, "discovered": len(files)}, indent=2))
+
+
+@cdr_library_cli.command("sync")
+def cdr_library_sync_cmd():
+    """Idempotently sync and convert new/changed CDR files."""
+    from scripts.import_templates import import_directory
+    src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+    print(json.dumps(import_directory(src), indent=2))
+
+
+@cdr_library_cli.command("rebuild-previews")
+def cdr_library_rebuild_cmd():
+    """Upgrade/rebuild previews for CDR templates."""
+    from scripts.import_templates import import_directory
+    src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+    print(json.dumps(import_directory(src, reprocess_preview=True), indent=2))
+
+
+@cdr_library_cli.command("retry-failed")
+def cdr_library_retry_cmd():
+    """Retry failed or needs_review CDR templates."""
+    from models import TemplateItem
+    from services.template_import_service import _convert_single_template, STORAGE_ROOT
+    retried, fixed = 0, 0
+    rows = TemplateItem.query.filter(TemplateItem.conversion_status.in_(["failed", "needs_review"])).all()
+    for tpl in rows:
+        if not tpl.original_path or not os.path.isfile(tpl.original_path):
+            continue
+        retried += 1
+        with open(tpl.original_path, "rb") as fp:
+            fbytes = fp.read()
+        res = _convert_single_template(fbytes, tpl.original_filename or "design.cdr", os.path.join(STORAGE_ROOT, str(tpl.id)), tpl.id)
+        tpl.conversion_status = res["conversion_status"]
+        tpl.editability_status = res["editability_status"]
+        tpl.svg_path = res["svg_path"]
+        tpl.pdf_path = res["pdf_path"]
+        tpl.preview_path = res["preview_path"]
+        tpl.thumbnail_path = res["thumbnail_path"]
+        if res["conversion_status"] == "ready":
+            tpl.publication_status = "published"
+            fixed += 1
+    db.session.commit()
+    print(json.dumps({"retried": retried, "fixed": fixed}, indent=2))
+
+
+@cdr_library_cli.command("status")
+def cdr_library_status_cmd():
+    """Show CDR library inventory counts."""
+    from models import TemplateItem
+    from sqlalchemy import func
+    src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+    disk_count = sum(1 for _, _, fs in os.walk(src) for f in fs if f.lower().endswith(".cdr"))
+    by_status = dict(TemplateItem.query.with_entities(TemplateItem.conversion_status, func.count()).group_by(TemplateItem.conversion_status).all())
+    by_engine = dict(TemplateItem.query.with_entities(TemplateItem.conversion_engine, func.count()).group_by(TemplateItem.conversion_engine).all())
+    print(json.dumps({"source_dir": src, "disk_cdr_files": disk_count, "db_total": TemplateItem.query.count(), "by_status": by_status, "by_engine": by_engine}, indent=2))
+
+
+@app.cli.group("designs")
+def designs_cli():
+    """Customer design maintenance commands."""
+
+
+register_cli_commands(app, designs_cli)
+register_results_cli(app)
+
+
+_CDR_SYNC_STARTED = False
+
+
+def _start_cdr_background_sync():
+    global _CDR_SYNC_STARTED
+    if _CDR_SYNC_STARTED or app.config.get("TESTING"):
+        return
+    if os.environ.get("WERKZEUG_RUN_MAIN") not in (None, "true"):
+        return
+    _CDR_SYNC_STARTED = True
+    import threading
+
+    def _worker():
+        try:
+            src = os.getenv("CDR_TEMPLATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdr")
+            if os.path.isdir(src):
+                from scripts.import_templates import import_directory
+                import_directory(src)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, daemon=True, name="gomzi-cdr-sync").start()
+
+
+_start_cdr_background_sync()
+if not app.config.get("TESTING") and os.environ.get("WERKZEUG_RUN_MAIN") in (None, "true"):
+    start_background_results_sync()
+
+from core.pipeline_manager import register_default_pipelines
+from core.resource_manager import configure_logging_and_faulthandler, get_system_health_snapshot
+
+configure_logging_and_faulthandler()
+register_default_pipelines()
+
+
+_APP_START_TS = time.time()
+
+
+@app.route("/health", methods=["GET"])
+@app.route("/health/live", methods=["GET"])
+def api_liveness_health():
+    return jsonify({"status": "ok", "pid": os.getpid(), "uptime_seconds": int(time.time() - _APP_START_TS)}), 200
+
+
+@app.route("/ready", methods=["GET"])
+@app.route("/health/ready", methods=["GET"])
+def api_readiness_health():
+    try:
+        from sqlalchemy import text
+        db.session.execute(text("SELECT 1"))
+        return jsonify({"status": "ready", "database": "connected"}), 200
+    except Exception as exc:
+        return jsonify({"status": "not_ready", "error": str(exc)}), 503
+
+
+@app.route("/api/system/health", methods=["GET"])
+@app.route("/api/admin/system-health", methods=["GET"])
+def api_system_health():
+    import shutil
+    import sqlite3
+    from flask_login import current_user
+    from sqlalchemy import text
+    from core.pipeline_manager import pipeline_manager
+    from services.gomzi_cdr_engine import find_inkscape_binary
+    if not current_user.is_authenticated or not getattr(current_user, "is_admin_workspace_user", False):
+        return jsonify({"error": "Forbidden: Admin Workspace access required"}), 403
+    db_ok = True
+    try:
+        db.session.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+    rep = pipeline_manager.status_report()
+    rep["resources"] = get_system_health_snapshot(db_ok=db_ok)
+    rep["uptime_seconds"] = int(time.time() - _APP_START_TS)
+    try:
+        du = shutil.disk_usage(os.path.dirname(os.path.abspath(__file__)))
+        rep["disk_free_gb"] = round(du.free / (1024 ** 3), 2)
+        rep["disk_total_gb"] = round(du.total / (1024 ** 3), 2)
+    except Exception:
+        rep["disk_free_gb"] = None
+    job_counts = {"queued": 0, "processing": 0, "completed": 0, "failed": 0, "cancelled": 0}
+    try:
+        jdb = os.path.join("storage", "reconstruction_jobs.sqlite3")
+        if os.path.isfile(jdb):
+            with sqlite3.connect(jdb) as conn:
+                for st, cnt in conn.execute("SELECT status, COUNT(*) FROM recon_jobs GROUP BY status").fetchall():
+                    if st in job_counts:
+                        job_counts[st] = int(cnt)
+    except Exception:
+        pass
+    rep["services"] = {
+        "flask_backend": "ok",
+        "database": "connected" if db_ok else "error",
+        "openai_configured": bool((os.getenv("OPENAI_API_KEY") or "").strip()),
+        "inkscape_ready": bool(find_inkscape_binary()),
+        "file_storage_writable": os.access(os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage"), os.W_OK),
+    }
+    rep["job_queue"] = job_counts
+    return jsonify(rep), 200
+
+
 @app.errorhandler(CSRFError)
 def handle_csrf_error(e):
     if request.path.startswith("/api/") or request.is_json:
@@ -96,7 +304,8 @@ def enforce_workspace_auth():
     """Server-side authentication and RBAC guard for all Admin Workspace pages & APIs."""
     endpoint = request.endpoint or ""
     if (
-        endpoint in ("static", "health")
+        endpoint in ("static", "health", "api_liveness_health", "api_readiness_health")
+        or request.path in ("/health", "/ready", "/health/live", "/health/ready")
         or endpoint.startswith("auth.")
         or request.path.startswith("/static/")
     ):
@@ -139,7 +348,14 @@ def enforce_workspace_auth():
         return None
 
     if current_user.role == "CUSTOMER" and current_user.status == "active":
+        if endpoint.startswith("ai_gen."):
+            return None
         shared_customer_paths = (
+            "/ai-design-generator",
+            "/design-studio",
+            "/api/ai-generator/",
+            "/results-assets/",
+            "/api/fonts/",
             "/api/ai/generate",
             "/api/ai/enhance-prompt",
             "/api/templates/assets/",
@@ -149,7 +365,11 @@ def enforce_workspace_auth():
             "/api/cdr/",
             "/api/coreldraw/status",
             "/api/reconstruction/capabilities",
-            "/api/packaging/models",
+            "/api/packaging/",
+            "/api/v18/",
+            "/api/v19/",
+            "/api/v21/",
+            "/api/v22/",
             "/process",
             "/smart-process",
             "/digitize-label",
@@ -283,7 +503,7 @@ def extract_mask_target_from_prompt(prompt: str) -> str:
 _clipseg_processor = None
 _clipseg_model = None
 
-def generate_mask_with_clipseg(image_data_uri: str, prompt: str) -> str:
+def generate_mask_with_clipseg(image_data_uri: str, prompt: str, fail_closed: bool = True) -> str:
     """
     Use CLIPSeg locally via transformers to generate a binary mask from a text prompt.
     Returns the mask as a data URI string.
@@ -338,8 +558,12 @@ def generate_mask_with_clipseg(image_data_uri: str, prompt: str) -> str:
 
     except Exception as exc:
         app.logger.warning(
-            "Local CLIPSeg mask generation failed (%s). Using fallback mask.", exc
+            "Local CLIPSeg mask generation failed (%s).", exc
         )
+        if fail_closed:
+            raise RuntimeError(
+                "MASK_REQUIRED: Precise text mask unavailable; destructive edit was not applied."
+            ) from exc
         return _generate_fallback_mask(image_data_uri)
 
 
@@ -394,7 +618,7 @@ def _get_font(size: int):
 def _sample_bg_color(img_rgb: "Image.Image", mask_l: "Image.Image") -> tuple:
     """
     Sample the dominant background color just outside the masked region.
-    Expands the bounding box by ~15% and samples pixels that are NOT in the mask.
+    Expands the bounding box by ~15% and samples pixels that are NOT in the mask    .
     Falls back to the median color inside the mask if nothing useful found outside.
     """
     import numpy as np
@@ -2683,10 +2907,10 @@ def save_editor_result():
         with open(target_path, "wb") as f:
             f.write(decoded)
             
-        # Invalidate Ultra-HD cache so subsequent downloads generate from the edited image
+        # Invalidate Ultra-HD caches so subsequent downloads generate from the edited image
         stem, _ = os.path.splitext(target_path)
-        cache_path = f"{stem}_ultrahd_9600.png"
-        if os.path.exists(cache_path):
+        import glob as _glob
+        for cache_path in _glob.glob(f"{stem}_ultrahd_*.png"):
             try:
                 os.remove(cache_path)
             except OSError:
@@ -3153,7 +3377,7 @@ def canva_grab_text():
         })
     except Exception as e:
         app.logger.error("Canva Grab Text error: %s", e)
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": str(e)}), 500  
 
 
 @app.route("/api/canva/image-to-video", methods=["POST"])
@@ -3459,7 +3683,7 @@ def canva_official_import_design():
         if "," in img_b64:
             img_b64 = img_b64.split(",", 1)[1]
             
-        raw_bytes = base64.b64decode(img_b64)
+        raw_bytes = base64.b64decode(   )
         
         # Save temp file for upload
         temp_filename = f"canva_import_{uuid.uuid4().hex[:8]}.png"
@@ -3779,16 +4003,129 @@ def api_get_orders():
 
 @app.route("/api/packaging/models", methods=["GET"])
 def api_get_packaging_models():
-    """Returns complete 3D packaging models manifest (Whey, Creatine, Pouches, Sachets, Bottles, Boxes)."""
+    """Returns complete capacity-wise parametric 3D packaging models manifest."""
+    from services.packaging_catalogue_service import get_enriched_packaging_manifest
     manifest_path = os.path.join(app.static_folder, "models", "packaging", "manifest.json")
     if os.path.exists(manifest_path):
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return jsonify(data)
+            return jsonify(get_enriched_packaging_manifest(manifest_path))
         except Exception as e:
             return jsonify({"error": f"Failed to read manifest: {str(e)}"}), 500
     return jsonify({"error": "Packaging manifest not found"}), 404
+
+
+@app.route("/api/packaging/custom-profile", methods=["POST"])
+def api_custom_packaging_profile():
+    """Validates and computes a custom parametric packaging profile from physical mm dimensions."""
+    from services.packaging_catalogue_service import build_custom_packaging_profile
+    data = request.get_json(silent=True) or {}
+    try:
+        profile = build_custom_packaging_profile(data)
+        return jsonify({"success": True, "profile": profile}), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/api/packaging/resolve-container", methods=["GET", "POST"])
+def api_resolve_packaging_container():
+    """Resolves the density-aware commercial jar profile for a given product type and net weight."""
+    from services.packaging_catalogue_service import resolve_container_for_product
+    data = request.get_json(silent=True) if request.method == "POST" else request.args
+    data = data or {}
+    product_type = data.get("product_type") or "preworkout"
+    try:
+        net_grams = float(data.get("net_grams") or 250)
+        fill_fraction = float(data.get("fill_fraction") or 0.78)
+        return jsonify({"success": True, **resolve_container_for_product(product_type, net_grams, fill_fraction)}), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/api/packaging/qc-report", methods=["GET"])
+def api_packaging_qc_report():
+    """Returns Phase 1 small jar QC specification table & verification metadata."""
+    from services.packaging_catalogue_service import get_enriched_packaging_manifest
+    manifest_path = os.path.join(app.static_folder, "models", "packaging", "manifest.json")
+    data = get_enriched_packaging_manifest(manifest_path)
+    jar_cat = next((c for c in data.get("categories", []) if c.get("id") == "jar"), {})
+    phase1 = [p for p in jar_cat.get("presets", []) if int(p.get("grams", 0)) <= 500]
+    phase2_3 = [p for p in jar_cat.get("presets", []) if int(p.get("grams", 0)) > 500]
+    return jsonify({
+        "phase1_small_jars": phase1,
+        "phase1_count": len(phase1),
+        "phase2_3_large_jars_count": len(phase2_3),
+        "candidate_250g_containers": data.get("candidate_250g_containers", []),
+    }), 200
+
+
+@app.route("/api/packaging/fill-profiles", methods=["GET"])
+def api_packaging_fill_profiles():
+    """Returns all product filling profiles, bulk densities, flavours, and scoop presets."""
+    from services.product_filling_service import get_fill_profiles_catalogue
+    return jsonify({"success": True, **get_fill_profiles_catalogue()}), 200
+
+
+@app.route("/api/packaging/calculate-fill", methods=["POST"])
+def api_packaging_calculate_fill():
+    """Calculates internal cavity volume, fill percentage, headspace, scoop sizing, and overflow warning."""
+    from services.product_filling_service import calculate_smart_fill
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"success": True, **calculate_smart_fill(data)}), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/api/packaging/detect-product", methods=["POST"])
+def api_packaging_detect_product():
+    """Suggests product category, flavour, and net weight from OCR / label text."""
+    from services.product_filling_service import detect_product_from_text
+    data = request.get_json(silent=True) or {}
+    return jsonify({"success": True, **detect_product_from_text(data.get("text", ""))}), 200
+
+
+@app.route("/api/packaging/analyze-artwork", methods=["POST"])
+def api_packaging_analyze_artwork():
+    """Analyzes uploaded artwork aspect ratio, panel classification, and printable surface fit."""
+    from services.packaging_catalogue_service import analyze_artwork_for_packaging
+    data = request.get_json(silent=True) or {}
+    return jsonify({"success": True, **analyze_artwork_for_packaging(data)}), 200
+
+
+@app.route("/api/packaging/digital-twins", methods=["GET"])
+def api_packaging_digital_twins():
+    """Centralized Commercial Packaging Digital Twin Registry (Single Source of Truth)."""
+    from services.packaging_digital_twin_registry import get_digital_twin_registry
+    models_dir = os.path.join(app.static_folder, "models", "packaging")
+    return jsonify({"success": True, **get_digital_twin_registry(models_dir)}), 200
+
+
+@app.route("/api/packaging/digital-twins/<asset_id>", methods=["GET"])
+def api_packaging_digital_twin_detail(asset_id):
+    """Returns a single Digital Twin asset + live GLB validation report."""
+    from services.packaging_digital_twin_registry import get_digital_twin_asset
+    models_dir = os.path.join(app.static_folder, "models", "packaging")
+    asset = get_digital_twin_asset(asset_id, models_dir)
+    if not asset:
+        return jsonify({"success": False, "error": "Digital twin asset not found"}), 404
+    return jsonify({"success": True, "asset": asset}), 200
+
+
+@app.route("/api/packaging/digital-twins/migrate", methods=["POST"])
+def api_packaging_digital_twin_migrate():
+    """Safely resolves a legacy preset/model ID to its Digital Twin asset_id & model_version."""
+    from services.packaging_digital_twin_registry import migrate_legacy_asset_id
+    data = request.get_json(silent=True) or {}
+    legacy_id = data.get("model_id") or data.get("preset_id") or ""
+    return jsonify({"success": True, **migrate_legacy_asset_id(legacy_id)}), 200
+
+
+@app.route("/api/packaging/validation-report", methods=["GET"])
+def api_packaging_validation_report():
+    """Runs binary GLB 2.0 integrity & SHA-256 validation across all packaging GLBs on disk."""
+    from services.packaging_digital_twin_registry import validate_all_registry_glbs
+    models_dir = os.path.join(app.static_folder, "models", "packaging")
+    return jsonify({"success": True, **validate_all_registry_glbs(models_dir)}), 200
 
 
 # ---------------------------------------------------------------------------
@@ -4292,7 +4629,8 @@ def api_canva_ocr_detect_only():
         file_bytes, filename, use_vision = _read_uploaded_design_payload()
         if not file_bytes:
             return jsonify({"success": False, "error": "No image payload provided"}), 400
-        res = analyze_label_text_and_structure(file_bytes, use_vision=use_vision)
+        ocr_mode = (request.form.get("ocr_mode") or request.args.get("ocr_mode") or "professional").strip().lower()
+        res = analyze_label_text_and_structure(file_bytes, use_vision=use_vision, ocr_mode=ocr_mode)
         return jsonify({
             "success": True,
             "filename": filename,
@@ -4301,10 +4639,107 @@ def api_canva_ocr_detect_only():
             "image_height": res.get("image_height"),
             "regions": res.get("text_blocks", []),
             "ocr_engines_used": res.get("ocr_engines_used", []),
+            "ocr_mode": res.get("ocr_mode", ocr_mode),
             "warnings": res.get("warnings", []),
         })
     except Exception as exc:
         app.logger.error("OCR detect-only error: %s", exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/canva/ocr-jobs", methods=["POST"])
+def api_canva_ocr_jobs_submit():
+    """Submit a non-blocking OCR detection job and return an immediate 202 job handle."""
+    from flask_login import current_user
+    from services.ocr_job_service import submit_ocr_job
+
+    file_bytes, filename, use_vision = _read_uploaded_design_payload()
+    if not file_bytes:
+        return jsonify({"success": False, "error_code": "invalid_image", "error": "No image payload provided"}), 400
+    uid = getattr(current_user, "id", 0) or 0
+    ocr_mode = (request.form.get("ocr_mode") or request.args.get("ocr_mode") or "professional").strip().lower()
+    job = submit_ocr_job(file_bytes, filename or "label.png", owner_user_id=uid, use_vision=use_vision, ocr_mode=ocr_mode)
+    return jsonify(job), 202
+
+
+@app.route("/api/canva/ocr-jobs/<job_id>", methods=["GET"])
+def api_canva_ocr_jobs_status(job_id):
+    """Poll OCR job status/result with strict owner authorization."""
+    from flask_login import current_user
+    from services.ocr_job_service import get_ocr_job
+
+    uid = getattr(current_user, "id", 0) or 0
+    is_admin = bool(getattr(current_user, "is_admin_workspace_user", False))
+    info = get_ocr_job(job_id, requester_user_id=uid, is_admin=is_admin)
+    if not info:
+        return jsonify({"success": False, "error_code": "job_not_found", "error": "OCR job not found"}), 404
+    if info.get("forbidden"):
+        return jsonify({"success": False, "error_code": "forbidden", "error": "Forbidden"}), 403
+    return jsonify(info), 200
+
+
+@app.route("/api/canva/ocr-jobs/<job_id>/cancel", methods=["POST"])
+def api_canva_ocr_jobs_cancel(job_id):
+    """Cancel a queued or running OCR job."""
+    from flask_login import current_user
+    from services.ocr_job_service import cancel_ocr_job
+
+    uid = getattr(current_user, "id", 0) or 0
+    is_admin = bool(getattr(current_user, "is_admin_workspace_user", False))
+    info = cancel_ocr_job(job_id, requester_user_id=uid, is_admin=is_admin)
+    if not info:
+        return jsonify({"success": False, "error_code": "job_not_found", "error": "OCR job not found"}), 404
+    if info.get("forbidden"):
+        return jsonify({"success": False, "error_code": "forbidden", "error": "Forbidden"}), 403
+    return jsonify(info), 200
+
+
+@app.route("/api/canva/export-ocr-package", methods=["POST"])
+def api_canva_export_ocr_package():
+    """Export detected/edited OCR typography as Editable SVG, PDF, Layered PSD, JSON, TXT, CSV, or ZIP."""
+    from flask import Response
+    from services.ocr_export_service import export_ocr_package
+
+    data = request.get_json(silent=True) or {}
+    regions = data.get("regions") or []
+    width_px = max(16, int(data.get("width_px") or 1536))
+    height_px = max(16, int(data.get("height_px") or 512))
+    width_mm = float(data.get("width_mm") or 160.0)
+    height_mm = float(data.get("height_mm") or 65.0)
+    dpi = int(data.get("dpi") or 300)
+    mode = str(data.get("mode") or "ocr_only").strip().lower()
+    fmt = str(data.get("format") or "zip").strip().lower()
+    scope = str(data.get("scope") or "all").strip().lower()
+    selected_id = data.get("selected_id")
+    bg_url = data.get("background_data_url")
+    orig_ref_url = data.get("original_reference_data_url")
+    title = str(data.get("title") or "GOMZI_Label")
+
+    if not regions:
+        return jsonify({"success": False, "error": "No detected or editable text regions found to export."}), 400
+    try:
+        out_bytes, mime, dl_name = export_ocr_package(
+            raw_regions=regions,
+            width_px=width_px,
+            height_px=height_px,
+            width_mm=width_mm,
+            height_mm=height_mm,
+            dpi=dpi,
+            mode=mode,
+            fmt=fmt,
+            scope=scope,
+            selected_id=selected_id,
+            background_data_url=bg_url,
+            original_reference_data_url=orig_ref_url,
+            title=title,
+        )
+        return Response(
+            out_bytes,
+            mimetype=mime,
+            headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
+        )
+    except Exception as exc:
+        app.logger.error("OCR export error: %s", exc)
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
@@ -4332,11 +4767,68 @@ def api_canva_repair_text_region():
             width=int(round(float(data.get("width", 20)))),
             height=int(round(float(data.get("height", 12)))),
             pad_px=int(data.get("pad_px", 4)),
+            polygon=data.get("polygon"),
         )
         return jsonify(res)
     except Exception as exc:
         app.logger.error("Local text repair error: %s", exc)
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/fonts/registry", methods=["GET"])
+def api_fonts_registry():
+    from services.font_registry_service import query_fonts, get_registry_status
+    q = request.args.get("q", "")
+    category = request.args.get("category", "")
+    style = request.args.get("style", "")
+    weight = request.args.get("weight", type=int)
+    limit = min(200, request.args.get("limit", 80, type=int))
+    fonts = query_fonts(q=q, category=category, style=style, weight=weight, limit=limit)
+    for f in fonts:
+        f["url"] = f"/api/fonts/file/{f['face_id']}"
+    return jsonify({"success": True, "fonts": fonts, "status": get_registry_status()})
+
+
+@app.route("/api/fonts/file/<face_id>", methods=["GET"])
+def api_fonts_file(face_id):
+    from services.font_registry_service import get_font_by_face_id
+    rec = get_font_by_face_id(face_id)
+    if not rec or not rec.get("file_path") or not os.path.isfile(rec["file_path"]):
+        return jsonify({"error": "Font face not found"}), 404
+    if not rec.get("is_embeddable") and rec.get("source_type") not in ("google-fonts", "project", "uploaded"):
+        return jsonify({"error": "Font license restricts embedding"}), 403
+    resp = make_response(send_file(rec["file_path"]))
+    resp.headers["Cache-Control"] = "private, max-age=604800"
+    return resp
+
+
+@app.route("/api/fonts/upload", methods=["POST"])
+def api_fonts_upload():
+    from services.font_registry_service import (
+        UPLOADED_FONTS_DIR,
+        SUPPORTED_EXTS,
+        extract_font_metadata,
+        upsert_font_records,
+    )
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"success": False, "error": "No font file provided"}), 400
+    safe_name = os.path.basename(f.filename)
+    ext = os.path.splitext(safe_name)[1].lower()
+    if ext not in SUPPORTED_EXTS:
+        return jsonify({"success": False, "error": f"Unsupported font format: {ext}"}), 400
+    os.makedirs(UPLOADED_FONTS_DIR, exist_ok=True)
+    dest = os.path.join(UPLOADED_FONTS_DIR, safe_name)
+    f.save(dest)
+    recs = extract_font_metadata(dest, source_type="uploaded", license_name="user-uploaded")
+    if not recs:
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        return jsonify({"success": False, "error": "Invalid or corrupted font file"}), 400
+    upsert_font_records(recs)
+    return jsonify({"success": True, "faces": recs}), 201
 
 
 @app.route("/api/canva/convert-to-vector", methods=["POST"])
@@ -4768,6 +5260,23 @@ def api_ai_generate_artwork():
 
             if os.path.exists(out_path):
                 try:
+                    from services.results_sync_service import save_generated_image_to_results
+                    with open(out_path, "rb") as _rf:
+                        save_generated_image_to_results(
+                            _rf.read(),
+                            ext=".png",
+                            prefix="studio_ai",
+                            title=(prompt[:48] or "Design Studio AI").strip(),
+                            prompt=prompt,
+                            provider=res.get("provider", provider_id),
+                            model=res.get("model", ""),
+                            source_type="design_studio",
+                            owner_user_id=getattr(current_user, "id", 0) or 0,
+                            company_id=getattr(current_user, "company_id", None) or 0,
+                        )
+                except Exception:
+                    pass
+                try:
                     with Image.open(out_path) as pimg:
                         pw, ph = pimg.size
                     db_image = UploadedImage(
@@ -4969,5 +5478,133 @@ def api_internal_error_handler(err):
     return err
 
 
+# ---------------------------------------------------------------------------
+# V18.0 Integrated Production Pipeline Endpoints (Print Preflight, Capacity, Prompt Compiler)
+# ---------------------------------------------------------------------------
+@app.route("/api/v18/print/preflight", methods=["POST"])
+def api_v18_print_preflight():
+    from pydantic import ValidationError
+    from services.v18_pipeline_service import run_print_preflight
+
+    try:
+        report = run_print_preflight(request.get_json(silent=True) or {})
+        return jsonify({"success": True, "report": report})
+    except ValidationError as exc:
+        return jsonify({"success": False, "error": "Invalid preflight request", "details": exc.errors()}), 400
+
+
+@app.route("/api/v18/packaging/capacity", methods=["POST"])
+def api_v18_packaging_capacity():
+    from pydantic import ValidationError
+    from services.v18_pipeline_service import calculate_packaging_capacity
+
+    try:
+        result = calculate_packaging_capacity(request.get_json(silent=True) or {})
+        return jsonify({"success": True, "capacity": result})
+    except ValidationError as exc:
+        return jsonify({"success": False, "error": "Invalid capacity request", "details": exc.errors()}), 400
+
+
+@app.route("/api/v18/ai/prompt-compile", methods=["POST"])
+def api_v18_prompt_compile():
+    from pydantic import ValidationError
+    from services.v18_pipeline_service import compile_packaging_prompt
+
+    try:
+        result = compile_packaging_prompt(request.get_json(silent=True) or {})
+        return jsonify({"success": True, "prompt": result})
+    except ValidationError as exc:
+        return jsonify({"success": False, "error": "Invalid prompt compile request", "details": exc.errors()}), 400
+
+
+# ---------------------------------------------------------------------------
+# V19.0 Universal Editable SVG & PDF Import Inspector
+# ---------------------------------------------------------------------------
+@app.route("/api/v19/import/inspect", methods=["POST"])
+def api_v19_import_inspect():
+    from services.v19_editable_import_service import inspect_uploaded_artwork
+
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"success": False, "error": "Missing SVG or PDF file"}), 400
+    import_mode = (request.form.get("mode") or "NATIVE_EDITABLE").strip().upper()
+    if import_mode not in ("NATIVE_EDITABLE", "MAXIMUM_FIDELITY", "ADVANCED_RECONSTRUCTION", "ORIGINAL_PRESERVATION"):
+        import_mode = "NATIVE_EDITABLE"
+    raw = f.read()
+    if len(raw) > 50 * 1024 * 1024:
+        return jsonify({"success": False, "error": "File exceeds 50 MiB V19 import limit"}), 413
+    try:
+        doc = inspect_uploaded_artwork(raw, filename=f.filename, import_mode=import_mode)
+        return jsonify({"success": True, "document": doc})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/api/v21/capabilities", methods=["GET"])
+def api_v21_capabilities():
+    import subprocess
+    from reconstruction_engine.capability_probe import probe_system_capabilities
+    from reconstruction_engine.document_schema import CANONICAL_SCHEMA_VERSION, ObjectCapability
+
+    git_rev = "unknown"
+    try:
+        git_rev = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            text=True,
+            timeout=2,
+        ).strip()
+    except Exception:
+        pass
+
+    caps = probe_system_capabilities(force_refresh=request.args.get("refresh") == "1")
+    return jsonify({
+        "success": True,
+        "version": "21.0.0",
+        "canonical_schema_version": CANONICAL_SCHEMA_VERSION,
+        "object_capabilities": [c.value for c in ObjectCapability],
+        "git_revision": git_rev,
+        "capabilities": caps,
+        "honest_limits": {
+            "native_cdr_write": bool(caps.get("coreldraw_installed")),
+            "coreldraw_com_live": bool(caps.get("coreldraw_installed")),
+            "paddleocr_installed": bool(caps.get("ocr_engines", {}).get("paddleocr")),
+            "tesseract_installed": bool(caps.get("ocr_engines", {}).get("tesseract")),
+        },
+    })
+
+
+@app.route("/api/v22/document/inspect", methods=["POST"])
+def api_v22_document_inspect():
+    """V22 Smart Editability Inspector endpoint (PDF bboxlog + SVG + original preservation)."""
+    import tempfile
+    from reconstruction_engine.v22_document_pipeline import run_five_stage_validation
+
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"success": False, "error": "Missing file upload"}), 400
+    raw = f.read()
+    if len(raw) > 50 * 1024 * 1024:
+        return jsonify({"success": False, "error": "File exceeds 50 MiB V22 inspect limit"}), 413
+    try:
+        storage_root = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "uploads",
+            "preserved_originals",
+        )
+        os.makedirs(storage_root, exist_ok=True)
+        result = run_five_stage_validation(raw, f.filename, storage_root)
+        return jsonify({"success": True, **result})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.getenv("PORT", 5050)), debug=True)
+    use_reloader = os.getenv("FLASK_USE_RELOADER", "0") == "1"
+    app.run(
+        host="127.0.0.1",
+        port=int(os.getenv("PORT", 5050)),
+        debug=(os.getenv("FLASK_DEBUG", "0") == "1"),
+        use_reloader=use_reloader,
+        threaded=True,
+    )

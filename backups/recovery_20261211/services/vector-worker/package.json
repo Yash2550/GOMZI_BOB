@@ -1,0 +1,14 @@
+{
+  "name": "gomzi-vector-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional Node.js/TypeScript SVG normalization, scene graph & fidelity worker for GOMZI BOB",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

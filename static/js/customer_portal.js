@@ -183,7 +183,7 @@
       try {
         const res = await fetch('/api/packaging/models');
         if (res.ok) aiPkgManifest = await res.json();
-      } catch (_) {}
+      } catch (_) { }
     }
     onAiPackagingChange();
   }
@@ -364,6 +364,8 @@
         document.getElementById('wizEditBtn').disabled = false;
         showToast('Label generated!');
       }
+    } catch (err) {
+      showToast((err && err.message) || 'Network error during AI generation.', true);
     } finally {
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="sparkles" style="width:16px;height:16px;"></i><span>Generate Label</span><i data-lucide="arrow-right" style="width:16px;height:16px;"></i>';
@@ -456,7 +458,10 @@
 
   function pushUndoState() {
     if (!fabricCanvas) return;
-    undoStack.push(JSON.stringify(fabricCanvas.toJSON()));
+    const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
+      ? window.CANONICAL_CANVAS_PROPS
+      : undefined;
+    undoStack.push(JSON.stringify(fabricCanvas.toJSON(props)));
     if (undoStack.length > 25) undoStack.shift();
     redoStack = [];
     refreshLayersList();
@@ -648,7 +653,12 @@
   window.saveCustomerStudioProject = async function () {
     initEasyStudio();
     const title = document.getElementById('studioProjTitle').value.trim() || 'Untitled Design';
-    const canvasJson = fabricCanvas.toJSON();
+    const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
+      ? window.CANONICAL_CANVAS_PROPS
+      : undefined;
+    const canvasJson = (typeof window !== 'undefined' && typeof window.serializeCanvasCanonical === 'function')
+      ? window.serializeCanvasCanonical(fabricCanvas, { stripOverlays: true })
+      : fabricCanvas.toJSON(props);
     const thumb = fabricCanvas.toDataURL({ format: 'png', multiplier: 0.4 });
     let res;
     if (currentProjectId) {
@@ -676,10 +686,44 @@
 
   window.exportCustomerStudio = function (fmt) {
     initEasyStudio();
-    const dataUrl = fabricCanvas.toDataURL({ format: 'png', multiplier: 2 });
+    const normFmt = String(fmt || 'png').trim().toLowerCase();
+    const baseName = (document.getElementById('studioProjTitle')?.value || 'design').replace(/[^\w.-]+/g, '_');
     const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = (document.getElementById('studioProjTitle').value || 'design') + '.' + fmt;
+    if (normFmt === 'svg') {
+      const svgMarkup = fabricCanvas.toSVG();
+      const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      a.href = blobUrl;
+      a.download = `${baseName}.svg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+      return;
+    }
+    if (normFmt === 'json') {
+      const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
+        ? window.CANONICAL_CANVAS_PROPS
+        : undefined;
+      const jsonStr = JSON.stringify(fabricCanvas.toJSON(props), null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      a.href = blobUrl;
+      a.download = `${baseName}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+      return;
+    }
+    if (normFmt === 'jpg' || normFmt === 'jpeg') {
+      a.href = fabricCanvas.toDataURL({ format: 'jpeg', quality: 0.95, multiplier: 2 });
+      a.download = `${baseName}.jpg`;
+      a.click();
+      return;
+    }
+    if (normFmt !== 'png') {
+      showToast(`Format "${normFmt.toUpperCase()}" requires server vector/print export; use Export Package.`, true);
+      return;
+    }
+    a.href = fabricCanvas.toDataURL({ format: 'png', multiplier: 2 });
+    a.download = `${baseName}.png`;
     a.click();
   };
 
@@ -745,31 +789,116 @@
     openProjectInStudio(data.project.id);
   };
 
-  // ---------------- 5 & 6. My Designs & My Projects ----------------
+  // ---------------- 5. Unified My Designs (Saved + CDR Library) ----------------
+  let _myDesignsCache = { saved_designs: [], cdr_templates: [], counts: {} };
+  let _activeDesignTab = 'all';
+
+  window.setDesignFilterTab = function (tab) {
+    _activeDesignTab = tab || 'all';
+    document.querySelectorAll('#myDesignsTabs .design-tab-btn').forEach((btn) => {
+      const active = btn.getAttribute('data-dtab') === _activeDesignTab;
+      btn.className = (active ? 'btn-lime-primary' : 'btn-soft-outline') + ' design-tab-btn';
+    });
+    renderUnifiedDesignsGrid();
+  };
+
   window.loadCustomerProjects = async function () {
-    const status = document.getElementById('projStatusFilter') ? document.getElementById('projStatusFilter').value : '';
-    const res = await fetch('/api/customer/projects' + (status ? '?status=' + encodeURIComponent(status) : ''));
+    const res = await fetch('/api/customer/my-designs');
     if (!res.ok) return;
-    const data = await res.json();
-    const list = data.projects || [];
-    const html = list.length ? list.map((p) => `
-      <div class="p-card">
-        ${p.thumbnail ? `<img src="${p.thumbnail}" alt="${p.title}" style="width:100%;height:120px;object-fit:cover;border-radius:10px;margin-bottom:10px;border:1px solid var(--c-border);" />` : ''}
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong style="font-size:14px;">${p.title}</strong>
-          <span class="status-badge">${p.status}</span>
+    _myDesignsCache = await res.json();
+    const c = _myDesignsCache.counts || {};
+    const setC = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = `(${v ?? 0})`; };
+    setC('dCountAll', c.all);
+    setC('dCountSaved', c.saved);
+    setC('dCountCdr', c.cdr_library);
+    setC('dCountAi', c.ai_generated);
+    setC('dCountDrafts', c.drafts);
+    setC('dCountApproved', c.approved);
+    setC('dCountArchived', c.archived);
+    renderUnifiedDesignsGrid();
+  };
+
+  window.renderUnifiedDesignsGrid = function () {
+    const grid = document.getElementById('designsGrid');
+    if (!grid) return;
+    const q = (document.getElementById('myDesignsSearch')?.value || '').trim().toLowerCase();
+    const sortBy = document.getElementById('myDesignsSort')?.value || 'newest';
+
+    const saved = (_myDesignsCache.saved_designs || []).map((p) => ({
+      kind: 'saved',
+      id: p.id,
+      title: p.title || 'Untitled Design',
+      subtitle: `${p.packaging_type || 'Label'} · v${p.version_count || 1}`,
+      meta: p.updated_at || '',
+      status: p.status || 'Draft',
+      source_type: p.source_type || 'manual',
+      thumb: p.thumbnail || '',
+      raw: p,
+    }));
+    const tpls = (_myDesignsCache.cdr_templates || []).map((t) => ({
+      kind: 'cdr',
+      id: t.id,
+      title: t.title || t.original_filename || 'CDR Template',
+      subtitle: `${t.category || 'Supplement'} · ${t.packaging_type || 'Label'} · ${t.dimensions || ''}`,
+      meta: t.editability_status === 'vector_editable' ? 'Vector Editable' : (t.conversion_status || 'Ready'),
+      status: 'CDR Template',
+      source_type: 'cdr_template',
+      thumb: t.thumbnail_url || t.preview_url || '',
+      raw: t,
+    }));
+
+    let items = [];
+    if (_activeDesignTab === 'all') {
+      items = [...saved.filter((x) => x.status !== 'Archived'), ...tpls];
+    } else if (_activeDesignTab === 'saved') {
+      items = saved.filter((x) => x.status !== 'Archived');
+    } else if (_activeDesignTab === 'cdr') {
+      items = tpls;
+    } else if (_activeDesignTab === 'ai') {
+      items = saved.filter((x) => x.status !== 'Archived' && x.source_type === 'ai_generated');
+    } else if (_activeDesignTab === 'drafts') {
+      items = saved.filter((x) => ['Draft', 'In Design'].includes(x.status));
+    } else if (_activeDesignTab === 'approved') {
+      items = saved.filter((x) => ['Approved', 'Completed'].includes(x.status));
+    } else if (_activeDesignTab === 'archived') {
+      items = saved.filter((x) => x.status === 'Archived');
+    }
+
+    if (q) {
+      items = items.filter((it) =>
+        it.title.toLowerCase().includes(q) ||
+        it.subtitle.toLowerCase().includes(q) ||
+        (it.raw.original_filename || '').toLowerCase().includes(q)
+      );
+    }
+    if (sortBy === 'name') {
+      items.sort((a, b) => a.title.localeCompare(b.title));
+    }
+
+    grid.innerHTML = items.length ? items.map((it) => `
+      <div class="p-card" style="display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div style="height:145px;background:#F4F6F0;border:1px solid var(--c-border);border-radius:10px;margin-bottom:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:6px;">
+            ${it.thumb
+        ? `<img src="${it.thumb}" alt="${it.title}" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" />`
+        : `<span style="font-size:12px;color:var(--c-muted);">No preview yet</span>`}
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px;">
+            <strong style="font-size:14px;line-height:1.3;">${it.title}</strong>
+            <span class="status-badge" style="flex-shrink:0;${it.kind === 'cdr' ? 'background:#E5F4C8;color:#233020;' : ''}">${it.status}</span>
+          </div>
+          <div style="font-size:12px;color:var(--c-muted);margin-bottom:12px;">${it.subtitle}${it.meta ? ' · ' + it.meta : ''}</div>
         </div>
-        <div style="font-size:12px;color:var(--c-muted);margin-bottom:12px;">${p.packaging_type} · v${p.version_count || 1} · ${p.updated_at}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn-lime-primary" style="padding:6px 12px;font-size:12px;" onclick="openProjectInStudio('${p.id}')">Edit</button>
-          <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick="duplicateCustProject('${p.id}')">Duplicate</button>
-          <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick="archiveCustProject('${p.id}')">Archive</button>
+          ${it.kind === 'saved'
+        ? `<button type="button" class="btn-lime-primary" style="flex:1;padding:6px 10px;font-size:12px;" onclick="openProjectInStudio('${it.id}')">Edit Design</button>
+               <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick="duplicateCustProject('${it.id}')">Duplicate</button>
+               <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick="archiveCustProject('${it.id}')">Archive</button>`
+        : `<button type="button" class="btn-lime-primary" style="flex:1;padding:6px 10px;font-size:12px;" onclick="useCustomerTemplate(${it.id})">Edit Design</button>
+               <button type="button" class="btn-soft-outline" style="padding:6px 10px;font-size:12px;" onclick='previewCustomerTemplate(${JSON.stringify(it.raw).replace(/'/g, "&#39;")})'>Preview</button>`}
         </div>
       </div>
-    `).join('') : '<div class="p-card">No projects found.</div>';
-
-    if (document.getElementById('projectsListContainer')) document.getElementById('projectsListContainer').innerHTML = html;
-    if (document.getElementById('designsGrid')) document.getElementById('designsGrid').innerHTML = html;
+    `).join('') : '<div class="p-card">No designs match this filter.</div>';
   };
 
   window.duplicateCustProject = async function (id) {
@@ -795,6 +924,9 @@
     } else if (typeof resizeThreeViewport === 'function') {
       resizeThreeViewport();
     }
+    requestAnimationFrame(() => {
+      if (typeof resizeThreeViewport === 'function') resizeThreeViewport();
+    });
     await populateCustomerMockupProjects();
   }
 
@@ -830,15 +962,29 @@
     const data = await res.json();
     const proj = data.project || {};
 
-    const imgSrc = proj.thumbnail || (proj.canvas_json && (proj.canvas_json.backgroundImageUrl || proj.canvas_json.svgUrl)) || '';
-    if (imgSrc) {
-      if (thumb) thumb.src = imgSrc;
+    let cj = proj.canvas_json;
+    if (typeof cj === 'string') {
+      try { cj = JSON.parse(cj); } catch (_) { cj = {}; }
+    }
+    cj = cj || {};
+    if (proj.mockup_config && typeof proj.mockup_config === 'object') {
+      const mc = proj.mockup_config;
+      if (mc.body_color && typeof setCustBodyColor === 'function') setCustBodyColor(mc.body_color);
+      if (mc.lid_color && typeof setCustLidColor === 'function') setCustLidColor(mc.lid_color);
+      if (mc.category && typeof select3DCategory === 'function') {
+        select3DCategory(mc.category, mc.preset || null);
+      }
+    }
+    window._externalLabelSvgUrl = cj.svgUrl || '';
+    const imgSrc = proj.thumbnail || cj.backgroundImageUrl || cj.svgUrl || '';
+    if (imgSrc || window._externalLabelSvgUrl) {
+      if (thumb) thumb.src = imgSrc || window._externalLabelSvgUrl;
       window._externalLabelDataUrl = imgSrc;
-      if (badge) badge.textContent = 'Label Synced · v' + (proj.version_count || 1);
+      if (badge) badge.textContent = (window._externalLabelSvgUrl ? 'Vector SVG Synced · v' : 'Label Synced · v') + (proj.version_count || 1);
       if (typeof updateThreeLabelTextureFromCanvas === 'function') {
         updateThreeLabelTextureFromCanvas(true);
       }
-    } else if (proj.canvas_json && proj.canvas_json.objects && proj.canvas_json.objects.length) {
+    } else if (cj.objects && cj.objects.length) {
       initEasyStudio();
       fabricCanvas.loadFromJSON(proj.canvas_json, () => {
         fabricCanvas.renderAll();
@@ -887,30 +1033,44 @@
     if (btn) btn.classList.add('active');
   };
 
+  let _inSetCustBodyColor = false;
   window.setCustBodyColor = function (hex, btn) {
-    const up = (hex || '#181A1C').toUpperCase();
-    const picker = document.getElementById('threeBodyColorPicker');
-    if (picker) {
-      picker.value = hex;
-      picker.dispatchEvent(new Event('input', { bubbles: true }));
+    if (_inSetCustBodyColor) return;
+    _inSetCustBodyColor = true;
+    try {
+      const up = (hex || '#181A1C').toUpperCase();
+      const picker = document.getElementById('threeBodyColorPicker');
+      if (picker) {
+        picker.value = hex;
+        picker.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const lbl = document.getElementById('bodyColorHexLabel');
+      if (lbl) lbl.textContent = up;
+      document.querySelectorAll('#bodySwatchRow .swatch-dot').forEach((d) => d.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    } finally {
+      _inSetCustBodyColor = false;
     }
-    const lbl = document.getElementById('bodyColorHexLabel');
-    if (lbl) lbl.textContent = up;
-    document.querySelectorAll('#bodySwatchRow .swatch-dot').forEach((d) => d.classList.remove('active'));
-    if (btn) btn.classList.add('active');
   };
 
+  let _inSetCustLidColor = false;
   window.setCustLidColor = function (hex, btn) {
-    const up = (hex || '#141618').toUpperCase();
-    const picker = document.getElementById('threeLidColorPicker');
-    if (picker) {
-      picker.value = hex;
-      picker.dispatchEvent(new Event('input', { bubbles: true }));
+    if (_inSetCustLidColor) return;
+    _inSetCustLidColor = true;
+    try {
+      const up = (hex || '#141618').toUpperCase();
+      const picker = document.getElementById('threeLidColorPicker');
+      if (picker) {
+        picker.value = hex;
+        picker.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const lbl = document.getElementById('lidColorHexLabel');
+      if (lbl) lbl.textContent = up;
+      document.querySelectorAll('#lidSwatchRow .swatch-dot').forEach((d) => d.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    } finally {
+      _inSetCustLidColor = false;
     }
-    const lbl = document.getElementById('lidColorHexLabel');
-    if (lbl) lbl.textContent = up;
-    document.querySelectorAll('#lidSwatchRow .swatch-dot').forEach((d) => d.classList.remove('active'));
-    if (btn) btn.classList.add('active');
   };
 
   window.setCustStudioBg = function (val) {
@@ -963,7 +1123,12 @@
         },
       }),
     });
-    if (res.ok) showToast('3D mockup configuration saved to project');
+    if (res.ok) {
+      showToast('3D mockup configuration saved to project');
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || 'Failed to save 3D mockup configuration', true);
+    }
   };
 
   // ---------------- 8. Brand Kit ----------------
@@ -994,7 +1159,12 @@
         guidelines: document.getElementById('bkGuidelines').value,
       }),
     });
-    if (res.ok) showToast('Brand Kit saved');
+    if (res.ok) {
+      showToast('Brand Kit saved');
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || 'Failed to save Brand Kit', true);
+    }
   };
 
   // ---------------- 9. Designer Support ----------------

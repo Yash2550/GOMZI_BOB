@@ -15,27 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="/static/css/customer_portal.css?v=2.0" />
-  <script>
-    (function () {
-      const origFetch = window.fetch;
-      window.fetch = function (input, init) {
-        const opts = Object.assign({}, init || {});
-        const method = (opts.method || 'GET').toUpperCase();
-        const url = typeof input === 'string' ? input : (input && input.url) || '';
-        const isSameOrigin = !url || url.startsWith('/') || url.startsWith(window.location.origin);
-        if (isSameOrigin && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-          const meta = document.querySelector('meta[name="csrf-token"]');
-          const token = meta ? meta.getAttribute('content') : '';
-          if (token) {
-            const headers = new Headers(opts.headers || {});
-            if (!headers.has('X-CSRFToken')) headers.set('X-CSRFToken', token);
-            opts.headers = headers;
-          }
-        }
-        return origFetch.call(this, input, opts);
-      };
-    })();
-  </script>
+  <script src="/static/js/api_client.js?v=1.0"></script>
 </head>
 <body>
   <div class="portal-shell">
@@ -43,7 +23,7 @@
     <aside class="portal-sidebar" id="customerSidebar">
       <div>
         <div class="sidebar-top">
-          <img src="/static/assets/gomzi_logo.svg" onerror="this.src='/static/assets/gomzi_logo.png'" alt="GOMZI" class="sidebar-logo" />
+          <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.src='/static/assets/gomzi_logo.svg'" alt="GOMZI Life Science LLP" class="sidebar-logo" />
           <div class="brand-meta">
             <span class="brand-name">GOMZI BOB PRO<sup>®</sup></span>
             <span class="brand-tag">Customer Portal</span>
@@ -52,11 +32,10 @@
 
         <nav class="portal-nav" aria-label="Customer Navigation">
           <button type="button" class="portal-nav-btn" data-cview="dashboard" onclick="switchCustomerView('dashboard')"><i data-lucide="home" style="width:17px;height:17px;"></i><span class="nav-label">Home</span></button>
-          <button type="button" class="portal-nav-btn" data-cview="create-design" onclick="switchCustomerView('create-design')"><i data-lucide="sparkles" style="width:17px;height:17px;"></i><span class="nav-label">Create Design</span></button>
-          <button type="button" class="portal-nav-btn" data-cview="studio" onclick="window.location.href='/customer/studio'"><i data-lucide="pen-tool" style="width:17px;height:17px;"></i><span class="nav-label">Design Studio</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="create-design" onclick="window.location.href='/ai-design-generator'"><i data-lucide="sparkles" style="width:17px;height:17px;"></i><span class="nav-label">AI Design Generator</span></button>
+          <button type="button" class="portal-nav-btn" data-cview="studio" onclick="window.location.href='/design-studio'"><i data-lucide="pen-tool" style="width:17px;height:17px;"></i><span class="nav-label">Design Studio</span></button>
           <button type="button" class="portal-nav-btn" data-cview="templates" onclick="switchCustomerView('templates')"><i data-lucide="layout-template" style="width:17px;height:17px;"></i><span class="nav-label">Templates</span></button>
           <button type="button" class="portal-nav-btn" data-cview="designs" onclick="switchCustomerView('designs')"><i data-lucide="layers" style="width:17px;height:17px;"></i><span class="nav-label">My Designs</span></button>
-          <button type="button" class="portal-nav-btn" data-cview="projects" onclick="switchCustomerView('projects')"><i data-lucide="folder-kanban" style="width:17px;height:17px;"></i><span class="nav-label">My Projects</span></button>
           <button type="button" class="portal-nav-btn" data-cview="mockups" onclick="switchCustomerView('mockups')"><i data-lucide="box" style="width:17px;height:17px;"></i><span class="nav-label">3D Mockups</span></button>
           <button type="button" class="portal-nav-btn" data-cview="brand-kit" onclick="switchCustomerView('brand-kit')"><i data-lucide="palette" style="width:17px;height:17px;"></i><span class="nav-label">Brand Kit</span></button>
           <button type="button" class="portal-nav-btn" data-cview="support" onclick="switchCustomerView('support')"><i data-lucide="message-square" style="width:17px;height:17px;"></i><span class="nav-label">Designer Support</span></button>
@@ -488,21 +467,34 @@
           </div>
         </section>
 
-        <!-- 5. MY DESIGNS & 6. MY PROJECTS -->
+        <!-- 5. UNIFIED MY DESIGNS (Saved Designs + CDR Library) -->
         <section id="cview-designs" class="view-section">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h2 style="margin:0;font-size:18px;font-weight:700;">My Designs</h2>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:12px;">
+            <div>
+              <h2 style="margin:0;font-size:20px;font-weight:700;">My Designs</h2>
+              <p style="margin:4px 0 0;font-size:13px;color:var(--c-muted);">Manage and edit all your saved packaging designs and CDR library templates.</p>
+            </div>
             <button type="button" class="btn-lime-primary" onclick="switchCustomerView('create-design')">+ New Design</button>
           </div>
-          <div id="designsGrid" class="grid-3"></div>
-        </section>
-
-        <section id="cview-projects" class="view-section">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-            <h2 style="margin:0;font-size:18px;font-weight:700;">My Projects</h2>
-            <select id="projStatusFilter" class="p-select" style="width:190px;" onchange="loadCustomerProjects()"><option value="">Active Projects</option><option>Draft</option><option>In Design</option><option>Pending Approval</option><option>Revision Requested</option><option>Approved</option><option>Completed</option><option>Archived</option></select>
+          <div class="p-card" style="padding:12px 14px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div id="myDesignsTabs" style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn-lime-primary design-tab-btn" data-dtab="all" onclick="setDesignFilterTab('all')" style="padding:6px 12px;font-size:12.5px;">All Designs <span id="dCountAll">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="saved" onclick="setDesignFilterTab('saved')" style="padding:6px 12px;font-size:12.5px;">Saved Designs <span id="dCountSaved">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="cdr" onclick="setDesignFilterTab('cdr')" style="padding:6px 12px;font-size:12.5px;">CDR Library <span id="dCountCdr">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="ai" onclick="setDesignFilterTab('ai')" style="padding:6px 12px;font-size:12.5px;">AI Generated <span id="dCountAi">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="drafts" onclick="setDesignFilterTab('drafts')" style="padding:6px 12px;font-size:12.5px;">Drafts <span id="dCountDrafts">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="approved" onclick="setDesignFilterTab('approved')" style="padding:6px 12px;font-size:12.5px;">Approved <span id="dCountApproved">(0)</span></button>
+              <button type="button" class="btn-soft-outline design-tab-btn" data-dtab="archived" onclick="setDesignFilterTab('archived')" style="padding:6px 12px;font-size:12.5px;">Archived <span id="dCountArchived">(0)</span></button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="myDesignsSearch" type="search" class="p-input" placeholder="Search your designs..." style="width:210px;padding:6px 10px;font-size:12.5px;" oninput="renderUnifiedDesignsGrid()" />
+              <select id="myDesignsSort" class="p-select" style="width:140px;padding:6px 8px;font-size:12.5px;" onchange="renderUnifiedDesignsGrid()">
+                <option value="newest">Newest First</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            </div>
           </div>
-          <div id="projectsListContainer" class="grid-3"></div>
+          <div id="designsGrid" class="grid-3"></div>
         </section>
 
         <!-- 7. 3D MOCKUPS (Shared Professional studio_3d.js Engine) -->
@@ -519,7 +511,23 @@
                 </div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="custMockupStyleSelect" class="p-select" style="padding:6px 9px;font-size:12px;" onchange="if(typeof setThreePackagingStyle==='function') setThreePackagingStyle(this.value);" title="Jar Geometry Style">
+                <option value="auto" selected>Profile Style (Auto)</option>
+                <option value="broad_shoulder">Broad-Shoulder Tub</option>
+                <option value="short_wide_tub">Short Wide-Mouth Tub</option>
+                <option value="tall_cylindrical">Tall Cylindrical Jar</option>
+                <option value="straight_body">Straight-Body Jar</option>
+                <option value="handle_jar">Large Handle Jar</option>
+              </select>
+              <select id="custMockupQualitySelect" class="p-select" style="padding:6px 9px;font-size:12px;" onchange="if(typeof setThreeQualityMode==='function') setThreeQualityMode(this.value);" title="3D Texture Resolution">
+                <option value="auto" selected>Auto Quality</option>
+                <option value="performance">Performance (2K)</option>
+                <option value="hd">Standard HD (4K)</option>
+                <option value="ultra">Ultra HD (8K)</option>
+              </select>
+              <button type="button" class="btn-soft-outline" style="padding:7px 11px;font-size:12px;" onclick="if(typeof inspectThreeLabelCloseUp==='function') inspectThreeLabelCloseUp();">Inspect Label</button>
+              <button type="button" class="btn-soft-outline" style="padding:7px 11px;font-size:12px;" onclick="if(typeof toggleThreeAccurateColorMode==='function') toggleThreeAccurateColorMode(this);">Accurate Color</button>
               <button type="button" class="btn-soft-outline" style="padding:7px 12px;font-size:12.5px;" onclick="if(document.getElementById('custMockupProjectSelect').value){openProjectInStudio(document.getElementById('custMockupProjectSelect').value);}else{switchCustomerView('studio');}">Edit Label</button>
               <label class="btn-soft-outline" style="padding:7px 12px;font-size:12.5px;cursor:pointer;">
                 <i data-lucide="upload" style="width:14px;height:14px;"></i> Upload Label
@@ -570,11 +578,24 @@
 
               <select id="threeSelectCategory" style="display:none;"></select>
 
+              <button type="button" id="openMockupSelectorBtn" class="btn-olive-outline" style="width:100%;font-size:12px;padding:8px 10px;display:flex;align-items:center;justify-content:center;gap:6px;" onclick="if(typeof openMockupSelectorModal==='function') openMockupSelectorModal();">
+                <i data-lucide="box" style="width:14px;height:14px;"></i> Select 3D Mockup Gallery
+              </button>
+
               <div style="border-top:1px solid var(--c-border);padding-top:10px;">
                 <label class="p-label">Capacity &amp; Size</label>
                 <select id="threeSelectPreset" class="p-select" style="margin-bottom:8px;"></select>
                 <label class="p-label">Material Finish</label>
                 <select id="threeSelectMaterialFinish" class="p-select"></select>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;">
+                  <label class="btn-olive-outline" style="font-size:11px;padding:6px 8px;text-align:center;cursor:pointer;margin:0;" title="Upload independent back panel artwork for pouches, sachets & cartons">
+                    Back Artwork
+                    <input type="file" id="threeBackArtworkInput" accept="image/*" style="display:none;" onchange="if(this.files&&this.files[0]){const r=new FileReader();r.onload=e=>window.GomziDigitalTwinRegistry&&window.GomziDigitalTwinRegistry.applyIndependentBackArtwork(e.target.result);r.readAsDataURL(this.files[0]);}" />
+                  </label>
+                  <button type="button" id="threeLineupCompareBtn" class="btn-olive-outline" style="font-size:11px;padding:6px 8px;" onclick="if(window.GomziDigitalTwinRegistry) window.GomziDigitalTwinRegistry.renderActualSizeComparisonLineup(['twin_bluegreen_rpj300','twin_pranil_bpj1000','twin_pranil_bpj2000']);">
+                    Size Lineup
+                  </button>
+                </div>
               </div>
 
               <div style="border-top:1px solid var(--c-border);padding-top:10px;display:flex;flex-direction:column;gap:10px;">
@@ -755,8 +776,42 @@
     </div>
   </div>
 
+  <div id="mockupSelectorModal" style="display:none;position:fixed;inset:0;z-index:10040;background:rgba(17,24,39,0.52);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px;">
+    <div style="background:#FFFFFF;border:1px solid #DDE3DC;border-radius:16px;width:min(1140px,96vw);height:min(760px,90vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,0.22);">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #E5EAE3;background:#F7FAF3;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="width:32px;height:32px;border-radius:8px;background:#749B3D;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;">3D</span>
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#202820;">Select 3D Packaging Mockup</div>
+            <div style="font-size:11.5px;color:#68736D;">Live GLB previews · Switch packaging without re-uploading your label</div>
+          </div>
+        </div>
+        <button type="button" id="closeMockupSelectorBtn" class="btn-olive-outline" style="padding:6px 12px;" onclick="if(typeof closeMockupSelectorModal==='function') closeMockupSelectorModal();">Close</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-bottom:1px solid #EEF2EA;background:#FAFCF8;align-items:center;">
+        <input type="text" id="mockupSearchInput" placeholder="Search packaging models (e.g. Creatine 250g, Pouch, Bottle, Carton)..." style="flex:1;min-width:220px;padding:8px 12px;border:1px solid #D3DBD0;border-radius:8px;font-size:12.5px;" />
+        <select id="mockupCapacityFilter" style="padding:8px 10px;border:1px solid #D3DBD0;border-radius:8px;font-size:12px;background:#fff;">
+          <option value="all">All Capacities</option>
+        </select>
+        <div id="mockupCategoryFilterBar" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+      <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 290px;">
+        <div id="mockupSelectorGrid" style="overflow-y:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px;align-content:start;background:#F4F6F2;"></div>
+        <div id="mockupSelectorDetails" style="border-left:1px solid #E5EAE3;padding:16px;background:#FFFFFF;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:13px;font-weight:700;color:#202820;">Model Details</div>
+          <div style="font-size:12px;color:#68736D;">Select any packaging model card to inspect its physical dimensions, printable label area, and apply it to your current label.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>window.CUSTOMER_INITIAL_VIEW = {{ initial_view | tojson }};</script>
-  <script src="/static/js/studio_3d.js?v=4.0"></script>
+  <script src="/static/js/flexible_packaging_engine.js?v=13.0"></script>
+  <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
+  <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
+  <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
+  <script src="/static/js/gomzi_3d_core.js?v=16.0"></script>
+  <script src="/static/js/studio_3d.js?v=13.0"></script>
   <script src="/static/js/customer_portal.js?v=3.0"></script>
 </body>
 </html>

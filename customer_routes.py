@@ -94,11 +94,13 @@ def customer_corel_studio():
 @customer_bp.route("/customer/<section>")
 @customer_portal_required
 def customer_portal(section="dashboard"):
+    if request.path == "/customer/projects" or section == "projects":
+        return redirect("/customer/designs", code=302)
     if request.path == "/customer/home" or section == "home":
         section = "dashboard"
     valid_sections = {
         "dashboard", "home", "create-design", "studio", "templates", "designs",
-        "projects", "mockups", "brand-kit", "support", "approvals",
+        "mockups", "brand-kit", "support", "approvals",
         "downloads", "settings",
     }
     view = section if section in valid_sections else "dashboard"
@@ -165,6 +167,36 @@ def api_customer_dashboard():
 # ---------------------------------------------------------------------------
 # Customer Projects & Design Versions (Tenant-Isolated)
 # ---------------------------------------------------------------------------
+
+@customer_bp.route("/api/customer/my-designs", methods=["GET"])
+@customer_portal_required
+def api_customer_my_designs():
+    """Unified My Designs payload: tenant saved designs + published CDR library templates."""
+    cid = _ensure_customer_company(current_user)
+    projs = (
+        SavedProject.query.filter_by(company_id=cid)
+        .order_by(SavedProject.updated_at.desc())
+        .all()
+    )
+    tpls = (
+        TemplateItem.query.filter_by(is_active=True, publication_status="published")
+        .order_by(TemplateItem.id.desc())
+        .all()
+    )
+    saved_list = [p.to_dict(include_canvas=False) for p in projs]
+    tpl_list = [t.to_dict(include_canvas=False) for t in tpls]
+    non_archived = [p for p in saved_list if p.get("status") != "Archived"]
+    counts = {
+        "all": len(non_archived) + len(tpl_list),
+        "saved": len(non_archived),
+        "cdr_library": len(tpl_list),
+        "ai_generated": sum(1 for p in non_archived if (p.get("source_type") or "") == "ai_generated"),
+        "drafts": sum(1 for p in non_archived if p.get("status") in ("Draft", "In Design")),
+        "approved": sum(1 for p in non_archived if p.get("status") in ("Approved", "Completed")),
+        "archived": sum(1 for p in saved_list if p.get("status") == "Archived"),
+    }
+    return jsonify({"saved_designs": saved_list, "cdr_templates": tpl_list, "counts": counts}), 200
+
 
 @customer_bp.route("/api/customer/projects", methods=["GET"])
 @customer_portal_required
@@ -269,15 +301,35 @@ def api_customer_update_project(proj_id):
         proj.thumbnail = data["thumbnail"] or ""
 
     if "canvas_json" in data:
+        from services.canonical_document import strip_temporary_overlays
+
         canvas_obj = data["canvas_json"]
+        if isinstance(canvas_obj, str):
+            try:
+                canvas_obj = json.loads(canvas_obj)
+            except Exception:
+                canvas_obj = {}
+        if isinstance(canvas_obj, dict):
+            canvas_obj = strip_temporary_overlays(canvas_obj)
         canvas_str = json.dumps(canvas_obj) if isinstance(canvas_obj, dict) else str(canvas_obj or "{}")
-        proj.canvas_json = canvas_str
 
         latest_v = (
             DesignVersion.query.filter_by(project_id=proj.id)
             .order_by(DesignVersion.version_number.desc())
             .first()
         )
+        expected_version = data.get("expected_version")
+        if expected_version is not None and latest_v is not None:
+            try:
+                if int(expected_version) != int(latest_v.version_number):
+                    return jsonify({
+                        "error": "Version conflict: a newer revision was saved elsewhere.",
+                        "current_version": latest_v.version_number,
+                    }), 409
+            except (TypeError, ValueError):
+                return jsonify({"error": "Invalid expected_version."}), 400
+
+        proj.canvas_json = canvas_str
         # Preserve approved versions as immutable: create a new version if approved or requested
         if not latest_v or latest_v.is_immutable or latest_v.is_approved or data.get("create_version"):
             next_num = (latest_v.version_number + 1) if latest_v else 1
@@ -414,6 +466,18 @@ def api_customer_approve_design(proj_id):
         .order_by(DesignVersion.version_number.desc())
         .first()
     )
+    req_version_id = data.get("version_id")
+    req_version_num = data.get("version_number")
+    if req_version_id is not None and latest_v and int(req_version_id) != int(latest_v.id):
+        return jsonify({
+            "error": "Approval version mismatch: artwork changed since review.",
+            "latest_version_id": latest_v.id,
+        }), 409
+    if req_version_num is not None and latest_v and int(req_version_num) != int(latest_v.version_number):
+        return jsonify({
+            "error": "Approval version mismatch: artwork changed since review.",
+            "latest_version_number": latest_v.version_number,
+        }), 409
     if latest_v:
         latest_v.is_approved = True
         latest_v.is_immutable = True
@@ -495,6 +559,21 @@ def api_customer_use_template(tpl_id):
     cid = _ensure_customer_company(current_user)
     new_id = f"proj_{uuid.uuid4().hex[:12]}"
     thumb_val = f"/api/templates/assets/{tpl.id}/preview" if tpl.preview_path else (tpl.thumbnail or "")
+    import json as _json
+    try:
+        cloned_cj = _json.loads(tpl.canvas_json) if tpl.canvas_json else {}
+    except Exception:
+        cloned_cj = {}
+    if isinstance(cloned_cj, dict):
+        cloned_cj["sourceTemplateId"] = tpl.id
+        cloned_cj["sourceHash"] = tpl.file_hash or ""
+        cloned_cj["editabilityStatus"] = tpl.editability_status or ""
+        if tpl.width_mm:
+            cloned_cj.setdefault("physicalWidthMm", float(tpl.width_mm))
+        if tpl.height_mm:
+            cloned_cj.setdefault("physicalHeightMm", float(tpl.height_mm))
+    cloned_cj_str = _json.dumps(cloned_cj)
+
     proj = SavedProject(
         id=new_id,
         title=f"{tpl.title}",
@@ -502,7 +581,7 @@ def api_customer_use_template(tpl_id):
         container=f"{tpl.packaging_type} · {tpl.dimensions}",
         brand_name=current_user.company_name or "My Brand",
         container_color=tpl.color_tag or "#18181b",
-        canvas_json=tpl.canvas_json,
+        canvas_json=cloned_cj_str,
         thumbnail=thumb_val,
         company_id=cid,
         user_id=current_user.id,
@@ -517,7 +596,7 @@ def api_customer_use_template(tpl_id):
         project_id=new_id,
         version_number=1,
         created_by_user_id=current_user.id,
-        canvas_json=tpl.canvas_json,
+        canvas_json=cloned_cj_str,
         thumbnail=thumb_val,
         notes=f"Created from template: {tpl.title}",
     ))
@@ -654,6 +733,13 @@ def api_customer_record_download():
         .order_by(DesignVersion.version_number.desc())
         .first()
     )
+    req_version_id = data.get("version_id")
+    is_verified_approved = bool(
+        latest_v
+        and latest_v.is_approved
+        and proj.status in ("Approved", "Completed")
+        and (req_version_id is None or int(req_version_id) == int(latest_v.id))
+    )
     ef = ExportFile(
         project_id=proj.id,
         version_id=latest_v.id if latest_v else None,
@@ -661,7 +747,7 @@ def api_customer_record_download():
         file_format=fmt,
         file_path=file_path,
         file_size=file_size,
-        is_approved_release=bool(proj.status in ("Approved", "Completed")),
+        is_approved_release=is_verified_approved,
     )
     db.session.add(ef)
     db.session.commit()

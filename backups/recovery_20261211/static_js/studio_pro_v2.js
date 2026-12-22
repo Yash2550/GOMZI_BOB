@@ -1,0 +1,1360 @@
+/* ============================================================================
+   GOMZI BOB PRO v2.0 — CorelDRAW-Inspired Professional Studio Engine
+   Connects Menu Bar, Standard Toolbar, Context Property Bar, Design Toolbox,
+   Color Palettes, Objects|Layers|Pages Inspector, Multi-Page Nav, Status Bar,
+   and Keyboard Shortcuts to the existing Fabric.js & Flask studio engines.
+   ============================================================================ */
+
+(function () {
+  'use strict';
+
+  const DPI = 96;
+  const UNIT_TO_PX = {
+    px: 1,
+    mm: DPI / 25.4,
+    cm: DPI / 2.54,
+    in: DPI,
+    pt: DPI / 72,
+  };
+
+  const PALETTE_COLORS = [
+    'none', '#000000', '#333333', '#666666', '#999999', '#CCCCCC', '#FFFFFF',
+    '#142D19', '#2E5A36', '#788D43', '#9EB65D', '#E2EDAC',
+    '#D62828', '#E63946', '#F77F00', '#FCBF49', '#EAE2B7',
+    '#003049', '#0077B6', '#00B4D8', '#90E0EF',
+    '#4A148C', '#7B2CBF', '#C77DFF', '#E0AAFF',
+    '#6D4C41', '#A1887F', '#FF4D6D', '#2EC4B6'
+  ];
+
+  const state = {
+    initialized: false,
+    activeTool: 'pick',
+    unit: 'px',
+    activeFill: '#788D43',
+    activeStroke: '#142D19',
+    clipboardJson: null,
+    gridEnabled: false,
+    snapEnabled: true,
+    inspectorTab: 'objects',
+    pages: [{ name: 'Page 1', json: null }],
+    currentPageIdx: 0,
+    isDrawingShape: false,
+    drawStart: null,
+    tempShape: null,
+    isPanning: false,
+    panStart: null,
+    nudgePx: 5,
+  };
+
+  function getCanvas() {
+    return typeof canvaCanvas !== 'undefined' && canvaCanvas ? canvaCanvas : null;
+  }
+
+  function notify(msg) {
+    if (typeof showToast === 'function') {
+      showToast(msg);
+    }
+  }
+
+  function toUnit(px, unit) {
+    const factor = UNIT_TO_PX[unit] || 1;
+    const val = px / factor;
+    return unit === 'px' ? Math.round(val) : Number(val.toFixed(2));
+  }
+
+  function fromUnit(val, unit) {
+    const factor = UNIT_TO_PX[unit] || 1;
+    return Number(val) * factor;
+  }
+
+  function normalizeHex(color) {
+    if (!color || typeof color !== 'string') return '#788D43';
+    if (color.startsWith('#') && (color.length === 7 || color.length === 4)) {
+      if (color.length === 4) {
+        return '#' + color[1] + color[1] + color[2] + color[2] + color[3] + color[3];
+      }
+      return color;
+    }
+    const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (!m) return '#788D43';
+    const hex = [m[1], m[2], m[3]].map(v => Number(v).toString(16).padStart(2, '0')).join('');
+    return '#' + hex;
+  }
+
+  function isInternalOverlay(obj) {
+    return !obj || obj.isOcrOverlay || obj.isProGrid || obj.excludeFromExport;
+  }
+
+  function isInteractionRegion(obj) {
+    return !!(obj && obj.isOcrHotspot);
+  }
+
+  function getLogicalDims(canvas) {
+    const w = (canvas && (canvas._logicalWidth || canvas.logicalWidth)) || 1536;
+    const h = (canvas && (canvas._logicalHeight || canvas.logicalHeight)) || 512;
+    return { w, h };
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. MENU BAR & COMMAND ROUTER
+  // --------------------------------------------------------------------------
+  function initMenuBar() {
+    const menuBar = document.getElementById('proMenuBar');
+    if (!menuBar) return;
+
+    const wraps = Array.from(menuBar.querySelectorAll('.pro-menu-wrap'));
+    const closeAll = () => wraps.forEach(w => w.classList.remove('open'));
+
+    wraps.forEach(wrap => {
+      const trigger = wrap.querySelector('.pro-menu-trigger');
+      if (!trigger) return;
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasOpen = wrap.classList.contains('open');
+        closeAll();
+        if (!wasOpen) wrap.classList.add('open');
+      });
+    });
+
+    document.addEventListener('click', closeAll);
+
+    document.querySelectorAll('[data-pro-cmd]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cmd = btn.getAttribute('data-pro-cmd');
+        closeAll();
+        executeProCommand(cmd);
+      });
+    });
+  }
+
+  function clickIfExists(id) {
+    const el = document.getElementById(id);
+    if (el) el.click();
+  }
+
+  function executeProCommand(cmd) {
+    const canvas = getCanvas();
+    switch (cmd) {
+      case 'new_doc':
+        if (canvas) {
+          canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
+          canvas.backgroundColor = '#FFFFFF';
+          canvas.renderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          refreshAllProUI();
+          notify('New document created');
+        }
+        break;
+      case 'open_file':
+        clickIfExists('universalDesignFileInput');
+        break;
+      case 'save_doc':
+        if (typeof saveCurrentProject === 'function') saveCurrentProject();
+        else clickIfExists('canvaApplyBtn');
+        break;
+      case 'print_doc':
+        window.print();
+        break;
+      case 'export_png':
+        clickIfExists('canvaExportPngBtn');
+        break;
+      case 'export_svg':
+        clickIfExists('canvaExportSvgBtn');
+        break;
+      case 'export_pdf':
+        clickIfExists('canvaExportPdfBtn');
+        break;
+      case 'export_tiff':
+        clickIfExists('canvaExportTiffBtn');
+        break;
+      case 'export_designer_zip':
+        clickIfExists('canvaExportDesignerPkgBtn');
+        break;
+      case 'undo':
+        if (typeof undoCanvas === 'function') undoCanvas();
+        else clickIfExists('canvaUndoBtn');
+        break;
+      case 'redo':
+        if (typeof redoCanvas === 'function') redoCanvas();
+        else clickIfExists('canvaRedoBtn');
+        break;
+      case 'cut':
+        copySelectionToClipboard();
+        deleteSelection();
+        break;
+      case 'copy':
+        copySelectionToClipboard();
+        break;
+      case 'paste':
+        pasteFromClipboard();
+        break;
+      case 'duplicate':
+        clickIfExists('canvaDuplicateBtn');
+        break;
+      case 'delete':
+        deleteSelection();
+        break;
+      case 'select_all':
+        selectAllObjects();
+        break;
+      case 'find_replace':
+        clickIfExists('btnSmartFindReplace');
+        break;
+      case 'zoom_fit':
+        if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
+        break;
+      case 'zoom_100':
+        setZoomFactor(1);
+        break;
+      case 'zoom_in':
+        clickIfExists('canvaZoomInBtn');
+        break;
+      case 'zoom_out':
+        clickIfExists('canvaZoomOutBtn');
+        break;
+      case 'zoom_selection':
+        zoomToSelection();
+        break;
+      case 'toggle_grid':
+        toggleCanvasGrid();
+        break;
+      case 'toggle_snap':
+        state.snapEnabled = !state.snapEnabled;
+        document.getElementById('proSnapToggleBtn')?.classList.toggle('active', state.snapEnabled);
+        notify(`Snap to Objects: ${state.snapEnabled ? 'ON' : 'OFF'}`);
+        break;
+      case 'toggle_ocr_boxes':
+        clickIfExists('ocrTextBoxesToggleBtn');
+        break;
+      case 'toggle_3d':
+        clickIfExists('studio3dToggleBtn');
+        break;
+      case 'add_page':
+        addPage(false);
+        break;
+      case 'dup_page':
+        addPage(true);
+        break;
+      case 'del_page':
+        deleteCurrentPage();
+        break;
+      case 'preset_wrap':
+        applyPagePreset('wrap');
+        break;
+      case 'preset_a4':
+        applyPagePreset('a4');
+        break;
+      case 'preset_square':
+        applyPagePreset('square');
+        break;
+      case 'group':
+        groupSelection();
+        break;
+      case 'ungroup':
+        ungroupSelection();
+        break;
+      case 'bring_front':
+        if (canvas && canvas.getActiveObject()) {
+          canvas.bringToFront(canvas.getActiveObject());
+          canvas.renderAll();
+          refreshAllProUI();
+        }
+        break;
+      case 'send_back':
+        if (canvas && canvas.getActiveObject()) {
+          canvas.sendToBack(canvas.getActiveObject());
+          canvas.renderAll();
+          refreshAllProUI();
+        }
+        break;
+      case 'lock_toggle':
+        clickIfExists('ctxLockBtn');
+        break;
+      case 'align_left':
+        clickIfExists('ctxAlignLeftBtn');
+        break;
+      case 'align_center':
+        clickIfExists('ctxAlignCenterBtn');
+        break;
+      case 'align_right':
+        clickIfExists('ctxAlignRightBtn');
+        break;
+      case 'align_middle':
+        clickIfExists('ctxAlignMiddleBtn');
+        break;
+      case 'effect_shadow':
+        toggleDropShadow();
+        break;
+      case 'effect_opacity_50':
+        setSelectedOpacity(0.5);
+        break;
+      case 'effect_opacity_100':
+        setSelectedOpacity(1);
+        break;
+      case 'flip_h':
+        clickIfExists('ctxFlipHBtn');
+        break;
+      case 'rotate_90':
+        clickIfExists('ctxRotate90Btn');
+        break;
+      case 'ocr_detect':
+        if (typeof runGrabTextOcr === 'function') runGrabTextOcr();
+        break;
+      case 'convert_vector':
+        if (typeof runConvertToVector === 'function') runConvertToVector();
+        break;
+      case 'restore_original':
+        if (typeof restoreOriginalArtwork === 'function') restoreOriginalArtwork();
+        break;
+      case 'add_artistic_text':
+        insertTextAtCenter(false);
+        break;
+      case 'add_paragraph_text':
+        insertTextAtCenter(true);
+        break;
+      case 'text_bold':
+        toggleTextProp('fontWeight', 'bold', 'normal');
+        break;
+      case 'text_italic':
+        toggleTextProp('fontStyle', 'italic', 'normal');
+        break;
+      case 'text_underline':
+        toggleTextProp('underline', true, false);
+        break;
+      case 'insert_nutrition_table':
+        openRailDrawer('nutrition');
+        clickIfExists('btnInsertNutritionTable');
+        break;
+      case 'open_nutrition_drawer':
+        openRailDrawer('nutrition');
+        break;
+      case 'open_ai_drawer':
+        openRailDrawer('aitools');
+        break;
+      case 'open_smart_drawer':
+        openRailDrawer('smartedit');
+        break;
+      case 'open_brand_drawer':
+        openRailDrawer('brand');
+        break;
+      case 'open_settings':
+        if (typeof switchMainView === 'function') switchMainView('settings');
+        break;
+      case 'open_help':
+        if (typeof switchMainView === 'function') switchMainView('help');
+        break;
+      case 'toggle_left_drawer':
+        document.getElementById('studioLeftPanel')?.classList.toggle('collapsed');
+        break;
+      case 'toggle_inspector':
+        document.getElementById('proInspSearchInput')?.focus();
+        break;
+      case 'shortcuts_help':
+        notify('Shortcuts: Space=Pick, F4=Fit, F6=Rect, F7=Ellipse, F8=Text, Ctrl+Z/Y/C/V/D/G/U/S');
+        break;
+      default:
+        break;
+    }
+  }
+
+  function openRailDrawer(drawerName) {
+    const leftPanel = document.getElementById('studioLeftPanel');
+    if (leftPanel) leftPanel.classList.remove('collapsed');
+    const railBtn = document.querySelector(`#studioToolRail .rail-btn[data-drawer="${drawerName}"]`);
+    if (railBtn) railBtn.click();
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. CLIPBOARD, GROUPING, ALIGNMENT, ZOOM & GRID HELPERS
+  // --------------------------------------------------------------------------
+  function copySelectionToClipboard() {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active) return;
+    active.clone((cloned) => {
+      state.clipboardJson = cloned;
+      notify('Copied to clipboard');
+    });
+  }
+
+  function pasteFromClipboard() {
+    const canvas = getCanvas();
+    if (!canvas || !state.clipboardJson) return;
+    state.clipboardJson.clone((cloned) => {
+      canvas.discardActiveObject();
+      cloned.set({
+        left: (cloned.left || 0) + 18,
+        top: (cloned.top || 0) + 18,
+        evented: true,
+      });
+      if (cloned.type === 'activeSelection') {
+        cloned.canvas = canvas;
+        cloned.forEachObject(obj => canvas.add(obj));
+        cloned.setCoords();
+      } else {
+        canvas.add(cloned);
+      }
+      state.clipboardJson.top += 18;
+      state.clipboardJson.left += 18;
+      canvas.setActiveObject(cloned);
+      canvas.requestRenderAll();
+      if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+      refreshAllProUI();
+    });
+  }
+
+  function deleteSelection() {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    const active = canvas.getActiveObjects();
+    if (!active || !active.length) return;
+    active.forEach(o => {
+      if (!o.isLockedArtwork) canvas.remove(o);
+    });
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    refreshAllProUI();
+  }
+
+  function selectAllObjects() {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    const objs = canvas.getObjects().filter(o => !isInternalOverlay(o) && !o.isLockedArtwork);
+    if (!objs.length) return;
+    canvas.discardActiveObject();
+    const sel = new fabric.ActiveSelection(objs, { canvas });
+    canvas.setActiveObject(sel);
+    canvas.requestRenderAll();
+  }
+
+  function groupSelection() {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active || active.type !== 'activeSelection') return;
+    const grp = active.toGroup();
+    grp.set('name', 'Group');
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    refreshAllProUI();
+  }
+
+  function ungroupSelection() {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active || active.type !== 'group') return;
+    active.toActiveSelection();
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    refreshAllProUI();
+  }
+
+  function setZoomFactor(factor) {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    if (typeof window.applyViewportZoomAtPoint === 'function') {
+      window.applyViewportZoomAtPoint(factor);
+      return;
+    }
+    canvas.setZoom(factor);
+    canvas.requestRenderAll();
+    const zoomLabel = document.getElementById('canvaZoomVal');
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(factor * 100)}%`;
+  }
+
+  function zoomToSelection() {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active) {
+      if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
+      return;
+    }
+    setZoomFactor(1.25);
+    notify('Focused on selected object');
+  }
+
+  function toggleCanvasGrid() {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    state.gridEnabled = !state.gridEnabled;
+    document.getElementById('proGridToggleBtn')?.classList.toggle('active', state.gridEnabled);
+    canvas.getObjects().filter(o => o.isProGrid).forEach(o => canvas.remove(o));
+
+    if (state.gridEnabled) {
+      const { w, h } = getLogicalDims(canvas);
+      const step = 40;
+      for (let x = step; x < w; x += step) {
+        canvas.add(new fabric.Line([x, 0, x, h], {
+          stroke: 'rgba(120,141,67,0.22)',
+          strokeWidth: 1,
+          selectable: false,
+          evented: false,
+          isProGrid: true,
+          excludeFromExport: true,
+        }));
+      }
+      for (let y = step; y < h; y += step) {
+        canvas.add(new fabric.Line([0, y, w, y], {
+          stroke: 'rgba(120,141,67,0.22)',
+          strokeWidth: 1,
+          selectable: false,
+          evented: false,
+          isProGrid: true,
+          excludeFromExport: true,
+        }));
+      }
+    }
+    canvas.requestRenderAll();
+  }
+
+  function toggleDropShadow() {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active) return;
+    if (active.shadow) {
+      active.set('shadow', null);
+    } else {
+      active.set('shadow', new fabric.Shadow({ color: 'rgba(0,0,0,0.28)', blur: 12, offsetX: 4, offsetY: 6 }));
+    }
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+  }
+
+  function setSelectedOpacity(val) {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active) return;
+    active.set('opacity', val);
+    canvas.requestRenderAll();
+    syncPropertyBarFromSelection();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+  }
+
+  function toggleTextProp(prop, onVal, offVal) {
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (!active || !['i-text', 'text', 'textbox'].includes(active.type)) return;
+    const next = active[prop] === onVal ? offVal : onVal;
+    active.set(prop, next);
+    canvas.requestRenderAll();
+    syncPropertyBarFromSelection();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. CONTEXT-SENSITIVE PROPERTY TOOLBAR
+  // --------------------------------------------------------------------------
+  function applyPagePreset(preset) {
+    const dims = {
+      wrap: [1536, 512],
+      square: [1024, 1024],
+      a4: [794, 1123],
+    }[preset];
+    if (!dims || typeof resizeLogicalArtboard !== 'function') return;
+    resizeLogicalArtboard(dims[0], dims[1]);
+    syncPropertyBarFromSelection();
+    refreshStatusBar();
+  }
+
+  function syncPropertyBarFromSelection() {
+    const canvas = getCanvas();
+    const pageGroup = document.getElementById('proPropPageGroup');
+    const objGroup = document.getElementById('proPropObjGroup');
+    const textGroup = document.getElementById('proPropTextGroup');
+    if (!canvas || !pageGroup || !objGroup) return;
+
+    const active = canvas.getActiveObject();
+    if (!active) {
+      pageGroup.style.display = 'flex';
+      objGroup.style.display = 'none';
+      if (textGroup) textGroup.style.display = 'none';
+      const { w: wPx, h: hPx } = getLogicalDims(canvas);
+      const wIn = document.getElementById('proPageWInput');
+      const hIn = document.getElementById('proPageHInput');
+      if (wIn) wIn.value = toUnit(wPx, state.unit);
+      if (hIn) hIn.value = toUnit(hPx, state.unit);
+      return;
+    }
+
+    pageGroup.style.display = 'none';
+    objGroup.style.display = 'flex';
+    const isText = ['i-text', 'text', 'textbox'].includes(active.type);
+    if (textGroup) textGroup.style.display = isText ? 'flex' : 'none';
+
+    const badge = document.getElementById('proObjTypeBadge');
+    if (badge) badge.textContent = (active.name || active.type || 'Object').slice(0, 14);
+
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el) el.value = v;
+    };
+    setVal('proObjXInput', toUnit(active.left || 0, state.unit));
+    setVal('proObjYInput', toUnit(active.top || 0, state.unit));
+    setVal('proObjWInput', toUnit(active.getScaledWidth(), state.unit));
+    setVal('proObjHInput', toUnit(active.getScaledHeight(), state.unit));
+    setVal('proObjAngleInput', Math.round(active.angle || 0));
+    setVal('proObjStrokeWInput', Number((active.strokeWidth || 0).toFixed(1)));
+    setVal('proObjOpacityInput', Math.round((active.opacity ?? 1) * 100));
+
+    if (typeof active.fill === 'string' && active.fill !== 'transparent') {
+      setVal('proObjFillInput', normalizeHex(active.fill));
+    }
+    if (typeof active.stroke === 'string' && active.stroke !== 'transparent') {
+      setVal('proObjStrokeInput', normalizeHex(active.stroke));
+    }
+
+    const rLabel = document.getElementById('proObjRadiusLabel');
+    const rInput = document.getElementById('proObjRadiusInput');
+    if (rLabel && rInput) {
+      const isRect = active.type === 'rect';
+      rLabel.style.display = isRect ? 'inline' : 'none';
+      rInput.style.display = isRect ? 'inline-block' : 'none';
+      if (isRect) setVal('proObjRadiusInput', Math.round(active.rx || 0));
+    }
+
+    if (isText) {
+      setVal('proTextFontSelect', active.fontFamily || 'Montserrat');
+      setVal('proTextSizeInput', Math.round(active.fontSize || 24));
+      document.getElementById('proTextBoldBtn')?.classList.toggle('active', active.fontWeight === 'bold' || Number(active.fontWeight) >= 700);
+      document.getElementById('proTextItalicBtn')?.classList.toggle('active', active.fontStyle === 'italic');
+      document.getElementById('proTextUnderBtn')?.classList.toggle('active', !!active.underline);
+    }
+  }
+
+  function bindPropertyBarInputs() {
+    document.getElementById('proZoomSelect')?.addEventListener('change', (e) => {
+      if (e.target.value === 'fit') {
+        if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
+      } else {
+        setZoomFactor(parseFloat(e.target.value));
+      }
+    });
+
+    document.getElementById('proUnitsSelect')?.addEventListener('change', (e) => {
+      state.unit = e.target.value;
+      syncPropertyBarFromSelection();
+      refreshStatusBar();
+    });
+
+    document.getElementById('proPagePresetSelect')?.addEventListener('change', (e) => {
+      applyPagePreset(e.target.value);
+    });
+
+    const applyPageSizeFromInputs = () => {
+      const wPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageWInput')?.value || 1536, state.unit)));
+      const hPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageHInput')?.value || 512, state.unit)));
+      if (typeof resizeLogicalArtboard === 'function') resizeLogicalArtboard(wPx, hPx);
+      refreshStatusBar();
+    };
+    document.getElementById('proPageWInput')?.addEventListener('change', applyPageSizeFromInputs);
+    document.getElementById('proPageHInput')?.addEventListener('change', applyPageSizeFromInputs);
+
+    document.getElementById('proNudgeInput')?.addEventListener('change', (e) => {
+      state.nudgePx = Math.max(1, Number(e.target.value) || 5);
+    });
+
+    const bindObjNum = (id, fn) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        const canvas = getCanvas();
+        const active = canvas?.getActiveObject();
+        if (!active) return;
+        fn(active, Number(e.target.value), canvas);
+        active.setCoords();
+        canvas.requestRenderAll();
+        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        refreshStatusBar();
+      });
+    };
+
+    bindObjNum('proObjXInput', (o, v) => o.set('left', fromUnit(v, state.unit)));
+    bindObjNum('proObjYInput', (o, v) => o.set('top', fromUnit(v, state.unit)));
+    bindObjNum('proObjWInput', (o, v) => {
+      const px = Math.max(4, fromUnit(v, state.unit));
+      o.set('scaleX', px / (o.width || 1));
+    });
+    bindObjNum('proObjHInput', (o, v) => {
+      const px = Math.max(4, fromUnit(v, state.unit));
+      o.set('scaleY', px / (o.height || 1));
+    });
+    bindObjNum('proObjAngleInput', (o, v) => o.set('angle', v));
+    bindObjNum('proObjStrokeWInput', (o, v) => o.set('strokeWidth', Math.max(0, v)));
+    bindObjNum('proObjOpacityInput', (o, v) => o.set('opacity', Math.min(1, Math.max(0, v / 100))));
+    bindObjNum('proObjRadiusInput', (o, v) => {
+      if (o.type === 'rect') o.set({ rx: Math.max(0, v), ry: Math.max(0, v) });
+    });
+
+    document.getElementById('proObjFillInput')?.addEventListener('input', (e) => {
+      applyColorToSelection(e.target.value, false);
+    });
+    document.getElementById('proObjStrokeInput')?.addEventListener('input', (e) => {
+      applyColorToSelection(e.target.value, true);
+    });
+
+    document.getElementById('proTextFontSelect')?.addEventListener('change', (e) => {
+      const canvas = getCanvas();
+      const active = canvas?.getActiveObject();
+      if (active) {
+        active.set('fontFamily', e.target.value);
+        canvas.requestRenderAll();
+      }
+    });
+    document.getElementById('proTextSizeInput')?.addEventListener('change', (e) => {
+      const canvas = getCanvas();
+      const active = canvas?.getActiveObject();
+      if (active) {
+        active.set('fontSize', Math.max(6, Number(e.target.value) || 24));
+        canvas.requestRenderAll();
+      }
+    });
+    document.getElementById('proTextBoldBtn')?.addEventListener('click', () => toggleTextProp('fontWeight', 'bold', 'normal'));
+    document.getElementById('proTextItalicBtn')?.addEventListener('click', () => toggleTextProp('fontStyle', 'italic', 'normal'));
+    document.getElementById('proTextUnderBtn')?.addEventListener('click', () => toggleTextProp('underline', true, false));
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. LEFT GRAPHIC DESIGN TOOLBOX
+  // --------------------------------------------------------------------------
+  function setActiveTool(toolName) {
+    state.activeTool = toolName;
+    document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
+    });
+
+    const canvas = getCanvas();
+    if (!canvas) return;
+    canvas.isDrawingMode = (toolName === 'pen');
+    if (toolName === 'pen') {
+      canvas.freeDrawingBrush = new fabric.PencilBrush(canvas);
+      canvas.freeDrawingBrush.color = state.activeStroke || '#142D19';
+      canvas.freeDrawingBrush.width = 3;
+    }
+
+    const selectable = toolName === 'pick' || toolName === 'shape';
+    canvas.selection = selectable;
+    canvas.defaultCursor = toolName === 'hand' ? 'grab' : (toolName === 'zoom' ? 'zoom-in' : (selectable ? 'default' : 'crosshair'));
+
+    if (toolName === 'smart_ai') {
+      openRailDrawer('smartedit');
+      notify('Smart AI Text Tool ready — click Grab Text or click any text region');
+    }
+  }
+
+  function makeStarPoints(spikes, outerR, innerR) {
+    const pts = [];
+    const step = Math.PI / spikes;
+    for (let i = 0; i < 2 * spikes; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = i * step - Math.PI / 2;
+      pts.push({ x: Math.cos(angle) * r, y: Math.sin(angle) * r });
+    }
+    return pts;
+  }
+
+  function makePolygonPoints(sides, radius) {
+    const pts = [];
+    for (let i = 0; i < sides; i++) {
+      const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
+      pts.push({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+    }
+    return pts;
+  }
+
+  function insertTextAtCenter(isParagraph, pointer) {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    const { w: logW, h: logH } = getLogicalDims(canvas);
+    const x = pointer ? pointer.x : logW / 2 - 80;
+    const y = pointer ? pointer.y : logH / 2 - 20;
+    const cls = isParagraph ? fabric.Textbox : fabric.IText;
+    const obj = new cls(isParagraph ? 'Paragraph text block...' : 'Headline Text', {
+      left: x,
+      top: y,
+      width: isParagraph ? 260 : undefined,
+      fontFamily: 'Montserrat',
+      fontSize: isParagraph ? 18 : 34,
+      fontWeight: isParagraph ? 'normal' : '700',
+      fill: '#142D19',
+      name: isParagraph ? 'Paragraph Text' : 'Artistic Text',
+    });
+    canvas.add(obj);
+    canvas.setActiveObject(obj);
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    setActiveTool('pick');
+    refreshAllProUI();
+  }
+
+  function bindToolboxCanvasEvents() {
+    const canvas = getCanvas();
+    if (!canvas) return;
+
+    document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setActiveTool(btn.getAttribute('data-pro-tool'));
+      });
+    });
+
+    canvas.on('mouse:down', (opt) => {
+      const tool = state.activeTool;
+      const p = canvas.getPointer(opt.e);
+
+      if (tool === 'hand') {
+        state.isPanning = true;
+        state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
+        return;
+      }
+
+      if (tool === 'zoom') {
+        const cur = canvas.getZoom() || 1;
+        setZoomFactor(opt.e.altKey ? Math.max(0.25, cur * 0.8) : Math.min(3, cur * 1.25));
+        return;
+      }
+
+      if (tool === 'eraser') {
+        if (opt.target && !isInternalOverlay(opt.target) && !opt.target.isLockedArtwork) {
+          canvas.remove(opt.target);
+          canvas.requestRenderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          refreshAllProUI();
+        }
+        return;
+      }
+
+      if (tool === 'eyedropper') {
+        if (opt.target && typeof opt.target.fill === 'string') {
+          state.activeFill = opt.target.fill;
+          notify(`Sampled color: ${state.activeFill}`);
+          refreshStatusBar();
+        }
+        return;
+      }
+
+      if (tool === 'fill') {
+        if (opt.target && !isInternalOverlay(opt.target)) {
+          opt.target.set('fill', state.activeFill);
+          canvas.requestRenderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          refreshStatusBar();
+        }
+        return;
+      }
+
+      if (tool === 'gradient') {
+        const target = opt.target || canvas.getActiveObject();
+        if (target && !isInternalOverlay(target)) {
+          target.set('fill', new fabric.Gradient({
+            type: 'linear',
+            coords: { x1: 0, y1: 0, x2: target.width || 100, y2: target.height || 100 },
+            colorStops: [
+              { offset: 0, color: '#E2EDAC' },
+              { offset: 0.5, color: '#788D43' },
+              { offset: 1, color: '#142D19' },
+            ],
+          }));
+          canvas.requestRenderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        }
+        return;
+      }
+
+      if (tool === 'text' || tool === 'para_text') {
+        insertTextAtCenter(tool === 'para_text', p);
+        return;
+      }
+
+      if (['rect', 'ellipse', 'polygon', 'star'].includes(tool)) {
+        state.isDrawingShape = true;
+        state.drawStart = p;
+        const common = {
+          left: p.x,
+          top: p.y,
+          fill: state.activeFill || '#788D43',
+          stroke: state.activeStroke || '#142D19',
+          strokeWidth: 1,
+          originX: 'left',
+          originY: 'top',
+        };
+        if (tool === 'rect') {
+          state.tempShape = new fabric.Rect({ ...common, width: 2, height: 2, name: 'Rectangle' });
+        } else if (tool === 'ellipse') {
+          state.tempShape = new fabric.Ellipse({ ...common, rx: 1, ry: 1, name: 'Ellipse' });
+        } else if (tool === 'polygon') {
+          state.tempShape = new fabric.Polygon(makePolygonPoints(6, 40), { ...common, name: 'Polygon' });
+        } else if (tool === 'star') {
+          state.tempShape = new fabric.Polygon(makeStarPoints(5, 45, 20), { ...common, name: 'Star' });
+        }
+        if (state.tempShape) {
+          canvas.add(state.tempShape);
+          canvas.setActiveObject(state.tempShape);
+        }
+      }
+    });
+
+    canvas.on('mouse:move', (opt) => {
+      if (state.isPanning && state.panStart) {
+        const stage = document.getElementById('canvaStageWrapper');
+        if (stage) {
+          stage.scrollLeft -= (opt.e.clientX - state.panStart.x);
+          stage.scrollTop -= (opt.e.clientY - state.panStart.y);
+          state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
+        }
+        return;
+      }
+      if (!state.isDrawingShape || !state.tempShape || !state.drawStart) return;
+      const p = canvas.getPointer(opt.e);
+      const w = Math.abs(p.x - state.drawStart.x);
+      const h = Math.abs(p.y - state.drawStart.y);
+      const left = Math.min(p.x, state.drawStart.x);
+      const top = Math.min(p.y, state.drawStart.y);
+
+      if (state.activeTool === 'rect') {
+        state.tempShape.set({ left, top, width: Math.max(4, w), height: Math.max(4, h) });
+      } else if (state.activeTool === 'ellipse') {
+        state.tempShape.set({ left, top, rx: Math.max(2, w / 2), ry: Math.max(2, h / 2) });
+      } else {
+        const scale = Math.max(0.25, Math.max(w, h) / 80);
+        state.tempShape.set({ left, top, scaleX: scale, scaleY: scale });
+      }
+      canvas.requestRenderAll();
+    });
+
+    canvas.on('mouse:up', () => {
+      state.isPanning = false;
+      if (!state.isDrawingShape) return;
+      state.isDrawingShape = false;
+      if (state.tempShape) {
+        // Click-without-drag fallback gives a crisp default size
+        if (state.activeTool === 'rect' && state.tempShape.width < 12) {
+          state.tempShape.set({ width: 120, height: 80 });
+        } else if (state.activeTool === 'ellipse' && state.tempShape.rx < 8) {
+          state.tempShape.set({ rx: 55, ry: 55 });
+        }
+        state.tempShape.setCoords();
+        canvas.setActiveObject(state.tempShape);
+        state.tempShape = null;
+        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        setActiveTool('pick');
+        refreshAllProUI();
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. COLOR PALETTES (VERTICAL + BOTTOM HORIZONTAL)
+  // --------------------------------------------------------------------------
+  function applyColorToSelection(color, isStroke) {
+    const val = color === 'none' ? 'transparent' : color;
+    if (isStroke) state.activeStroke = val;
+    else state.activeFill = val;
+
+    const canvas = getCanvas();
+    const active = canvas?.getActiveObject();
+    if (active) {
+      if (isStroke) {
+        active.set('stroke', val);
+        if (val !== 'transparent' && (!active.strokeWidth || active.strokeWidth === 0)) {
+          active.set('strokeWidth', 2);
+        }
+      } else {
+        active.set('fill', val);
+      }
+      canvas.requestRenderAll();
+      if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+      syncPropertyBarFromSelection();
+    }
+    refreshStatusBar();
+  }
+
+  function renderColorPalettes() {
+    ['proVerticalPalette', 'proBottomPalette'].forEach(containerId => {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+      PALETTE_COLORS.forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pro-swatch' + (c === 'none' ? ' pro-swatch-none' : '');
+        if (c !== 'none') btn.style.background = c;
+        btn.title = `${c === 'none' ? 'No Fill / Outline' : c} (Click: Fill, Shift+Click: Outline)`;
+        btn.setAttribute('data-swatch-color', c);
+        btn.addEventListener('click', (e) => applyColorToSelection(c, e.shiftKey));
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          applyColorToSelection(c, true);
+        });
+        container.appendChild(btn);
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. OBJECTS | LAYERS | PAGES INSPECTOR
+  // --------------------------------------------------------------------------
+  function getObjectLabel(obj, idx) {
+    if (['i-text', 'text', 'textbox'].includes(obj.type)) {
+      const txt = (obj.text || '').trim().replace(/\s+/g, ' ');
+      const prefix = obj.name || 'Text';
+      return txt ? `${prefix}: ${txt.slice(0, 20)}` : prefix;
+    }
+    if (obj.name) return obj.name;
+    if (obj.type === 'group') return `Group (${obj.getObjects ? obj.getObjects().length : 0})`;
+    if (obj.type === 'image') return obj.isLockedArtwork ? 'Original Artwork (Locked)' : 'Bitmap Image';
+    return `${obj.type || 'Object'} #${idx + 1}`;
+  }
+
+  function renderInspectorTree() {
+    const treeEl = document.getElementById('proInspTree');
+    if (!treeEl) return;
+    const canvas = getCanvas();
+    const query = (document.getElementById('proInspSearchInput')?.value || '').trim().toLowerCase();
+
+    if (state.inspectorTab === 'pages') {
+      treeEl.innerHTML = '';
+      state.pages.forEach((pg, idx) => {
+        if (query && !pg.name.toLowerCase().includes(query)) return;
+        const row = document.createElement('div');
+        row.className = 'pro-tree-row' + (idx === state.currentPageIdx ? ' selected' : '');
+        row.innerHTML = `<span class="pro-tree-name">📄 ${pg.name}</span>`;
+        row.addEventListener('click', () => switchToPage(idx));
+        treeEl.appendChild(row);
+      });
+      return;
+    }
+
+    if (!canvas) {
+      treeEl.innerHTML = '<div style="padding:8px;color:#7F897E;font-size:11px;">Canvas initializing...</div>';
+      return;
+    }
+
+    const allObjs = canvas.getObjects().filter(o => !isInternalOverlay(o));
+    const printableObjs = allObjs.filter(o => !isInteractionRegion(o)).slice().reverse();
+    const regionObjs = allObjs.filter(o => isInteractionRegion(o));
+    const active = canvas.getActiveObject();
+
+    if (!printableObjs.length && !regionObjs.length) {
+      treeEl.innerHTML = '<div style="padding:8px;color:#7F897E;font-size:11px;">No objects on current page.</div>';
+      return;
+    }
+
+    treeEl.innerHTML = '';
+    const renderNode = (obj, depth, idx) => {
+      const label = getObjectLabel(obj, idx);
+      if (query && !label.toLowerCase().includes(query)) return;
+
+      const row = document.createElement('div');
+      row.className = 'pro-tree-row' + (active === obj ? ' selected' : '');
+      row.style.paddingLeft = `${6 + depth * 12}px`;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'pro-tree-name';
+      nameSpan.textContent = label;
+      nameSpan.addEventListener('click', () => {
+        if (obj.selectable !== false) {
+          canvas.setActiveObject(obj);
+          canvas.requestRenderAll();
+        }
+      });
+
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = 'pro-tree-act';
+      eyeBtn.title = 'Show / Hide';
+      eyeBtn.textContent = obj.visible === false ? '🚫' : '👁';
+      eyeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        obj.set('visible', obj.visible === false);
+        canvas.requestRenderAll();
+        renderInspectorTree();
+      });
+
+      const lockBtn = document.createElement('button');
+      lockBtn.type = 'button';
+      lockBtn.className = 'pro-tree-act';
+      lockBtn.title = 'Lock / Unlock';
+      const locked = !!obj.lockMovementX;
+      lockBtn.textContent = locked ? '🔒' : '🔓';
+      lockBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = !locked;
+        obj.set({ lockMovementX: next, lockMovementY: next, lockScalingX: next, lockScalingY: next, lockRotation: next });
+        canvas.requestRenderAll();
+        renderInspectorTree();
+      });
+
+      row.appendChild(nameSpan);
+      row.appendChild(eyeBtn);
+      row.appendChild(lockBtn);
+      treeEl.appendChild(row);
+
+      if (obj.type === 'group' && typeof obj.getObjects === 'function') {
+        obj.getObjects().forEach((child, cIdx) => renderNode(child, depth + 1, cIdx));
+      }
+    };
+
+    printableObjs.forEach((obj, i) => renderNode(obj, 0, i));
+
+    if (regionObjs.length) {
+      const regRow = document.createElement('div');
+      regRow.className = 'pro-tree-row';
+      regRow.style.color = '#5A6459';
+      regRow.innerHTML = `<span class="pro-tree-name">🔍 Detected Text Regions (${regionObjs.length} · Non-printing)</span>`;
+      regRow.addEventListener('click', () => {
+        if (typeof activateSmartTextEditMode === 'function') activateSmartTextEditMode(true);
+      });
+      treeEl.appendChild(regRow);
+    }
+  }
+
+  function bindInspectorControls() {
+    document.querySelectorAll('#proInspectorBox .pro-insp-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.inspectorTab = tab.getAttribute('data-insp-tab');
+        document.querySelectorAll('#proInspectorBox .pro-insp-tab').forEach(t => {
+          t.classList.toggle('active', t === tab);
+        });
+        renderInspectorTree();
+      });
+    });
+    document.getElementById('proInspSearchInput')?.addEventListener('input', renderInspectorTree);
+    document.getElementById('proInspectorCollapseBtn')?.addEventListener('click', () => {
+      const box = document.getElementById('proInspectorBox');
+      if (!box) return;
+      box.classList.toggle('collapsed');
+      const btn = document.getElementById('proInspectorCollapseBtn');
+      if (btn) btn.textContent = box.classList.contains('collapsed') ? '▸' : '▾';
+      if (typeof resizeThreeViewport === 'function') {
+        setTimeout(resizeThreeViewport, 80);
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. MULTI-PAGE NAVIGATION
+  // --------------------------------------------------------------------------
+  function saveCurrentPageSnapshot() {
+    const canvas = getCanvas();
+    if (!canvas) return;
+    state.pages[state.currentPageIdx].json = canvas.toJSON(['name', 'isLockedArtwork', 'ocrRegionId']);
+  }
+
+  function switchToPage(idx) {
+    const canvas = getCanvas();
+    if (!canvas || idx < 0 || idx >= state.pages.length || idx === state.currentPageIdx) return;
+    saveCurrentPageSnapshot();
+    state.currentPageIdx = idx;
+    const target = state.pages[idx];
+    if (target.json) {
+      canvas.loadFromJSON(target.json, () => {
+        canvas.renderAll();
+        refreshAllProUI();
+      });
+    } else {
+      canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
+      canvas.renderAll();
+      refreshAllProUI();
+    }
+    renderPageNavTabs();
+  }
+
+  function addPage(duplicate) {
+    saveCurrentPageSnapshot();
+    const curJson = duplicate ? JSON.parse(JSON.stringify(state.pages[state.currentPageIdx].json || {})) : null;
+    const newIdx = state.pages.length;
+    state.pages.push({ name: `Page ${newIdx + 1}`, json: curJson });
+    renderPageNavTabs();
+    switchToPage(newIdx);
+    notify(duplicate ? `Duplicated as Page ${newIdx + 1}` : `Added Page ${newIdx + 1}`);
+  }
+
+  function deleteCurrentPage() {
+    if (state.pages.length <= 1) {
+      notify('Cannot delete the only page');
+      return;
+    }
+    state.pages.splice(state.currentPageIdx, 1);
+    const nextIdx = Math.min(state.currentPageIdx, state.pages.length - 1);
+    state.currentPageIdx = -1;
+    renderPageNavTabs();
+    switchToPage(nextIdx);
+  }
+
+  function renderPageNavTabs() {
+    const tabsEl = document.getElementById('proPageTabs');
+    const counter = document.getElementById('proPageCounterLabel');
+    if (tabsEl) {
+      tabsEl.innerHTML = '';
+      state.pages.forEach((pg, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pro-page-tab' + (idx === state.currentPageIdx ? ' active' : '');
+        btn.setAttribute('data-page-idx', String(idx));
+        btn.textContent = pg.name;
+        btn.addEventListener('click', () => switchToPage(idx));
+        tabsEl.appendChild(btn);
+      });
+    }
+    if (counter) counter.textContent = `${state.currentPageIdx + 1} of ${state.pages.length}`;
+  }
+
+  function bindPageNavControls() {
+    document.getElementById('proPageFirstBtn')?.addEventListener('click', () => switchToPage(0));
+    document.getElementById('proPagePrevBtn')?.addEventListener('click', () => switchToPage(state.currentPageIdx - 1));
+    document.getElementById('proPageNextBtn')?.addEventListener('click', () => switchToPage(state.currentPageIdx + 1));
+    document.getElementById('proPageLastBtn')?.addEventListener('click', () => switchToPage(state.pages.length - 1));
+    document.getElementById('proPageAddBtn')?.addEventListener('click', () => addPage(false));
+    document.getElementById('proPageDupBtn')?.addEventListener('click', () => addPage(true));
+    document.getElementById('proPageDelBtn')?.addEventListener('click', deleteCurrentPage);
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. LIVE DOCUMENT STATUS BAR
+  // --------------------------------------------------------------------------
+  function refreshStatusBar() {
+    const canvas = getCanvas();
+    const docInput = document.getElementById('canvaDocTitleInput');
+    const docName = docInput ? docInput.value.trim() || 'Untitled Design' : 'Untitled Design';
+    const setText = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = v;
+    };
+
+    setText('proStatDoc', docName);
+    setText('proDocTabTitle', docName);
+
+    if (!canvas) return;
+    const { w: wPx, h: hPx } = getLogicalDims(canvas);
+    setText('proStatSize', `${toUnit(wPx, state.unit)} x ${toUnit(hPx, state.unit)} ${state.unit}`);
+
+    const rawObjs = canvas.getObjects();
+    const regionCount = rawObjs.filter(o => isInteractionRegion(o) && o.visible !== false).length;
+    const allObjs = rawObjs.filter(o => !isInternalOverlay(o));
+    const objs = allObjs.filter(o => !isInteractionRegion(o));
+    let texts = 0;
+    let curves = 0;
+    let groups = 0;
+    objs.forEach(o => {
+      if (['i-text', 'text', 'textbox'].includes(o.type)) texts++;
+      else if (o.type === 'group') groups++;
+      else if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(o.type)) curves++;
+    });
+
+    setText('proStatObjects', String(objs.length));
+    setText('proStatTexts', String(texts));
+    setText('proStatCurves', String(curves));
+    setText('proStatGroups', String(groups));
+    setText('proStatRegions', String(regionCount));
+
+    const active = canvas.getActiveObject();
+    const fill = active && typeof active.fill === 'string' ? active.fill : state.activeFill;
+    const stroke = active && typeof active.stroke === 'string' ? active.stroke : state.activeStroke;
+    const strokeW = active ? (active.strokeWidth || 0) : 0;
+
+    const fillSw = document.getElementById('proStatFillSwatch');
+    const strokeSw = document.getElementById('proStatStrokeSwatch');
+    if (fillSw) fillSw.style.background = fill === 'transparent' ? 'transparent' : fill;
+    if (strokeSw) strokeSw.style.background = stroke === 'transparent' ? 'transparent' : stroke;
+    setText('proStatFillHex', fill === 'transparent' ? 'None' : String(fill).slice(0, 12));
+    setText('proStatStrokeInfo', `${strokeW}px`);
+
+    const saveText = document.getElementById('topSaveStatusText')?.textContent;
+    if (saveText) setText('proStatSaveStatus', saveText);
+  }
+  window.updateProStatusBar = refreshStatusBar;
+
+  function refreshAllProUI() {
+    syncPropertyBarFromSelection();
+    renderInspectorTree();
+    refreshStatusBar();
+    renderPageNavTabs();
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. KEYBOARD SHORTCUTS (Safe when typing in inputs or IText editing)
+  // --------------------------------------------------------------------------
+  function initKeyboardShortcuts() {
+    document.addEventListener('keydown', (e) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
+        return;
+      }
+      const canvas = getCanvas();
+      const active = canvas?.getActiveObject();
+      if (active && active.isEditing) return;
+
+      const ctrl = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (ctrl && key === 'z') { e.preventDefault(); executeProCommand('undo'); }
+      else if (ctrl && key === 'y') { e.preventDefault(); executeProCommand('redo'); }
+      else if (ctrl && key === 's') { e.preventDefault(); executeProCommand('save_doc'); }
+      else if (ctrl && key === 'c') { e.preventDefault(); executeProCommand('copy'); }
+      else if (ctrl && key === 'v') { e.preventDefault(); executeProCommand('paste'); }
+      else if (ctrl && key === 'x') { e.preventDefault(); executeProCommand('cut'); }
+      else if (ctrl && key === 'd') { e.preventDefault(); executeProCommand('duplicate'); }
+      else if (ctrl && key === 'g') { e.preventDefault(); executeProCommand('group'); }
+      else if (ctrl && key === 'u') { e.preventDefault(); executeProCommand('ungroup'); }
+      else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection(); }
+      else if (e.key === 'Escape') {
+        setActiveTool('pick');
+        if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }
+      }
+      else if (e.key === ' ') { e.preventDefault(); setActiveTool('pick'); }
+      else if (e.key === 'F4') { e.preventDefault(); executeProCommand('zoom_fit'); }
+      else if (e.key === 'F6') { e.preventDefault(); setActiveTool('rect'); }
+      else if (e.key === 'F7') { e.preventDefault(); setActiveTool('ellipse'); }
+      else if (e.key === 'F8') { e.preventDefault(); setActiveTool('text'); }
+      else if (active && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? state.nudgePx * 4 : state.nudgePx;
+        if (e.key === 'ArrowLeft') active.set('left', (active.left || 0) - step);
+        if (e.key === 'ArrowRight') active.set('left', (active.left || 0) + step);
+        if (e.key === 'ArrowUp') active.set('top', (active.top || 0) - step);
+        if (e.key === 'ArrowDown') active.set('top', (active.top || 0) + step);
+        active.setCoords();
+        canvas.requestRenderAll();
+        syncPropertyBarFromSelection();
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. BOOTSTRAP
+  // --------------------------------------------------------------------------
+  function attachCanvasObservers() {
+    const canvas = getCanvas();
+    if (!canvas) {
+      setTimeout(attachCanvasObservers, 150);
+      return;
+    }
+    bindToolboxCanvasEvents();
+    ['selection:created', 'selection:updated', 'selection:cleared', 'object:added', 'object:removed', 'object:modified'].forEach(ev => {
+      canvas.on(ev, refreshAllProUI);
+    });
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+    refreshAllProUI();
+  }
+
+  window.initGomziProV2 = function () {
+    if (state.initialized) return;
+    state.initialized = true;
+    initMenuBar();
+    bindPropertyBarInputs();
+    renderColorPalettes();
+    bindInspectorControls();
+    bindPageNavControls();
+    initKeyboardShortcuts();
+    document.getElementById('canvaDocTitleInput')?.addEventListener('input', refreshStatusBar);
+    attachCanvasObservers();
+  };
+
+  window.gomziProV2 = {
+    executeCommand: executeProCommand,
+    setActiveTool,
+    refreshAll: refreshAllProUI,
+    getState: () => state,
+  };
+})();

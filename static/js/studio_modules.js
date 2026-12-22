@@ -127,22 +127,53 @@ function renderMyDesignsGrid() {
   });
 }
 
+let _activeLoadAbortController = null;
+let _activeDocLoadToken = 0;
+const MAX_BROWSER_SVG_BYTES = 12 * 1024 * 1024; // 12 MB safety cap to prevent Chrome Aw Snap OOM
+
 async function openProjectById(projId) {
-  showToast('Opening project...', 'info');
+  if (!projId) return;
+  if (_activeLoadAbortController) {
+    try { _activeLoadAbortController.abort(); } catch (_) {}
+  }
+  _activeLoadAbortController = new AbortController();
+  const loadToken = ++_activeDocLoadToken;
+  const signal = _activeLoadAbortController.signal;
+
+  showToast('Opening design...', 'info');
   try {
-    const res = await fetch(`/api/projects/${projId}`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(projId)}`, { signal });
     const raw = await res.json();
+    if (loadToken !== _activeDocLoadToken) return;
+
     const data = raw.project || raw;
     if (!data || !data.id) throw new Error(raw.error || 'Project not found');
     activeProjectId = data.id;
     window.activeProjectId = data.id;
-    document.getElementById('canvaDocTitleInput').value = data.title || 'Untitled Project';
+    const titleEl = document.getElementById('canvaDocTitleInput');
+    if (titleEl) titleEl.value = data.title || 'Untitled Project';
 
     let cj = data.canvas_json;
     if (typeof cj === 'string') {
       try { cj = JSON.parse(cj); } catch (_) { cj = {}; }
     }
     cj = cj || {};
+
+    // Clear previous document objects and OCR state immediately so stale artwork/regions never linger
+    if (canvaCanvas) {
+      isHistoryLocked = true;
+      canvaCanvas._ocrRegions = [];
+      canvaCanvas._ocrLogInfo = null;
+      canvaCanvas._originalReferenceUrl = null;
+      canvaCanvas._activeDocSha256 = null;
+      canvaCanvas.discardActiveObject();
+      canvaCanvas.clear();
+      canvaCanvas.backgroundColor = '#FAF8F1';
+      isHistoryLocked = false;
+      if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+      if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
+      if (typeof window.updateProStatusBar === 'function') window.updateProStatusBar();
+    }
 
     if (cj.objects && cj.objects.length > 0) {
       isHistoryLocked = true;
@@ -152,49 +183,141 @@ async function openProjectById(projId) {
       canvaCanvas._physicalWidthMm = cj.physicalWidthMm || 160.0;
       canvaCanvas._physicalHeightMm = cj.physicalHeightMm || 65.0;
       canvaCanvas._artifactId = cj.artifactId || null;
+      canvaCanvas._originalReferenceUrl = cj.originalReferenceUrl || cj.backgroundImageUrl || data.thumbnail || null;
+      window._activeLabelDocRev = cj.docRevision || 0;
       canvaCanvas.loadFromJSON(cj, () => {
+        if (loadToken !== _activeDocLoadToken) return;
         isHistoryLocked = false;
+        if (typeof window.applyAdaptiveVectorRendering === 'function') {
+          window.applyAdaptiveVectorRendering(canvaCanvas, canvaCanvas.getZoom() || 1);
+        }
         canvaCanvas.renderAll();
         brandLogoObject = canvaCanvas.getObjects().find(o => o.isBrandLogo || o.assetType === 'brand_logo');
         refreshLayersList();
+        if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
+        if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
         fitCanvasToStage();
         setSaveStatus('saved');
-        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
         switchMainView('studio');
         showToast(`Opened "${data.title}"`, 'success');
       });
     } else if (cj.svgUrl && typeof fabric !== 'undefined') {
       switchMainView('studio');
+      if (cj.physicalWidthMm) canvaCanvas._physicalWidthMm = cj.physicalWidthMm;
+      if (cj.physicalHeightMm) canvaCanvas._physicalHeightMm = cj.physicalHeightMm;
+
+      // Guard against huge (>12 MB) Inkscape SVGs crashing Chrome renderer with Aw Snap OOM
+      let svgTooLarge = false;
+      try {
+        const headRes = await fetch(cj.svgUrl, { method: 'HEAD', signal });
+        const cl = parseInt(headRes.headers.get('content-length') || '0', 10);
+        if (cl > MAX_BROWSER_SVG_BYTES) svgTooLarge = true;
+      } catch (headErr) {
+        if (headErr.name === 'AbortError') return;
+      }
+      if (loadToken !== _activeDocLoadToken) return;
+
+      if (svgTooLarge && (cj.backgroundImageUrl || data.thumbnail)) {
+        openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', { skipConfirm: true });
+        setSaveStatus('saved');
+        showToast(`Opened "${data.title}" in Safe High-Res Mode (large SVG protected from browser OOM)`, 'info', 4500);
+        return;
+      }
+
       fabric.loadSVGFromURL(cj.svgUrl, (objs, opts) => {
+        if (loadToken !== _activeDocLoadToken) return;
         if (!objs || !objs.length) {
           if (cj.backgroundImageUrl || data.thumbnail) {
             openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', { skipConfirm: true });
+          } else {
+            showToast('Template SVG contained no renderable objects.', 'error');
           }
           return;
         }
         canvaCanvas.clear();
+        if (cj.backgroundImageUrl || data.thumbnail) {
+          canvaCanvas._originalReferenceUrl = cj.backgroundImageUrl || data.thumbnail;
+        }
+        if (cj.physicalWidthMm) canvaCanvas._physicalWidthMm = cj.physicalWidthMm;
+        if (cj.physicalHeightMm) canvaCanvas._physicalHeightMm = cj.physicalHeightMm;
+        if (cj.documentId) canvaCanvas._documentId = cj.documentId;
+        if (cj.assetChecksum) canvaCanvas._assetChecksum = cj.assetChecksum;
         const grp = fabric.util.groupSVGElements(objs, opts);
-        const logW = canvaCanvas._logicalWidth || 1536;
-        const logH = canvaCanvas._logicalHeight || 512;
-        const scale = Math.min(logW / Math.max(1, grp.width), logH / Math.max(1, grp.height));
-        grp.set({ left: logW / 2, top: logH / 2, originX: 'center', originY: 'center', scaleX: scale, scaleY: scale });
+        const natW = Math.max(200, Math.round(grp.width || 1536));
+        const natH = Math.max(120, Math.round(grp.height || 512));
+        const targetW = Math.max(2048, Math.min(3840, natW));
+        const targetH = Math.max(200, Math.round((natH / natW) * targetW));
+        if (typeof resizeLogicalArtboard === 'function') {
+          resizeLogicalArtboard(targetW, targetH);
+        }
+        const scale = Math.min(targetW / Math.max(1, grp.width), targetH / Math.max(1, grp.height));
+        grp.set({ left: targetW / 2, top: targetH / 2, originX: 'center', originY: 'center', scaleX: scale, scaleY: scale });
         canvaCanvas.add(grp);
+        // Ungroup top-level SVG wrapper when safe so individual vector objects/paths can be selected
+        try {
+          if (typeof grp.toActiveSelection === 'function' && objs.length > 1 && objs.length <= 2500) {
+            canvaCanvas.setActiveObject(grp);
+            grp.toActiveSelection();
+            canvaCanvas.discardActiveObject();
+          }
+        } catch (_) {}
+        // Tag any native vector text objects so they use the unified Smart Text Editor without OCR
+        canvaCanvas.getObjects().forEach((o) => {
+          if (o && (o.type === 'text' || o.type === 'i-text' || o.type === 'textbox')) {
+            o.set({ isNativeVectorText: true, assetType: o.assetType || 'editable_text', editable: true });
+          }
+        });
+        if (!canvaCanvas._originalReferenceUrl && typeof getCleanCanvasDataURL === 'function') {
+          try { canvaCanvas._originalReferenceUrl = getCleanCanvasDataURL(1); } catch (_) {}
+        }
+        if (typeof window.applyAdaptiveVectorRendering === 'function') {
+          window.applyAdaptiveVectorRendering(canvaCanvas, canvaCanvas.getZoom() || 1);
+        }
         canvaCanvas.renderAll();
         refreshLayersList();
         fitCanvasToStage();
         setSaveStatus('saved');
         if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-        showToast(`Opened "${data.title}"`, 'success');
+        showToast(`Opened vector artwork "${data.title}"`, 'success');
       });
     } else if (cj.backgroundImageUrl || data.thumbnail) {
       switchMainView('studio');
-      openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', { skipConfirm: true });
-      setSaveStatus('saved');
+      openImageAsFullLabel(cj.backgroundImageUrl || data.thumbnail, data.title || 'Label', {
+        skipConfirm: true,
+        onLoaded: () => {
+          if (cj.physicalWidthMm) canvaCanvas._physicalWidthMm = cj.physicalWidthMm;
+          if (cj.physicalHeightMm) canvaCanvas._physicalHeightMm = cj.physicalHeightMm;
+          if (cj.documentId) canvaCanvas._documentId = cj.documentId;
+          if (cj.assetChecksum) canvaCanvas._assetChecksum = cj.assetChecksum;
+          if (typeof updateCanvasDimensionReadout === 'function') updateCanvasDimensionReadout();
+          setSaveStatus('saved');
+          if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
+        },
+      });
       showToast(`Opened "${data.title}"`, 'success');
     } else {
+      if (canvaCanvas) {
+        if (typeof resizeLogicalArtboard === 'function') resizeLogicalArtboard(cj.width || 1536, cj.height || 512);
+        canvaCanvas._physicalWidthMm = cj.physicalWidthMm || 160.0;
+        canvaCanvas._physicalHeightMm = cj.physicalHeightMm || 65.0;
+        canvaCanvas._artifactId = null;
+        canvaCanvas._documentId = data.id;
+        canvaCanvas._assetChecksum = null;
+        canvaCanvas.renderAll();
+      }
+      window._activeLabelDocRev = cj.docRevision || 0;
+      if (typeof undoStack !== 'undefined') undoStack = [];
+      if (typeof redoStack !== 'undefined') redoStack = [];
+      if (typeof refreshLayersList === 'function') refreshLayersList();
+      if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
+      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas(true);
+      setSaveStatus('saved');
       switchMainView('studio');
+      showToast(`Opened blank project "${data.title}"`, 'info');
     }
   } catch (e) {
+    if (e.name === 'AbortError') return;
     showToast(`Failed to open project: ${e.message}`, 'error');
   }
 }
@@ -218,27 +341,63 @@ async function deleteProjectById(projId) {
 async function loadTemplatesPage() {
   const grid = document.getElementById('templatesCatalogGrid');
   if (!grid) return;
-  const res = await fetch('/api/products');
-  const d = await res.json();
-  grid.innerHTML = '';
-
-  (d.products || []).forEach(p => {
-    const card = document.createElement('div');
-    card.className = 'content-section-card';
-    card.innerHTML = `
-      <span class="badge-soft badge-olive" style="align-self:flex-start;">${p.category}</span>
-      <div style="font-size:15px;font-weight:700;color:#202820;">${p.name}</div>
-      <div style="font-size:11.5px;color:#68736D;">${p.spec} · Ratio ${p.ratio}</div>
-      <button type="button" class="btn-olive-primary" style="margin-top:6px;">Use Template in Studio</button>
-    `;
-    card.querySelector('button').onclick = () => {
-      document.getElementById('canvaDocTitleInput').value = `GOMZI ${p.name}`;
-      loadGomziWheyTemplate();
-      switchMainView('studio');
-      showToast(`Loaded ${p.name} template`, 'success');
-    };
-    grid.appendChild(card);
-  });
+  grid.innerHTML = '<div style="font-size:13px;color:#68736D;padding:16px;">Loading template library...</div>';
+  try {
+    const tRes = await fetch('/api/customer/templates');
+    if (!tRes.ok) {
+      throw new Error(`HTTP ${tRes.status}`);
+    }
+    const td = await tRes.json();
+    const tpls = td.templates || [];
+    if (!tpls.length) {
+      grid.innerHTML = '<div class="content-section-card" style="padding:20px;color:#68736D;">No published templates found in the template library. <button type="button" class="btn-olive-outline" style="margin-left:8px;" onclick="loadTemplatesPage()">Retry</button></div>';
+      return;
+    }
+    grid.innerHTML = '';
+    tpls.forEach(t => {
+      const editStatus = t.editability_status || 'preview_only';
+      const badgeLabel = editStatus === 'native_editable'
+        ? 'Live text & vector'
+        : (editStatus === 'vector_editable'
+          ? 'Vector editable'
+          : (editStatus === 'ocr_reconstructed' ? 'Text reconstruction' : 'Needs verification'));
+      const card = document.createElement('div');
+      card.className = 'content-section-card';
+      card.dataset.templateId = String(t.id);
+      card.innerHTML = `
+        <div style="height:120px;background:#F1F2EF;border:1px solid #DDE3DC;border-radius:8px;margin-bottom:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:6px;">
+          ${t.thumbnail_url ? `<img src="${t.thumbnail_url}" alt="${t.title}" loading="lazy" style="max-width:100%;max-height:100%;object-fit:contain;" />` : `<span class="badge-soft badge-olive">${t.category}</span>`}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="badge-soft badge-olive">${t.category}</span>
+          <span class="badge-soft" style="background:#EEF2EA;color:#3F4F42;">${badgeLabel}</span>
+        </div>
+        <div style="font-size:14.5px;font-weight:700;color:#202820;">${t.title}</div>
+        <div style="font-size:11.5px;color:#68736D;">${t.packaging_type} · ${t.dimensions}</div>
+        <button type="button" class="btn-olive-primary" style="margin-top:6px;">Open in Design Studio</button>
+      `;
+      card.querySelector('button').onclick = async () => {
+        try {
+          const uRes = await fetch(`/api/customer/templates/${t.id}/use`, { method: 'POST' });
+          const uData = await uRes.json().catch(() => ({}));
+          if (!uRes.ok || !uData.project?.id) {
+            throw new Error(uData.error || `Failed to open template #${t.id}`);
+          }
+          if (typeof openProjectById === 'function') {
+            await openProjectById(uData.project.id);
+          } else {
+            throw new Error('Studio loader unavailable');
+          }
+        } catch (err) {
+          showToast(`Could not open "${t.title}": ${err.message}. Click to retry.`, 'error', 5000);
+        }
+      };
+      grid.appendChild(card);
+    });
+  } catch (e) {
+    console.error('Failed to load template library:', e);
+    grid.innerHTML = `<div class="content-section-card" style="padding:20px;color:#991B1B;">Failed to load template library (${e.message}). <button type="button" class="btn-olive-primary" style="margin-left:10px;" onclick="loadTemplatesPage()">Retry</button></div>`;
+  }
 }
 
 /* ============================================================================

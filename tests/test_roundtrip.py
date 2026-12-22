@@ -6,9 +6,13 @@ from app import app
 
 @pytest.fixture
 def client():
+    prev_csrf = app.config.get("WTF_CSRF_ENABLED", True)
     app.config["TESTING"] = True
+    app.config["WTF_CSRF_ENABLED"] = False
     with app.test_client() as client:
+        client.post("/api/auth/login", json={"identifier": "admin@123", "password": "admin123"})
         yield client
+    app.config["WTF_CSRF_ENABLED"] = prev_csrf
 
 def test_roundtrip_save_and_cache_clear(client):
     # 1. Create a dummy test image in static/results/

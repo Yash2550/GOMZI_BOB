@@ -17,18 +17,19 @@
           "label_w": 225,
           "label_h": 55,
           "file": "whey/whey_100g.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "4.09:1"
         },
         {
           "id": "jar_250g",
-          "name": "250 g Jar",
+          "name": "250 g Pre-Workout (Compact Wide-Mouth)",
           "capacity": "250 g",
-          "dia": 92,
-          "h": 110,
-          "label_w": 288,
-          "label_h": 72,
-          "file": "whey/whey_250g.glb",
-          "recommended_ratio": "3:1"
+          "dia": 94,
+          "h": 87,
+          "label_w": 289,
+          "label_h": 53,
+          "file": "",
+          "parametric": true,
+          "recommended_ratio": "5.45:1"
         },
         {
           "id": "jar_300g",
@@ -39,7 +40,7 @@
           "label_w": 308,
           "label_h": 78,
           "file": "whey/whey_300g.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.95:1"
         },
         {
           "id": "jar_500g",
@@ -50,7 +51,7 @@
           "label_w": 338,
           "label_h": 110,
           "file": "whey/whey_500g.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.07:1"
         },
         {
           "id": "jar_1kg",
@@ -61,7 +62,7 @@
           "label_w": 452,
           "label_h": 142,
           "file": "whey/whey_1kg.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.18:1"
         },
         {
           "id": "jar_2kg",
@@ -72,7 +73,7 @@
           "label_w": 560,
           "label_h": 178,
           "file": "whey/whey_2kg.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.15:1"
         },
         {
           "id": "jar_2_5kg",
@@ -83,7 +84,7 @@
           "label_w": 595,
           "label_h": 192,
           "file": "whey/whey_2_5kg.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.1:1"
         },
         {
           "id": "jar_3kg",
@@ -94,7 +95,7 @@
           "label_w": 640,
           "label_h": 205,
           "file": "whey/whey_3kg.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.12:1"
         },
         {
           "id": "jar_5kg",
@@ -105,7 +106,91 @@
           "label_w": 750,
           "label_h": 240,
           "file": "whey/whey_5kg.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "3.12:1"
+        },
+        {
+          "id": "creatine_100g",
+          "name": "100 g Creatine Jar",
+          "capacity": "100 g",
+          "product_category": "creatine",
+          "dia": 72,
+          "h": 82,
+          "label_w": 225,
+          "label_h": 55,
+          "file": "creatine/creatine_100g.glb",
+          "recommended_ratio": "4.09:1"
+        },
+        {
+          "id": "creatine_250g",
+          "name": "250 g Creatine Jar",
+          "capacity": "250 g",
+          "product_category": "creatine",
+          "dia": 94,
+          "h": 76,
+          "label_w": 288,
+          "label_h": 54,
+          "file": "creatine/creatine_250g.glb",
+          "recommended_ratio": "5.33:1"
+        },
+        {
+          "id": "creatine_300g",
+          "name": "300 g Creatine Jar",
+          "capacity": "300 g",
+          "product_category": "creatine",
+          "dia": 94,
+          "h": 88,
+          "label_w": 295,
+          "label_h": 62,
+          "file": "creatine/creatine_300g.glb",
+          "recommended_ratio": "4.76:1"
+        },
+        {
+          "id": "creatine_500g",
+          "name": "500 g Creatine Jar",
+          "capacity": "500 g",
+          "product_category": "creatine",
+          "dia": 105,
+          "h": 110,
+          "label_w": 330,
+          "label_h": 78,
+          "file": "creatine/creatine_500g.glb",
+          "recommended_ratio": "4.23:1"
+        },
+        {
+          "id": "preworkout_150g",
+          "name": "150 g Pre-Workout Jar",
+          "capacity": "150 g",
+          "product_category": "preworkout",
+          "dia": 85,
+          "h": 80,
+          "label_w": 265,
+          "label_h": 55,
+          "file": "preworkout/preworkout_150g.glb",
+          "recommended_ratio": "4.82:1"
+        },
+        {
+          "id": "preworkout_300g",
+          "name": "300 g Pre-Workout Jar",
+          "capacity": "300 g",
+          "product_category": "preworkout",
+          "dia": 94,
+          "h": 96,
+          "label_w": 295,
+          "label_h": 68,
+          "file": "preworkout/preworkout_300g.glb",
+          "recommended_ratio": "4.34:1"
+        },
+        {
+          "id": "preworkout_500g",
+          "name": "500 g Pre-Workout Jar",
+          "capacity": "500 g",
+          "product_category": "preworkout",
+          "dia": 105,
+          "h": 118,
+          "label_w": 330,
+          "label_h": 84,
+          "file": "preworkout/preworkout_500g.glb",
+          "recommended_ratio": "3.93:1"
         }
       ]
     },
@@ -124,7 +209,7 @@
           "label_w": 110,
           "label_h": 140,
           "file": "pouches/standup_100g.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.27"
         },
         {
           "id": "pouch_250g",
@@ -136,7 +221,7 @@
           "label_w": 130,
           "label_h": 170,
           "file": "pouches/standup_250g.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.31"
         },
         {
           "id": "pouch_500g",
@@ -148,7 +233,7 @@
           "label_w": 160,
           "label_h": 200,
           "file": "pouches/standup_500g.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.25"
         },
         {
           "id": "pouch_1kg",
@@ -160,7 +245,7 @@
           "label_w": 190,
           "label_h": 240,
           "file": "pouches/standup_1kg.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.26"
         },
         {
           "id": "pouch_2kg",
@@ -172,7 +257,20 @@
           "label_w": 240,
           "label_h": 280,
           "file": "pouches/standup_2kg.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.17"
+        },
+        {
+          "id": "pouch_5kg",
+          "name": "5 kg Stand-Up Pouch",
+          "capacity": "5 kg",
+          "product_category": "mass_gainer",
+          "w": 280,
+          "h": 380,
+          "depth": 110,
+          "label_w": 260,
+          "label_h": 340,
+          "file": "pouches/standup_5kg.glb",
+          "recommended_ratio": "1:1.31"
         }
       ]
     },
@@ -191,7 +289,7 @@
           "label_w": 70,
           "label_h": 110,
           "file": "sachets/sachet_10g.glb",
-          "recommended_ratio": "7:11"
+          "recommended_ratio": "1:1.57"
         },
         {
           "id": "sachet_protein",
@@ -203,7 +301,7 @@
           "label_w": 90,
           "label_h": 140,
           "file": "sachets/sachet_30g.glb",
-          "recommended_ratio": "7:11"
+          "recommended_ratio": "1:1.56"
         },
         {
           "id": "stickpack_5g",
@@ -215,7 +313,7 @@
           "label_w": 32,
           "label_h": 135,
           "file": "sachets/stickpack_5g.glb",
-          "recommended_ratio": "9:16"
+          "recommended_ratio": "1:4.22"
         }
       ]
     },
@@ -244,7 +342,7 @@
           "label_w": 168,
           "label_h": 60,
           "file": "bottles/capsule_60.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "2.8:1"
         },
         {
           "id": "capsule_90",
@@ -255,7 +353,7 @@
           "label_w": 188,
           "label_h": 72,
           "file": "bottles/capsule_90.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "2.61:1"
         },
         {
           "id": "capsule_120",
@@ -266,7 +364,7 @@
           "label_w": 206,
           "label_h": 82,
           "file": "bottles/capsule_120.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "2.51:1"
         },
         {
           "id": "capsule_180",
@@ -277,7 +375,7 @@
           "label_w": 230,
           "label_h": 96,
           "file": "bottles/capsule_180.glb",
-          "recommended_ratio": "3:1"
+          "recommended_ratio": "2.4:1"
         }
       ]
     },
@@ -296,7 +394,7 @@
           "label_w": 120,
           "label_h": 180,
           "file": "boxes/carton_box.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:1.5"
         },
         {
           "id": "box_square",
@@ -320,7 +418,7 @@
           "label_w": 65,
           "label_h": 145,
           "file": "boxes/cosmetic_box.glb",
-          "recommended_ratio": "2:3"
+          "recommended_ratio": "1:2.23"
         }
       ]
     }

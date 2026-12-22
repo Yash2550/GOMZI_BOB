@@ -1134,17 +1134,21 @@
   // --------------------------------------------------------------------------
   function saveCurrentPageSnapshot() {
     const canvas = getCanvas();
-    if (!canvas) return;
-    state.pages[state.currentPageIdx].json = canvas.toJSON(['name', 'isLockedArtwork', 'ocrRegionId']);
+    if (!canvas || state.currentPageIdx < 0 || state.currentPageIdx >= state.pages.length) return;
+    const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
+      ? window.CANONICAL_CANVAS_PROPS
+      : ['name', 'isLockedArtwork', 'ocrRegionId'];
+    state.pages[state.currentPageIdx].json = typeof canvas.toDatalessJSON === 'function'
+      ? canvas.toDatalessJSON(props)
+      : canvas.toJSON(props);
   }
 
-  function switchToPage(idx) {
+  function _applyPageToCanvas(idx) {
     const canvas = getCanvas();
-    if (!canvas || idx < 0 || idx >= state.pages.length || idx === state.currentPageIdx) return;
-    saveCurrentPageSnapshot();
+    if (!canvas || idx < 0 || idx >= state.pages.length) return;
     state.currentPageIdx = idx;
     const target = state.pages[idx];
-    if (target.json) {
+    if (target && target.json) {
       canvas.loadFromJSON(target.json, () => {
         canvas.renderAll();
         refreshAllProUI();
@@ -1157,11 +1161,19 @@
     renderPageNavTabs();
   }
 
+  function switchToPage(idx) {
+    const canvas = getCanvas();
+    if (!canvas || idx < 0 || idx >= state.pages.length || idx === state.currentPageIdx) return;
+    saveCurrentPageSnapshot();
+    _applyPageToCanvas(idx);
+  }
+
   function addPage(duplicate) {
     saveCurrentPageSnapshot();
-    const curJson = duplicate ? JSON.parse(JSON.stringify(state.pages[state.currentPageIdx].json || {})) : null;
+    const curPage = state.pages[state.currentPageIdx] || {};
+    const curJson = duplicate ? JSON.parse(JSON.stringify(curPage.json || {})) : null;
     const newIdx = state.pages.length;
-    state.pages.push({ name: `Page ${newIdx + 1}`, json: curJson });
+    state.pages.push({ id: `page_${Date.now()}_${newIdx + 1}`, name: `Page ${newIdx + 1}`, json: curJson });
     renderPageNavTabs();
     switchToPage(newIdx);
     notify(duplicate ? `Duplicated as Page ${newIdx + 1}` : `Added Page ${newIdx + 1}`);
@@ -1172,11 +1184,11 @@
       notify('Cannot delete the only page');
       return;
     }
-    state.pages.splice(state.currentPageIdx, 1);
-    const nextIdx = Math.min(state.currentPageIdx, state.pages.length - 1);
-    state.currentPageIdx = -1;
-    renderPageNavTabs();
-    switchToPage(nextIdx);
+    const delIdx = state.currentPageIdx;
+    if (delIdx < 0 || delIdx >= state.pages.length) return;
+    state.pages.splice(delIdx, 1);
+    const nextIdx = Math.max(0, Math.min(delIdx, state.pages.length - 1));
+    _applyPageToCanvas(nextIdx);
   }
 
   function renderPageNavTabs() {
@@ -1226,9 +1238,10 @@
     const { w: wPx, h: hPx } = getLogicalDims(canvas);
     setText('proStatSize', `${toUnit(wPx, state.unit)} x ${toUnit(hPx, state.unit)} ${state.unit}`);
 
-    const allObjs = canvas.getObjects().filter(o => !isInternalOverlay(o));
+    const rawObjs = canvas.getObjects();
+    const regionCount = rawObjs.filter(o => isInteractionRegion(o) && o.visible !== false).length;
+    const allObjs = rawObjs.filter(o => !isInternalOverlay(o));
     const objs = allObjs.filter(o => !isInteractionRegion(o));
-    const regionCount = allObjs.filter(o => isInteractionRegion(o)).length;
     let texts = 0;
     let curves = 0;
     let groups = 0;
@@ -1259,6 +1272,7 @@
     const saveText = document.getElementById('topSaveStatusText')?.textContent;
     if (saveText) setText('proStatSaveStatus', saveText);
   }
+  window.updateProStatusBar = refreshStatusBar;
 
   function refreshAllProUI() {
     syncPropertyBarFromSelection();

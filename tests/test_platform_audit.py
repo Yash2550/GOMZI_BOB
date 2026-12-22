@@ -36,7 +36,6 @@ def test_customer_routing_and_admin_isolation(client):
         "/customer/studio",
         "/customer/templates",
         "/customer/designs",
-        "/customer/projects",
         "/customer/mockups",
         "/customer/brand-kit",
         "/customer/approvals",
@@ -46,11 +45,28 @@ def test_customer_routing_and_admin_isolation(client):
         resp = client.get(path)
         assert resp.status_code == 200, f"{path} returned {resp.status_code}"
 
+    # /customer/projects must redirect to /customer/designs
+    r_redir = client.get("/customer/projects")
+    assert r_redir.status_code == 302
+    assert "/customer/designs" in (r_redir.headers.get("Location") or "")
+
+    # My Projects must not appear in Customer Portal or Customer Studio sidebars
+    portal_html = client.get("/customer/dashboard").data.decode("utf-8")
+    assert 'data-cview="projects"' not in portal_html
+
+    # Unified My Designs API returns saved designs + CDR templates
+    r_md = client.get("/api/customer/my-designs")
+    assert r_md.status_code == 200
+    md = r_md.get_json()
+    assert len(md.get("cdr_templates", [])) >= 65
+    assert "counts" in md
+
     # Customer Studio must render Customer sidebar links, NOT Admin sidebar links
     studio_html = client.get("/customer/studio").data.decode("utf-8")
     assert "Customer Studio" in studio_html
     assert 'href="/customer/home"' in studio_html
     assert 'href="/customer/templates"' in studio_html
+    assert 'href="/customer/projects"' not in studio_html
     assert "openProjectById(window.INITIAL_PROJECT_ID)" in studio_html
     assert 'id="sidebarNavApiMgmt"' not in studio_html
 

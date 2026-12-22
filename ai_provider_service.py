@@ -86,11 +86,41 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
     "openai": {
         "id": "openai",
         "name": "OpenAI",
-        "badge": "GPT Image / DALL-E",
+        "badge": "GPT Image / Responses",
         "env_key": "OPENAI_API_KEY",
-        "description": "OpenAI GPT-Image 2.5 and DALL-E 3 generators plus GPT-4o-mini prompt director.",
-        "default_model": "gpt-image-2.5-sunburst",
+        "description": "OpenAI GPT-Image 2.6, DALL-E 3, and GPT Responses API for prompt, vision, and voice.",
+        "default_model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst"),
         "models": [
+            {
+                "id": "gpt-image-2.6-sunburst",
+                "name": "GPT Image 2.6 Sunburst",
+                "type": "image",
+                "aspect_ratios": ["1:1", "3:1", "4:1", "16:9", "9:16", "4:3", "2:3"],
+                "quality_options": ["Standard", "High"],
+                "max_outputs": 4,
+                "supports_editing": True,
+                "supports_reference": True,
+                "max_reference_images": 3,
+                "cost": "$0.04 / img",
+                "cost_usd": 0.04,
+                "speed": "Standard",
+                "recommended": True,
+            },
+            {
+                "id": "gpt-image-2.6-flare",
+                "name": "GPT Image 2.6 Flare (Fast)",
+                "type": "image",
+                "aspect_ratios": ["1:1", "3:1", "4:1", "16:9", "9:16", "4:3"],
+                "quality_options": ["Standard", "High"],
+                "max_outputs": 4,
+                "supports_editing": True,
+                "supports_reference": False,
+                "max_reference_images": 0,
+                "cost": "$0.02 / img",
+                "cost_usd": 0.02,
+                "speed": "Fast",
+                "recommended": False,
+            },
             {
                 "id": "gpt-image-2.5-sunburst",
                 "name": "GPT Image 2.5 Sunburst",
@@ -103,21 +133,6 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 "max_reference_images": 0,
                 "cost": "$0.04 / img",
                 "cost_usd": 0.04,
-                "speed": "Fast",
-                "recommended": True,
-            },
-            {
-                "id": "gpt-image-2",
-                "name": "GPT Image 2 Medium",
-                "type": "image",
-                "aspect_ratios": ["1:1", "3:1", "16:9", "9:16", "4:3"],
-                "quality_options": ["Standard", "High"],
-                "max_outputs": 4,
-                "supports_editing": False,
-                "supports_reference": False,
-                "max_reference_images": 0,
-                "cost": "$0.03 / img",
-                "cost_usd": 0.03,
                 "speed": "Fast",
                 "recommended": False,
             },
@@ -137,6 +152,34 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 "recommended": False,
             },
             {
+                "id": "gpt-6.2-sol",
+                "name": "GPT 6.2 Sol (Chat & Prompt)",
+                "type": "text",
+                "aspect_ratios": [],
+                "quality_options": ["Standard"],
+                "max_outputs": 1,
+                "supports_editing": False,
+                "supports_reference": True,
+                "capabilities": ["enhance_prompt", "multilingual_translate", "vision_analysis"],
+                "cost": "$0.0005 / call",
+                "cost_usd": 0.0005,
+                "recommended": False,
+            },
+            {
+                "id": "gpt-6.3-astra",
+                "name": "GPT 6.3 Astra (Reasoning)",
+                "type": "text",
+                "aspect_ratios": [],
+                "quality_options": ["Standard"],
+                "max_outputs": 1,
+                "supports_editing": False,
+                "supports_reference": True,
+                "capabilities": ["reasoning", "design_validation"],
+                "cost": "$0.002 / call",
+                "cost_usd": 0.002,
+                "recommended": False,
+            },
+            {
                 "id": "gpt-4o-mini",
                 "name": "GPT-4o Mini (Prompt & Translation)",
                 "type": "text",
@@ -151,7 +194,7 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 "recommended": False,
             },
         ],
-        "supported_modes": ["generate", "enhance_prompt"],
+        "supported_modes": ["generate", "edit", "enhance_prompt", "vision", "transcribe"],
     },
     "recraft": {
         "id": "recraft",
@@ -546,14 +589,21 @@ def test_provider_connection(provider_id: str, test_key: Optional[str] = None) -
         if not key:
             return {"success": False, "provider": pid, "message": "OPENAI_API_KEY is not set."}
         try:
-            resp = requests.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"}, timeout=6)
+            from services.openai_service import OpenAIService
+
+            svc = OpenAIService(api_key=key)
+            conn = svc.test_connection()
             lat = int((time.time() - start) * 1000)
-            if resp.status_code == 200:
-                models = [m["id"] for m in resp.json().get("data", []) if "gpt" in m["id"] or "dall-e" in m["id"]]
-                return {"success": True, "provider": pid, "latency_ms": lat, "message": f"Connected ({len(models)} models accessible).", "sample_models": models[:5]}
-            return {"success": False, "provider": pid, "latency_ms": lat, "message": f"HTTP {resp.status_code}: {resp.text[:140]}"}
+            return {
+                "success": True,
+                "provider": pid,
+                "latency_ms": lat,
+                "message": f"Connected via OpenAI SDK ({conn['model_count']} models accessible).",
+                "configured_text_model": conn["configured_text_model"],
+                "configured_image_model": conn["configured_image_model"],
+            }
         except Exception as e:
-            return {"success": False, "provider": pid, "message": f"Connection error: {e}"}
+            return {"success": False, "provider": pid, "message": f"Connection error: {str(e)[:180]}"}
 
     if pid == "recraft":
         key = (test_key or os.getenv("RECRAFT_API_KEY") or "").strip().strip("'\"")
@@ -930,15 +980,24 @@ def generate_packaging_artwork(
             res = {"success": True, "provider": "gemini", "model": chosen_model, "aspect_ratio": aspect_ratio, "image_url": img_data_uri}
 
         elif pid == "openai":
-            from app import run_openai_generations
-            chosen_model = model_id or "gpt-image-2.5-sunburst"
-            img_data_uri = run_openai_generations(
+            from services.openai_service import OpenAIService, aspect_ratio_to_openai_size
+
+            chosen_model = model_id or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst")
+            daily_limit = int(os.getenv("OPENAI_DAILY_USER_LIMIT") or 200)
+            if daily_limit > 0:
+                usage_now = get_api_usage_summary().get("by_provider", {}).get("openai", {})
+                if int(usage_now.get("calls", 0)) >= daily_limit:
+                    raise RuntimeError(f"OpenAI daily usage limit ({daily_limit} calls) reached.")
+
+            svc = OpenAIService()
+            size_str = aspect_ratio_to_openai_size(aspect_ratio)
+            raw_png = svc.generate_image(
                 prompt=prompt,
-                image_size=aspect_ratio,
-                model_id=chosen_model,
-                quality=quality.lower(),
-                n=max(1, min(int(output_count or 1), 4)),
+                model=chosen_model,
+                size=size_str,
+                quality=(quality or "high").lower(),
             )
+            img_data_uri = "data:image/png;base64," + base64.b64encode(raw_png).decode("ascii")
             res = {"success": True, "provider": "openai", "model": chosen_model, "aspect_ratio": aspect_ratio, "image_url": img_data_uri}
 
         elif pid == "recraft":
