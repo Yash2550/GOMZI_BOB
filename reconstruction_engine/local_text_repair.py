@@ -115,13 +115,34 @@ def repair_local_text_region(
     if np.any(protected_artwork_mask):
         inpaint_mask[protected_artwork_mask > 0] = 0
 
-    if bg_std < 12.0 and float(np.max(b_dist[inlier])) < 26.0:
+    if poly_mask is not None:
+        # Confine dilated glyphs to the actual selection, even for rotated text.
+        selection = np.zeros_like(inpaint_mask)
+        cv2.fillPoly(selection, [poly_local], 255)
+        inpaint_mask[selection == 0] = 0
+    if not np.any(inpaint_mask):
+        return {"success": False, "error": "No removable glyphs detected. Refine the selection."}
+
+    # A rotated box can have unrelated artwork along all four crop borders.
+    light_stock = False
+    if poly_mask is not None:
+        rim = cv2.subtract(selection, cv2.erode(selection, np.ones((7, 7), np.uint8)))
+        samples = roi[rim > 0]
+        if len(samples) >= 32:
+            paper = np.percentile(samples, 75, axis=0)
+            near = np.linalg.norm(roi.astype(np.float32) - paper, axis=2) < 24
+            if (paper.min() > 205 and near[rim > 0].mean() > .40
+                    and near[selection > 0].mean() > .30):
+                light_stock = True
+                bg_plane[:] = paper
+                bg_std = min(bg_std, 3.)
+    if light_stock or (bg_std < 12.0 and float(np.max(b_dist[inlier])) < 26.0):
         repaired_bgr = roi.copy()
         rng = np.random.default_rng(42)
         grain = rng.normal(0.0, min(2.4, max(0.3, bg_std * 0.55)), bg_plane.shape).astype(np.float32)
         plane_u8 = np.clip(bg_plane + grain, 0, 255).astype(np.uint8)
         repaired_bgr[inpaint_mask > 0] = plane_u8[inpaint_mask > 0]
-        confidence = 0.95
+        confidence = 0.85 if light_stock else 0.95
         method = "local_gradient_plane_fill"
     else:
         repaired_bgr = cv2.inpaint(roi, inpaint_mask, 5, cv2.INPAINT_TELEA)
@@ -130,7 +151,10 @@ def repair_local_text_region(
 
     # Glyph-only feathered alpha mask (ZERO opaque rectangle painting over surrounding artwork!)
     alpha = cv2.GaussianBlur(inpaint_mask, (5, 5), 1.0)
-    alpha[inpaint_mask > 0] = np.maximum(alpha[inpaint_mask > 0], 248)
+    alpha[inpaint_mask > 0] = 255
+    alpha[protected_artwork_mask > 0] = 0
+    if poly_mask is not None:
+        alpha[selection == 0] = 0
     alpha[:2, :] = 0
     alpha[-2:, :] = 0
     alpha[:, :2] = 0

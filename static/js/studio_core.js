@@ -2520,12 +2520,20 @@ function _resolveOriginalReferenceUrl() {
   return null;
 }
 
+function fitsOcrRegion(obj, width, height) {
+  // Use the object's local axes. A rotated screen rectangle includes neighbouring artwork.
+  const w = obj.getScaledWidth(), h = obj.getScaledHeight();
+  return width > 0 && height > 0 && w <= width + 1 && h <= height + 1;
+}
+
 async function applyLocalTextRegionEdit(targetObj, nextProps) {
   if (!targetObj || !canvaCanvas) return;
   if (targetObj.isProtectedBrandLogo && !targetObj._logoUnlocked && !nextProps?._allowLogoReplace) {
     return showToast('Brand wordmark is protected. Unlock logo explicitly before editing.', 'info', 3500);
   }
   if (targetObj.isOcrHotspot && targetObj.ocrRegionMeta) {
+    const editCanvas = canvaCanvas;
+    const editRevision = window._activeLabelDocRev;
     const meta = targetObj.ocrRegionMeta;
     const origText = (meta.text || '').trim();
     const newText = (nextProps.text ?? origText).trim();
@@ -2623,6 +2631,7 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       createdPatch = null;
     }
 
+    if (canvaCanvas !== editCanvas || window._activeLabelDocRev !== editRevision || !editCanvas.getObjects().includes(targetObj)) return;
     if (!createdPatch) {
       return showToast('Background repair image failed to load; original artwork preserved.', 'error', 5000);
     }
@@ -2644,11 +2653,7 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       }
     } catch (_) { _beforeEditBuf = null; }
 
-    if (createdPatch) {
-      isHistoryLocked = true;
-      canvaCanvas.add(createdPatch);
-      isHistoryLocked = false;
-    }
+
 
     const origBoxW = Math.max(24, (meta.oriented_width || meta.width || 40) * scX);
     const origBoxH = Math.max(12, (meta.oriented_height || meta.height || 16) * scY);
@@ -2716,7 +2721,10 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       tb.set('shadow', new fabric.Shadow(meta.textEffects.shadow));
     }
 
-    if (typeof tb.initDimensions === 'function') tb.initDimensions();
+    if (nextProps._inlineStyles && Object.keys(nextProps._inlineStyles).length) {
+      tb.set('styles', nextProps._inlineStyles);
+    }
+    tb.initDimensions();
     const initialFs = tb.fontSize || 12;
     // Preserve original font size by default; adjust letter spacing first, only shrink on explicit autoFit
     if (!nextProps.allowOverflow) {
@@ -2733,19 +2741,14 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
           if (typeof tb.initDimensions === 'function') tb.initDimensions();
         }
       }
-      if (meta.isTableCell && !nextProps.autoFit && (tb.getScaledWidth() > origBoxW * 1.12 || tb.height > origBoxH * 1.32)) {
-        if (createdPatch) canvaCanvas.remove(createdPatch);
-        canvaCanvas.renderAll();
-        return showToast('Text exceeds Nutrition Table cell bounds — shorten text or enable Auto-Fit.', 'warning', 4500);
-      }
-      if (meta.isTableCell && tb.getScaledWidth() > origBoxW * 1.04) {
-        tb.set('scaleX', Math.max(0.65, origBoxW / Math.max(1, tb.getScaledWidth())));
-      }
     }
-    if ((tb._textLines && tb._textLines.length > (origText.split('\n').length + 1)) || tb.getScaledWidth() > origBoxW * 1.15) {
-      showToast('Replacement text exceeds original width — review layout or shorten text.', 'info', 3500);
+    if (!fitsOcrRegion(tb, origBoxW, origBoxH)) {
+      return showToast('Text exceeds the original area. Reduce font size or shorten text.', 'warning');
     }
+    if (canvaCanvas !== editCanvas || window._activeLabelDocRev !== editRevision ||
+        !editCanvas.getObjects().includes(targetObj)) return;
     isHistoryLocked = true;
+    canvaCanvas.add(createdPatch);
     canvaCanvas.remove(targetObj);
     canvaCanvas.add(tb);
     isHistoryLocked = false;
@@ -2892,6 +2895,15 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       cleanSet.shadow = null;
     }
   }
+    if (meta2?.width && meta2?.height) {
+      const options = { ...targetObj.toObject(), ...cleanSet };
+      delete options.text;
+      const probe = new fabric.Textbox(cleanSet.text ?? targetObj.text, options);
+      if (!fitsOcrRegion(probe, (meta2.oriented_width || meta2.width) * (meta2.scX || 1),
+          (meta2.oriented_height || meta2.height) * (meta2.scY || 1))) {
+        return showToast('Text exceeds the original area. Reduce font size or shorten text.', 'warning');
+      }
+    }
   isHistoryLocked = true;
   targetObj.set(cleanSet);
   targetObj._wasEdited = true;
@@ -3778,14 +3790,23 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 
   function _checkOverflow(obj) {
-    if (!overflowWarn || !obj || !origState) return;
-    const origW = origState.regionWidth || obj.width || 120;
-    const isOver = obj.getScaledWidth() > origW * 1.15;
-    overflowWarn.style.display = isOver ? 'block' : 'none';
+      if (!obj || !origState) return;
+      const origW = origState.regionWidth || obj.width || 120;
+      const draft = obj === tempInlineText;
+      const isOver = draft ? !fitsOcrRegion(obj, origW, activeTarget.height)
+                           : obj.getScaledWidth() > origW * 1.15;
+      const pending = draft && !tempRepairImg;
+      if (draft) {
+        const visible = !pending && !isOver;
+        obj.set({ visible, opacity: visible ? 1 : 0 });
+        if (tempRepairImg) tempRepairImg.set({ visible });
+        canvaCanvas.requestRenderAll();
+      }
+      if (overflowWarn) overflowWarn.style.display = isOver ? 'block' : 'none';
     if (applyBtn) {
       const isOcrRegion = Boolean(activeTarget?.isOcrHotspot || activeTarget?.ocrRegionMeta);
       const isTableCell = Boolean(activeTarget?.ocrRegionMeta?.isTableCell);
-      applyBtn.disabled = Boolean(isOver && (isOcrRegion || isTableCell || (obj.isTempInlineEdit && (obj.fontSize || 12) <= 7)));
+      applyBtn.disabled = pending || Boolean(isOver && (isOcrRegion || isTableCell || (obj.isTempInlineEdit && (obj.fontSize || 12) <= 7)));
       applyBtn.title = isOver
         ? (isTableCell ? 'Text exceeds Nutrition Table cell bounds — shorten text to fit.' : 'Text exceeds original region width — shorten text or adjust tracking/size.')
         : '';
@@ -3861,7 +3882,7 @@ function initOcrTextBoxesAndQuickEdit() {
     if (!tempInlineText || !activeTarget || !activeTarget.isOcrHotspot) return;
     if (tempRepairImg && canvaCanvas.getObjects().includes(tempRepairImg)) {
       activeTarget.set({ visible: false, opacity: 1 });
-      tempInlineText.set({ visible: true, opacity: 1 });
+        _checkOverflow(tempInlineText);
       canvaCanvas.requestRenderAll();
       return;
     }
@@ -3870,17 +3891,19 @@ function initOcrTextBoxesAndQuickEdit() {
     const obj = activeTarget;
     const meta = obj.ocrRegionMeta;
     const editSessId = window._inlineEditSessionId || 0;
-    if (!meta) {
-      tempInlineText.set({ visible: true, opacity: 1 });
-      if (canvaCanvas) canvaCanvas.requestRenderAll();
-      return;
-    }
+      if (!meta) return;
     (async () => {
       const rep = await _fetchRegionRepairPatch(obj);
       if (editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
       if (rep?.success && rep.patch_data_url) {
         fabric.Image.fromURL(rep.patch_data_url, (pImg) => {
-          if (!pImg || editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+            if (editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+            if (!pImg) {
+              tempInlineText._repairRequested = false;
+              delete obj._cachedDraftRepair;
+              showToast('Cannot load repaired background. Edit again to retry.', 'warning');
+              return;
+            }
           const scX = meta.scX || 1;
           const scY = meta.scY || 1;
           pImg.set({
@@ -3898,33 +3921,13 @@ function initOcrTextBoxesAndQuickEdit() {
           if (idx >= 0) canvaCanvas.insertAt(pImg, idx, false);
           else canvaCanvas.add(pImg);
           obj.set({ visible: false, opacity: 1 });
-          tempInlineText.set({ visible: true, opacity: 1 });
-          canvaCanvas.requestRenderAll();
-        });
-      } else {
-        // Fallback: never render replacement text over unmasked original glyphs
-        const maskBg = new fabric.Rect({
-          left: obj.left,
-          top: obj.top,
-          originX: obj.originX || 'center',
-          originY: obj.originY || 'center',
-          angle: obj.angle || 0,
-          width: Math.max(8, obj.width || 40),
-          height: Math.max(8, obj.height || 16),
-          fill: origState?.bg || '#FFFFFF',
-          selectable: false,
-          evented: false,
-          excludeFromExport: true,
-          isTempInlineMask: true,
-        });
-        tempMaskRect = maskBg;
-        const idx = canvaCanvas.getObjects().indexOf(tempInlineText);
-        if (idx >= 0) canvaCanvas.insertAt(maskBg, idx, false);
-        else canvaCanvas.add(maskBg);
-        obj.set({ visible: false, opacity: 1 });
-        tempInlineText.set({ visible: true, opacity: 1 });
-        canvaCanvas.requestRenderAll();
-      }
+            _checkOverflow(tempInlineText);
+            canvaCanvas.requestRenderAll();
+          });
+        } else {
+          tempInlineText._repairRequested = false;
+          showToast('Repair unavailable. Original preserved. Edit again to retry.', 'warning');
+        }
     })();
   }
 
@@ -4069,7 +4072,7 @@ function initOcrTextBoxesAndQuickEdit() {
         // Zero-Modification Selection: open editor in read-only state (0 pixels altered, no repair until DRAFT_CHANGED)
         window._editTxState = 'EDITOR_OPEN';
         const editSessId = (window._inlineEditSessionId = (window._inlineEditSessionId || 0) + 1);
-        const maxInlineFs = Math.max(8, Math.round((obj.height || 20) * 0.92));
+        const maxInlineFs = Math.max(8, Math.round((obj.height || 20) * 0.87));
         tempInlineText = new fabric.IText(origState.text, {
           left: obj.left,
           top: obj.top,
@@ -4224,7 +4227,7 @@ function initOcrTextBoxesAndQuickEdit() {
 
   if (applyBtn) {
     applyBtn.onclick = async () => {
-      if (!activeTarget || !canvaCanvas) return;
+        if (!activeTarget || !canvaCanvas || applyBtn.disabled) return;
       const stylesCopy = tempInlineText && tempInlineText.styles ? JSON.parse(JSON.stringify(tempInlineText.styles)) : undefined;
       const origWNorm = (String(origState.fontWeight) === 'bold' || parseInt(origState.fontWeight, 10) >= 700) ? '700' : '400';
       const curWNorm = boldBtn?.classList.contains('active') ? '700' : '400';
@@ -4237,7 +4240,8 @@ function initOcrTextBoxesAndQuickEdit() {
         Boolean(underBtn?.classList.contains('active')) === Boolean(origState.underline) &&
         (colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase();
       const committedProps = {
-        _unchanged: isInlineUnchanged,
+          _unchanged: isInlineUnchanged,
+          _inlineStyles: stylesCopy,
         _preserveOriginalStyle: Boolean(preserveStyleChk ? preserveStyleChk.checked : ((colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase())),
         _gradientColors: origState.gradientColors || null,
         text: txtInput?.value,
@@ -4256,13 +4260,7 @@ function initOcrTextBoxesAndQuickEdit() {
       _discardTempInlineTransaction();
       await applyLocalTextRegionEdit(targetToCommit, committedProps);
       window._editTxState = 'COMMITTED';
-      if (stylesCopy && canvaCanvas.getActiveObject()) {
-        const committedObj = canvaCanvas.getActiveObject();
-        if (committedObj.assetType === 'editable_text') {
-          committedObj.set('styles', stylesCopy);
-          canvaCanvas.requestRenderAll();
-        }
-      }
+
       if (pop) pop.style.display = 'none';
     };
   }
