@@ -1385,85 +1385,88 @@ function refreshLayersList() {
 /* ============================================================================
    FULL LABEL UPLOAD VS STICKER SEPARATION
    ============================================================================ */
+let studioUploadId = 0;
+
+async function readStudioRaster(file) {
+  if (!file.size) throw new Error('This file is empty.');
+  async function read(blob) {
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = () => reject(new Error('Image read failed.'));
+      reader.readAsDataURL(blob);
+    });
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { url, file: blob };
+  }
+  if (!/\.(tiff?|heif|heic)$/i.test(file.name)) {
+    try { return await read(file); } catch (_) { /* Try the server decoder. */ }
+  }
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch('/api/canva/decode-raster', { method: 'POST', body });
+  if (!res.ok) {
+    const reason = await res.json().catch(() => ({}));
+    throw new Error(reason.error || 'Image conversion failed. Try PNG or JPEG.');
+  }
+  const png = new File([await res.blob()], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
+  showToast('Using the first image frame as a PNG preview.', 'info');
+  return read(png);
+}
+
+async function uploadStudioFile(file, sticker = false) {
+  if (!file) return;
+  if (!canvaCanvas) return showToast('Editor unavailable. Reload the studio.', 'error');
+  if (!sticker && /\.(svg|pdf|cdr|ai|eps|json)$/i.test(file.name)) {
+    ++studioUploadId;
+    return processUniversalDesignFile(file);
+  }
+  if (!sticker && canvaCanvas.getObjects().length &&
+      !confirm('Replace current label with "' + file.name + '"?')) return;
+  const id = sticker ? studioUploadId : ++studioUploadId;
+  const canvas = canvaCanvas, doc = canvas._activeDocId;
+  try {
+    const raster = await readStudioRaster(file);
+    if (id !== studioUploadId || canvas !== canvaCanvas || doc !== canvas._activeDocId) return;
+    if (sticker) return addStickerToCanvas(raster.url, file.name);
+    openImageAsFullLabel(raster.url, file.name, {
+      skipConfirm: true, uploadId: id,
+      onLoaded: () => runDetectionOnlyOcr(raster.file, raster.file.name)
+        .catch(() => showToast('Image loaded. Text detection unavailable.', 'warning'))
+    });
+  } catch (err) {
+    if (id === studioUploadId) showToast(err.message || 'Unable to open image.', 'error');
+  }
+}
+
 function initFullLabelUploadEngine() {
-  const fullBtn = document.getElementById('btnUploadFullLabel');
-  const fullInput = document.getElementById('inputUploadFullLabel');
-  if (fullBtn && fullInput) {
-    fullBtn.onclick = () => fullInput.click();
-    fullInput.onchange = (e) => {
-      if (e.target.files?.[0]) {
-        const file = e.target.files[0];
-        if (canvaCanvas && canvaCanvas.getObjects().length > 0) {
-          if (!confirm(`Replace existing artwork with "${file.name}" and run automatic editable reconstruction?`)) {
-            fullInput.value = '';
-            return;
-          }
-        }
-        const isTiff = /\.(tiff?|bmp)$/i.test(file.name) && /\.tiff?$/i.test(file.name);
-        if (isTiff) {
-          runAutoSmartReconstruct(file, file.name);
-        } else {
-          const reader = new FileReader();
-          reader.onload = (f) => {
-            openImageAsFullLabel(f.target.result, file.name, {
-              skipConfirm: true,
-              onLoaded: () => runDetectionOnlyOcr(file, file.name),
-            });
-          };
-          reader.readAsDataURL(file);
-        }
-        fullInput.value = '';
-      }
+  for (const [button, input, sticker] of [
+    ['btnUploadFullLabel', 'inputUploadFullLabel', false],
+    ['btnAddSticker', 'canvaDrawerUploadInput', true]
+  ]) {
+    const btn = document.getElementById(button), picker = document.getElementById(input);
+    if (!btn || !picker) continue;
+    btn.onclick = () => picker.click();
+    picker.onchange = () => {
+      const file = picker.files?.[0];
+      picker.value = '';
+      uploadStudioFile(file, sticker);
     };
   }
-
-  // Drag-and-drop full-label upload directly onto the Studio workspace
-  const dropZone = document.getElementById('studioCenterCol');
-  if (dropZone && !dropZone._gomziDropBound) {
-    dropZone._gomziDropBound = true;
-    dropZone.addEventListener('dragover', (e) => {
-      if (e.dataTransfer?.types?.includes('Files')) {
-        e.preventDefault();
-      }
-    });
-    dropZone.addEventListener('drop', (e) => {
-      const file = e.dataTransfer?.files?.[0];
-      if (!file) return;
-      e.preventDefault();
-      const name = file.name || 'dropped_label.png';
-      if (/\.(svg|pdf|cdr|ai|eps|json)$/i.test(name)) {
-        if (typeof processUniversalDesignFile === 'function') processUniversalDesignFile(file);
-      } else if (/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(name)) {
-        if (/\.tiff?$/i.test(name)) {
-          runAutoSmartReconstruct(file, name);
-        } else {
-          const reader = new FileReader();
-          reader.onload = (f) => {
-            openImageAsFullLabel(f.target.result, name, {
-              skipConfirm: true,
-              onLoaded: () => runDetectionOnlyOcr(file, name),
-            });
-          };
-          reader.readAsDataURL(file);
-        }
-      }
-    });
-  }
-
-  const stickerBtn = document.getElementById('btnAddSticker');
-  const stickerInput = document.getElementById('canvaDrawerUploadInput');
-  if (stickerBtn && stickerInput) {
-    stickerBtn.onclick = () => stickerInput.click();
-    stickerInput.onchange = (e) => {
-      if (e.target.files?.[0]) {
-        const file = e.target.files[0];
-        const reader = new FileReader();
-        reader.onload = (f) => addStickerToCanvas(f.target.result, file.name);
-        reader.readAsDataURL(file);
-        stickerInput.value = '';
-      }
-    };
-  }
+  const zone = document.getElementById('studioCenterCol');
+  if (!zone || zone._gomziDropBound) return;
+  zone._gomziDropBound = true;
+  zone.addEventListener('dragover', e => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  });
+  zone.addEventListener('drop', e => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    uploadStudioFile(file);
+  });
 }
 
 async function _computeUrlSha256Hex(urlOrDataUrl) {
@@ -1502,6 +1505,17 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   if (!opts.skipConfirm && canvaCanvas.getObjects().length > 0 && !fileName.startsWith('AI Generated')) {
     if (!confirm(`Replace existing artwork with "${fileName}" as full label artwork?`)) return;
   }
+  const sourceCanvas = canvaCanvas, sourceDoc = sourceCanvas._activeDocId;
+  const requestId = opts.uploadId ?? ++studioUploadId;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onerror = () => {
+    isHistoryLocked = false;
+    showToast(`Failed to load artwork "${fileName}" — source image is missing or unreadable.`, 'error');
+  };
+  img.onload = () => {
+    if (requestId !== studioUploadId || sourceCanvas !== canvaCanvas || sourceDoc !== sourceCanvas._activeDocId) return;
+    const fabImg = new fabric.Image(img);
   window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
   _smartReconGen += 1;
   if (typeof _activeOcrAbortCtrl !== 'undefined' && _activeOcrAbortCtrl) {
@@ -1513,19 +1527,13 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   if (typeof window.clearThreeSurfaceTextures === 'function') window.clearThreeSurfaceTextures();
   canvaCanvas._originalReferenceUrl = dataUrl;
 
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onerror = () => {
-    isHistoryLocked = false;
-    showToast(`Failed to load artwork "${fileName}" — source image is missing or unreadable.`, 'error');
-  };
-  img.onload = () => {
     const natW = img.naturalWidth || 1536;
     const natH = img.naturalHeight || 512;
     const aspect = natW / natH;
     const qMode = window._canvaPreviewQuality || 'high';
-    const targetW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
-    const targetH = Math.round(targetW / aspect);
+    const preferredW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
+    const targetW = Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
+    const targetH = Math.max(1, Math.round(targetW / aspect));
     if (!opts.preserveOriginalSource) {
       canvaCanvas._originalSourceUrl = dataUrl;
       canvaCanvas._originalSourceSize = { width: natW, height: natH };
@@ -1558,13 +1566,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     canvaCanvas.backgroundColor = '#FFFFFF';
     resizeLogicalArtboard(targetW, targetH);
 
-    fabric.Image.fromURL(dataUrl, (fabImg) => {
-      if (!fabImg || !fabImg.width) {
-        isHistoryLocked = false;
-        showToast(`Could not decode artwork "${fileName}" onto canvas.`, 'error');
-        return;
-      }
-      fabImg.set({
+    fabImg.set({
         left: 0, top: 0,
         scaleX: targetW / natW,
         scaleY: targetH / natH,
@@ -1602,7 +1604,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       addAssetToGallery(dataUrl, fileName);
       showToast(`Loaded "${cleanTitle}" as full label artwork`, 'success');
       if (typeof opts.onLoaded === 'function') opts.onLoaded();
-    }, { crossOrigin: 'anonymous' });
+
   };
   img.src = dataUrl;
 }
