@@ -37,6 +37,7 @@
       display: none !important;
     }
   </style>
+  <link rel="stylesheet" href="/static/css/photo_studio.css?v=1">
 </head>
 
 <body>
@@ -66,6 +67,8 @@
               data-lucide="sparkles"></i><span>AI Design Generator</span></a>
           <a class="sidebar-item active" href="/design-studio" data-view="studio" id="sidebarNavStudio"><i
               data-lucide="pen-tool"></i><span>Design Studio</span></a>
+          <a class="sidebar-item" href="#photo-studio" data-view="photo-studio" id="sidebarNavPhotoStudio"><i
+              data-lucide="image-plus"></i><span>Photo Studio</span></a>
           <a class="sidebar-item" href="/customer/templates"><i data-lucide="layout-grid"></i><span>Templates</span></a>
           <a class="sidebar-item" href="/customer/designs"><i data-lucide="layers"></i><span>My Designs</span></a>
           <a class="sidebar-item" href="/customer/mockups"><i data-lucide="box"></i><span>3D Mockups</span></a>
@@ -82,6 +85,8 @@
               Design Generator</span></a>
           <a class="sidebar-item active" data-view="studio" id="sidebarNavStudio"><i
               data-lucide="pen-tool"></i><span>Design Studio</span></a>
+          <a class="sidebar-item" href="#photo-studio" data-view="photo-studio" id="sidebarNavPhotoStudio"><i
+              data-lucide="image-plus"></i><span>Photo Studio</span></a>
           <a class="sidebar-item" data-view="my-designs" id="sidebarNavMyDesigns"><i
               data-lucide="folder-kanban"></i><span>My Designs</span></a>
           <a class="sidebar-item" data-view="3d-studio" id="sidebarNav3dStudio"><i data-lucide="box"></i><span>3D
@@ -2057,6 +2062,7 @@ Total Fat: -- g</textarea>
         <!-- ==================================================================
              VIEW 2: DASHBOARD (Real Database Metrics Only)
              ================================================================== -->
+        {% include 'photo_studio.html' %}
         <section class="app-view" id="viewDashboard">
           <div class="view-scroll-body">
             <div class="module-header-banner">
@@ -2909,18 +2915,19 @@ Total Fat: -- g</textarea>
     </div>
   </div>
 
-  <script src="/static/js/core/workspace-lifecycle.js?v=23.0"></script>
+  <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_core.js?v=labels-5"></script>
+  <script src="/static/js/studio_core.js?v=photo-1"></script>
+  <script defer src="/static/js/photo_studio.js?v=1"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=3.0"></script>
+  <script src="/static/js/studio_ai.js?v=photo-1"></script>
   <script src="/static/js/studio_modules.js?v=3.0"></script>
-  <script src="/static/js/studio_pro_v2.js?v=artwork-history-1"></script>
+  <script src="/static/js/studio_pro_v2.js?v=photo-1"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
       const pid = window.activeProjectId || window.INITIAL_PROJECT_ID;
@@ -2945,15 +2952,17 @@ Total Fat: -- g</textarea>
       const initPid = window.INITIAL_PROJECT_ID || urlPid;
       if (initPid) window.INITIAL_PROJECT_ID = initPid;
 
+      const openPhoto = location.hash === '#photo-studio' && !initPid;
       initGomziStudio();
       if (typeof initGomziProV2 === 'function') initGomziProV2();
       if (window.WORKSPACE_MODE === 'customer') {
         const sb = document.getElementById('mainAppSidebar');
         if (sb) sb.classList.add('collapsed');
-        if (typeof switchMainView === 'function') switchMainView('studio');
+        if (!openPhoto && typeof switchMainView === 'function') switchMainView('studio');
         const apiNav = document.getElementById('sidebarNavApiMgmt');
         if (apiNav) apiNav.style.display = 'none';
       }
+      if (openPhoto) switchMainView('photo-studio');
       if (window.INITIAL_PROJECT_ID && typeof openProjectById === 'function') {
         setTimeout(() => openProjectById(window.INITIAL_PROJECT_ID), 150);
       }

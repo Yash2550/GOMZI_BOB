@@ -77,7 +77,8 @@ function setSaveStatus(state, timeLabel = '') {
    SIDEBAR NAVIGATION SWITCHER (All 13 Pages)
    ============================================================================ */
 function switchMainView(viewName) {
-  if (window.WORKSPACE_MODE === 'customer' && viewName !== 'studio' && viewName !== 'ai-generator' && viewName !== '3d-studio') {
+  if (viewName === 'photo' || viewName === 'photoStudio') viewName = 'photo-studio';
+  if (window.WORKSPACE_MODE === 'customer' && viewName !== 'studio' && viewName !== 'ai-generator' && viewName !== '3d-studio' && viewName !== 'photo-studio') {
     const custMap = {
       'dashboard': '/customer/home',
       'my-designs': '/customer/designs',
@@ -85,11 +86,30 @@ function switchMainView(viewName) {
       'brand-kit': '/customer/brand-kit',
       'settings': '/customer/settings',
     };
-    if (custMap[viewName]) {
+    if (Object.prototype.hasOwnProperty.call(custMap, viewName)) {
       window.location.href = custMap[viewName];
-      return;
     }
-    viewName = 'studio';
+    return;
+  }
+  const viewMap = {
+    'photo-studio': 'viewPhotoStudio',
+    'dashboard': 'viewDashboard',
+    'my-designs': 'viewMyDesigns',
+    'templates': 'viewTemplates',
+    'brand-kit': 'viewBrandKit',
+    'asset-library': 'viewAssetLibrary',
+    'prompt-library': 'viewPromptLibrary',
+    'nutrition-facts': 'viewNutritionFacts',
+    'api-management': 'viewApiManagement',
+    'settings': 'viewSettings',
+    'help': 'viewHelp',
+  };
+
+  // Resolve the next workspace before hiding the current view.
+  if (!['studio', 'ai-generator', '3d-studio'].includes(viewName) &&
+      (!Object.prototype.hasOwnProperty.call(viewMap, viewName) || !document.getElementById(viewMap[viewName]))) {
+    showToast('This workspace could not load. Reload Studio to try again.', 'error');
+    return;
   }
   const isStudioView = (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio');
   if (window.GomziWorkspaceManager && typeof window.GomziWorkspaceManager.activate === 'function') {
@@ -99,6 +119,10 @@ function switchMainView(viewName) {
     document.body.setAttribute('data-studio-active', isStudioView ? 'true' : 'false');
   }
   window.__gomziStudioActive = isStudioView;
+  if (!window.INITIAL_PROJECT_ID && (viewName === 'photo-studio' || location.hash === '#photo-studio')) {
+    const hash = viewName === 'photo-studio' ? '#photo-studio' : '';
+    history.replaceState(history.state, '', location.pathname + location.search + hash);
+  }
 
   // V22.1: Isolate CorelDRAW menus, command bar, property bar & doc header controls
   // strictly to Design Studio so Dashboard and other pages show only the clean global header.
@@ -152,22 +176,13 @@ function switchMainView(viewName) {
     return;
   }
 
-  const viewMap = {
-    'dashboard': 'viewDashboard',
-    'my-designs': 'viewMyDesigns',
-    'templates': 'viewTemplates',
-    'brand-kit': 'viewBrandKit',
-    'asset-library': 'viewAssetLibrary',
-    'prompt-library': 'viewPromptLibrary',
-    'nutrition-facts': 'viewNutritionFacts',
-    'api-management': 'viewApiManagement',
-    'settings': 'viewSettings',
-    'help': 'viewHelp',
-  };
-
   const elId = viewMap[viewName];
   if (elId && document.getElementById(elId)) {
     document.getElementById(elId).classList.add('active');
+    if (viewName === 'photo-studio') {
+      if (window.openPhotoWorkspace) window.openPhotoWorkspace();
+      else document.getElementById('photoStatus').textContent = 'Photo tools failed to load. Reload this page.';
+    }
   }
 
   // Trigger real data loaders
@@ -483,7 +498,14 @@ function initGomziStudio() {
 
   // Sidebar clicks
   document.querySelectorAll('.sidebar-item[data-view]').forEach(item => {
-    item.addEventListener('click', () => switchMainView(item.getAttribute('data-view')));
+    item.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      switchMainView(item.dataset.view);
+      if (window.innerWidth <= 1024 && (item.dataset.view === 'photo-studio' || item.dataset.view === 'studio')) {
+        applySidebarState(true, false);
+      }
+    });
   });
 
   // Top sidebar collapse toggle with localStorage persistence + responsive backdrop
@@ -610,6 +632,7 @@ function initGomziStudio() {
   let panLastY = 0;
 
   window.addEventListener('keydown', (e) => {
+    if (document.body.dataset.activeView === 'photo-studio') return;
     const tag = (document.activeElement?.tagName || '').toLowerCase();
     const inText = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
     if (inText) return;
@@ -747,7 +770,7 @@ function initGomziStudio() {
 
   if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine();
   if (typeof initAiStudioEngine === 'function') initAiStudioEngine();
-  if (typeof loadDashboardStats === 'function') loadDashboardStats();
+  if (window.WORKSPACE_MODE !== 'customer' && typeof loadDashboardStats === 'function') loadDashboardStats();
 }
 
 /* ============================================================================
@@ -1167,6 +1190,7 @@ function initToolbarAndContextControls() {
 
   // Single owner for shortcuts shared with the Pro menu.
   window.addEventListener('keydown', (e) => {
+    if (document.body.dataset.activeView === 'photo-studio') return;
     if (e.defaultPrevented || e.isComposing || !canvaCanvas) return;
     const key = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
@@ -1556,7 +1580,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     const aspect = natW / natH;
     const qMode = window._canvaPreviewQuality || 'high';
     const preferredW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
-    const targetW = Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
+    const targetW = opts.newPhotoDocument ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
     const targetH = Math.max(1, Math.round(targetW / aspect));
     if (!opts.preserveOriginalSource) {
       canvaCanvas._originalSourceUrl = dataUrl;
@@ -1583,6 +1607,15 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     canvaCanvas._ocrRegions = [];
     canvaCanvas._ocrLogInfo = null;
     canvaCanvas._activeDocSha256 = null;
+    if (opts.newPhotoDocument) {
+      activeProjectId = window.activeProjectId = window.INITIAL_PROJECT_ID = null;
+      canvasHistory = [];
+      historyIndex = -1;
+      canvaCanvas._artifactId = null;
+      const url = new URL(location.href);
+      url.searchParams.delete('project_id');
+      history.replaceState(history.state, '', url);
+    }
     canvaCanvas._originalFilename = fileName;
     canvaCanvas.clear();
     if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
@@ -1661,7 +1694,7 @@ function addAssetToGallery(dataUrl, name) {
     <div style="display:flex;align-items:center;gap:8px;">
       <img src="${dataUrl}" style="width:52px;height:40px;object-fit:contain;background:#F5F6F8;border-radius:4px;border:1px solid #E0E5E7;" />
       <div style="flex:1;overflow:hidden;">
-        <div style="font-size:11px;font-weight:700;color:#202820;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</div>
+        <div style="font-size:11px;font-weight:700;color:#202820;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
@@ -1669,6 +1702,7 @@ function addAssetToGallery(dataUrl, name) {
       <button type="button" class="btn-outline-clean sticker-btn" style="padding:4px 6px;font-size:10.5px;">Add Layer</button>
     </div>
   `;
+  card.querySelector('img + div > div').textContent = name;
   card.querySelector('.full-btn').onclick = () => openImageAsFullLabel(dataUrl, name);
   card.querySelector('.sticker-btn').onclick = () => addStickerToCanvas(dataUrl, name);
   grid.prepend(card);
@@ -4306,6 +4340,7 @@ function initOcrTextBoxesAndQuickEdit() {
   if (cancelBtn) cancelBtn.onclick = _hidePop;
   if (closeBtn) closeBtn.onclick = _hidePop;
   document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.activeView === 'photo-studio') return;
     if (e.key === 'Escape' && pop && pop.style.display === 'block') {
       e.preventDefault();
       _hidePop();

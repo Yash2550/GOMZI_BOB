@@ -1273,6 +1273,7 @@
   // --------------------------------------------------------------------------
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
+      if (document.body.dataset.activeView === 'photo-studio') return;
       if (e.defaultPrevented || e.isComposing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
