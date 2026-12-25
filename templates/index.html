@@ -21,7 +21,7 @@
     rel="stylesheet" />
 
   <!-- Core Libraries: Fabric.js, Three.js + OrbitControls + GLTFLoader, JsBarcode, Lucide SVG Icons -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+  <script src="/static/js/vendor/fabric-5.3.0.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -198,7 +198,7 @@
               <i data-lucide="chevron-down" style="width:13px;height:13px;"></i>
             </button>
             <div id="canvaExportDropdown"
-              style="display:none;position:absolute;right:0;top:40px;background:#FFFFFF;border:1px solid #E0E5E7;border-radius:10px;width:270px;box-shadow:0 8px 24px rgba(0,0,0,0.12);z-index:120;padding:8px;flex-direction:column;gap:3px;">
+              style="display:none;position:absolute;right:0;top:40px;background:#FFFFFF;border:1px solid #E0E5E7;border-radius:10px;width:270px;max-height:75vh;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);z-index:120;padding:8px;flex-direction:column;gap:3px;">
               <button type="button" id="openProductionExportBtn" class="btn-outline-clean"
                 style="border:1px solid #D8EBAE;background:#E5F4C8;color:#233020;font-weight:700;justify-content:space-between;margin-bottom:4px;">
                 <span>Export Your Design...</span>
@@ -238,6 +238,8 @@
               <button type="button" id="canvaExportDesignerPkgBtn" class="btn-outline-clean"
                 style="border:none;justify-content:flex-start;background:#E7EFCF;color:#20251F;font-weight:600;">Export
                 for CorelDRAW Designer (ZIP)</button>
+              <button type="button" id="psExportMenu" class="btn-outline-clean"
+                style="border:none;justify-content:flex-start;">Photoshop (PSD / PSB)</button>
               <button type="button" id="canvaOpenCorelBtn" class="btn-outline-clean"
                 style="border:none;justify-content:flex-start;" disabled
                 title="Requires Windows CorelDRAW Desktop Bridge">Open in CorelDRAW (Bridge)</button>
@@ -966,6 +968,11 @@
                 </button>
                 <input type="file" id="inputUploadFullLabel" accept="image/*,.tif,.tiff,.bmp" style="display:none;" />
 
+                <button type="button" id="psImportMenu" class="btn-outline-clean"
+                  style="width:100%;padding:10px;justify-content:flex-start;">
+                  <i data-lucide="layers" style="width:16px;height:16px;color:#74883D;"></i>
+                  Photoshop (PSD / PSB)
+                </button>
                 <button type="button" id="btnDrawerImportVector" class="btn-outline-clean"
                   style="width:100%;padding:10px;justify-content:flex-start;">
                   <i data-lucide="file-code" style="width:16px;height:16px;color:#74883D;"></i>
@@ -2902,6 +2909,7 @@ Total Fat: -- g</textarea>
   </div>
 
   <script src="/static/js/core/workspace-lifecycle.js?v=23.0"></script>
+  {% include 'photoshop_dialog.html' %}
   <script src="/static/js/studio_core.js?v=23.0"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>

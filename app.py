@@ -35,6 +35,7 @@ from admin_platform_routes import admin_platform_bp
 from template_library_routes import template_bp
 from export_routes import export_bp
 from ai_generator_routes import ai_gen_bp
+from photoshop_bridge import photoshop_bp
 from services.document_registry_service import register_cli_commands
 from services.results_sync_service import register_results_cli, start_background_results_sync
 
@@ -98,6 +99,7 @@ app.register_blueprint(admin_platform_bp)
 app.register_blueprint(template_bp)
 app.register_blueprint(export_bp)
 app.register_blueprint(ai_gen_bp)
+app.register_blueprint(photoshop_bp)
 
 
 @app.cli.group("templates")

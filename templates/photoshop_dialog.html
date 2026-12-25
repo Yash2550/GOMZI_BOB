@@ -1,0 +1,26 @@
+<dialog id="psDialog" aria-labelledby="psTitle" style="padding:22px;width:min(420px,90vw);box-sizing:border-box;border:1px solid #DCE3D7;border-radius:14px;color:#233020;background:#fff;box-shadow:0 20px 50px #14220d26">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <h2 id="psTitle" style="font-size:18px;margin:0">Photoshop</h2>
+    <button id="psClose" type="button" class="icon-btn" aria-label="Close Photoshop options">✕</button>
+  </div>
+  <div style="display:grid;gap:10px;margin-top:16px;font-size:12px;line-height:1.5">
+    <div id="psLocal" hidden>
+      <button id="psStart" type="button" class="btn-soft-lime" style="width:100%">Edit a local PSD / PSB inside Studio</button>
+      <button id="psResume" type="button" class="btn-outline-clean" style="width:100%;margin-top:6px" hidden>Resume working copy</button>
+      <p style="margin:6px 0">Creates a full-size copy in the same folder. Choose a private folder. Large PSBs need extra disk space. Photoshop processes the copy on this PC.</p>
+    </div>
+    <button id="psSave" type="button" class="btn-soft-lime">Download layered PSD</button>
+    <span>Each visible Studio object becomes a pixel layer. Text and groups are rasterized. Keep the Studio project for editable text.</span>
+    <button id="psImport" type="button" class="btn-outline-clean">Add Photoshop file</button>
+    <label><input type="checkbox" id="psSeparate"> Import separate pixel layers (simple PSD / PSB)</label>
+    <input id="psFile" type="file" accept=".psd,.psb,.png" hidden>
+    <span>Choose a compatible RGB PSD, PSB or PNG (up to 64 MiB, 16 MP). By default the merged image is added over your artwork. The source file stays unchanged.</span>
+    <div id="psDesktop" hidden>
+      <button id="psChoose" type="button" class="btn-outline-clean" style="width:100%">Open local PSD / PSB in Photoshop</button>
+    </div>
+    <span id="psHint">For large files, use the local Studio editor on a Windows workstation or import a PNG preview.</span>
+    <div id="psStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
+  </div>
+</dialog>
+<script defer src="/static/js/photoshop_studio.js?v=2"></script>
+{% include 'photoshop_workspace.html' %}
