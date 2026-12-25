@@ -114,3 +114,53 @@ def open_document():
             return jsonify(error="Could not start the Windows picker."), 503
         _last_launch = time.monotonic()
     return jsonify(picker_requested=True), 202
+
+
+# An opaque capability binds each open working copy to one signed-in session.
+# Only the interactive single-process launcher enables this feature.
+_work = {}
+
+
+@photoshop_bp.post("/studio")
+def studio_document():
+    import secrets
+    from flask import session
+    from photoshop_session import EditorError, accept_command, pick_copy, run_editor
+
+    if not _allowed() or request.headers.get("Origin") != request.host_url.rstrip("/"):
+        return jsonify(error="Desktop access is local only."), 403
+    if request.args or not request.content_length or request.content_length > 65536:
+        return jsonify(error="Invalid Photoshop command."), 400
+    body = request.get_json(silent=True)
+    if not accept_command(body):
+        return jsonify(error="Invalid Photoshop command."), 400
+    if not installed_editor():
+        return jsonify(error="Local Photoshop is unavailable."), 409
+    if not _lock.acquire(blocking=False):
+        return jsonify(error="Another Photoshop operation is running."), 409
+    try:
+        now = time.monotonic()
+        for expired in [k for k, v in _work.items() if now - v["used"] > 4 * 3600]:
+            del _work[expired]
+        owner = (str(current_user.id), session.setdefault("ps_session", secrets.token_hex(16)))
+        if body["action"] == "start":
+            path = pick_copy()
+            if path is None:
+                return jsonify(cancelled=True)
+            key = secrets.token_hex(16)
+            document = None
+        else:
+            key = body["key"]
+            item = _work.get(key)
+            if not item or item["owner"] != owner:
+                return jsonify(error="Photoshop session expired or unavailable."), 403
+            path, document = item["path"], item["document"]
+        state = run_editor(path, document, body)
+        _work[key] = dict(owner=owner, path=path, document=state.pop("document"), used=time.monotonic())
+        return jsonify(key=key, **state), 200, {"Cache-Control": "no-store, private"}
+    except EditorError as error:
+        return jsonify(error=str(error)), 409
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        return jsonify(error="Check disk space and Photoshop automation. A copy may already exist. Refresh before retrying."), 503
+    finally:
+        _lock.release()

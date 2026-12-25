@@ -4,6 +4,11 @@
     <button id="psClose" type="button" class="icon-btn" aria-label="Close Photoshop options">✕</button>
   </div>
   <div style="display:grid;gap:10px;margin-top:16px;font-size:12px;line-height:1.5">
+    <div id="psLocal" hidden>
+      <button id="psStart" type="button" class="btn-soft-lime" style="width:100%">Edit a local PSD / PSB inside Studio</button>
+      <button id="psResume" type="button" class="btn-outline-clean" style="width:100%;margin-top:6px" hidden>Resume working copy</button>
+      <p style="margin:6px 0">Creates a full-size copy in the same folder. Choose a private folder. Large PSBs need extra disk space. Photoshop processes the copy on this PC.</p>
+    </div>
     <button id="psSave" type="button" class="btn-soft-lime">Download layered PSD</button>
     <span>Each visible Studio object becomes a pixel layer. Text and groups are rasterized. Keep the Studio project for editable text.</span>
     <button id="psImport" type="button" class="btn-outline-clean">Add Photoshop file</button>
@@ -13,8 +18,9 @@
     <div id="psDesktop" hidden>
       <button id="psChoose" type="button" class="btn-outline-clean" style="width:100%">Open local PSD / PSB in Photoshop</button>
     </div>
-    <span id="psHint">For large PSBs or native layers, open the file in desktop Photoshop. Export a PNG copy to bring it back here.</span>
+    <span id="psHint">For large files, use the local Studio editor on a Windows workstation or import a PNG preview.</span>
     <div id="psStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
   </div>
 </dialog>
-<script defer src="/static/js/photoshop_studio.js?v=1"></script>
+<script defer src="/static/js/photoshop_studio.js?v=2"></script>
+{% include 'photoshop_workspace.html' %}

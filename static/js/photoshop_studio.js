@@ -6,17 +6,17 @@
   let worker, job = 0;
   function message(text) { el('psStatus').textContent = text; }
   function busy(value) {
-    for (const id of ['psImport', 'psSave', 'psChoose', 'psSeparate']) el(id).disabled = value;
+    for (const id of ['psImport', 'psSave', 'psChoose', 'psSeparate', 'psStart', 'psResume']) el(id).disabled = value;
   }
   async function show() {
     if (panel.open) return;
     message('');
-    el('psDesktop').hidden = true;
+    el('psLocal').hidden = el('psDesktop').hidden = true;
     panel.showModal();
     if (window.WORKSPACE_MODE === 'customer') return;
     try {
       const r = await fetch('/api/photoshop/status', { cache: 'no-store' });
-      if (r.ok && (await r.json()).available) el('psDesktop').hidden = false;
+      if (r.ok && (await r.json()).available) el('psLocal').hidden = el('psDesktop').hidden = false;
     } catch { /* The file exchange works independently of the desktop bridge. */ }
   }
   el('psExportMenu').onclick = el('psImportMenu').onclick = show;

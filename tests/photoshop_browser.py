@@ -1,5 +1,6 @@
 """Run from the repository root. Uses a real Fabric canvas and mocked unrelated APIs."""
 import os
+import base64
 import tempfile
 from pathlib import Path
 
@@ -17,6 +18,8 @@ def check(browser, role, folder):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("dialog", lambda d: d.accept())
 
+    actions = []
+    mock_layer = dict(id=9, depth=0, name="<b>Product</b>", kind="text", visible=True, text="Whey", opacity=100, locked=False)
     def route(r):
         url = r.request.url.split("?")[0]
         path = url.removeprefix("http://localhost/")
@@ -24,9 +27,18 @@ def check(browser, role, folder):
             return r.fulfill(body=bytes.fromhex("47494638396101000100800000000000ffffff2c000000000100010000020144003b"), content_type="image/gif")
         if url == "http://localhost/":
             return r.fulfill(body=html, content_type="text/html")
-        if path.startswith("static/js/") and Path(path).is_file():
+        if path.startswith(("static/js/", "static/css/")) and Path(path).is_file():
             return r.fulfill(path=path)
         if path.startswith("api/photoshop/"):
+            if path == "api/photoshop/studio":
+                data = r.request.post_data_json
+                action = data["action"]
+                actions.append(action)
+                if action in ("visible", "text", "opacity"):
+                    mock_layer[action] = data["value"]
+                return r.fulfill(json=dict(key="a" * 32, name="work.psb", saved=action in ("save", "start"),
+                    width=4096, height=2048, layers=[mock_layer],
+                    preview="data:image/png;base64," + base64.b64encode((folder / "return.png").read_bytes()).decode("ascii")))
             calls.append(path)
             return r.fulfill(json={"available": True, "picker_requested": True})
         return r.fulfill(status=404, json={})
@@ -51,7 +63,7 @@ def check(browser, role, folder):
         page.wait_for_function("document.getElementById('psStatus').textContent.includes('Windows dialog')")
         assert calls == ["api/photoshop/status", "api/photoshop/open"]
     else:
-        assert page.is_hidden("#psChoose") and not calls
+        assert page.is_hidden("#psChoose") and page.is_hidden("#psStart") and not calls
 
     with page.expect_download() as dl:
         page.click("#psSave")
@@ -92,6 +104,26 @@ def check(browser, role, folder):
     page.set_input_files("#psFile", folder / "return.png")
     page.wait_for_function("!document.getElementById('psDialog').open")
     assert page.evaluate("canvaCanvas.getObjects().length") == original + 3
+    if role == "admin":
+        page.evaluate("document.getElementById('psImportMenu').click()")
+        page.click("#psStart")
+        page.wait_for_selector("#psWords")
+        assert page.input_value("#psWords") == "Whey"
+        assert page.locator("#psLayers b").count() == 0
+        page.fill("#psWords", "Whey | ચોકલેટ")
+        page.click("#psApplyText")
+        page.wait_for_function("!document.getElementById('psApplyText').disabled")
+        assert page.input_value("#psWords") == "Whey | ચોકલેટ"
+        page.locator("#psOpacity").press("ArrowLeft")
+        page.wait_for_function("document.getElementById('psPercent').textContent === '99%'")
+        page.click("#psLayers input")
+        page.click("#psUndo")
+        page.click("#psWrite")
+        page.wait_for_function("document.getElementById('psNotice').textContent.includes('saved on this PC')")
+        page.click("#psToStudio")
+        page.wait_for_function("!document.getElementById('psWorkspace').open")
+        assert page.evaluate("canvaCanvas.getObjects().length") == original + 4
+        assert actions == ["start", "text", "opacity", "visible", "undo", "save"], actions
     assert not [e for e in errors if 'photoshop' in e.lower()], errors
     print(role, 'passed. Page errors with unrelated services mocked:', errors[:3])
     page.close()
