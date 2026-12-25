@@ -17,7 +17,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests argon2-cffi Flask-Limiter Authlib email-validator gunicorn
       - name: Run unit & integration regression suite (no paid external API calls)
         env:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000

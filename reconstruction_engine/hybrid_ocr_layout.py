@@ -27,6 +27,7 @@ load_dotenv(override=False)
 from canva_pro_tools import get_easyocr_reader, extract_robust_text_color
 from .font_matcher import match_font_for_region
 from .ocr_router import route_and_fuse_ocr
+from .resolution_policy import ocr_work_scale
 
 _OCR_CACHE: dict[str, dict] = {}
 _GEMINI_EXHAUSTED_UNTIL: dict[str, float] = {}
@@ -154,10 +155,12 @@ def _run_tiled_easyocr(img_bgr: np.ndarray, fast_mode: bool = False) -> list[dic
     h, w = img_bgr.shape[:2]
     reader = get_easyocr_reader()
 
-    # Keep work resolution crisp yet fast on CPU laptops (~4s fast / ~12s offline tiled)
-    target_max = 920.0 if fast_mode else 980.0
-    max_up = 2.6 if (not fast_mode and max(w, h) < 750) else 2.2
-    up_scale = min(max_up, max(1.0, target_max / float(max(w, h))))
+    # Resolution policy (see reconstruction_engine/resolution_policy.py):
+    # Professional / ultra OCR reads Full HD and 4K artwork at native resolution.
+    # The former fixed ~980 px cap discarded most glyph detail on large inputs.
+    # Only explicit 'fast' mode caps the working image, and small artwork is
+    # still upscaled exactly as before.
+    up_scale = ocr_work_scale(w, h, fast_mode=fast_mode)
     work_w = int(round(w * up_scale))
     work_h = int(round(h * up_scale))
     work_img = cv2.resize(img_bgr, (work_w, work_h), interpolation=cv2.INTER_LANCZOS4) if abs(up_scale - 1.0) > 0.05 else img_bgr
@@ -228,11 +231,12 @@ def _run_tiled_easyocr(img_bgr: np.ndarray, fast_mode: bool = False) -> list[dic
     if not fast_mode:
         # Pass 2: Overlapping upscaled panel tiles for wide wraparound labels (catches small Ingredients & Nutrition text!)
         if w >= 1100 and (w / max(1.0, float(h))) >= 1.8:
-            tile_sc = 1.75
             for x0_f, x1_f in ((0.0, 0.44), (0.28, 0.72), (0.56, 1.0)):
                 tx0 = int(round(w * x0_f))
                 tx1 = int(round(w * x1_f))
                 crop_bgr = img_bgr[:, tx0:tx1]
+                # Target ~1600 px per tile: upscale narrow tiles, never over-upscale native 4K tiles.
+                tile_sc = max(1.0, min(1.75, 1600.0 / max(1.0, float(crop_bgr.shape[1]))))
                 if crop_bgr.shape[1] >= 40:
                     up_tile = cv2.resize(crop_bgr, (int(round(crop_bgr.shape[1] * tile_sc)), int(round(crop_bgr.shape[0] * tile_sc))), interpolation=cv2.INTER_LANCZOS4)
                     _collect(up_tile, int(round(tx0 * tile_sc)), 0, tile_sc, is_inverted=False)

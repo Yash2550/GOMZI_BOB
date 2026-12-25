@@ -2888,7 +2888,7 @@ def digitize_label():
 @app.route("/save-editor-result", methods=["POST"])
 def save_editor_result():
     """
-    Saves the edited canvas from the Canva Studio directly as the active result image,
+    Saves the edited canvas from the wCanva Studio directly as the active result image,
     updating the project and regenerating print/raster assets.
     """
     try:
@@ -2969,6 +2969,27 @@ def canva_upload_image():
                 pil_img = pil_img.convert("RGBA" if "transparency" in pil_img.info else "RGB")
                 pil_img.save(input_path)
 
+        # Resolution check: warn by default so logos/stickers/generic images upload cleanly.
+        # Hard-block with 422 only when GOMZI_ENFORCE_LABEL_MIN_RESOLUTION=1 is set.
+        from reconstruction_engine.resolution_policy import check_label_resolution, enforce_min_resolution
+        res_check = check_label_resolution(w, h)
+        below_full_hd = not res_check["ok"]
+        resolution_warning = res_check["message"] if below_full_hd else None
+        if below_full_hd and enforce_min_resolution():
+            try:
+                os.remove(input_path)
+            except OSError as rm_exc:
+                app.logger.warning("Could not remove rejected upload %s: %s", save_name, rm_exc)
+            app.logger.info("Canva upload rejected (resolution %dx%d): %s", w, h, orig_filename)
+            return jsonify({
+                "success": False,
+                "error_code": res_check["code"],
+                "error": res_check["message"],
+                "width": w,
+                "height": h,
+                "min_long_side": res_check["min_long_side"],
+            }), 422
+
         # Detect approximate aspect ratio name
         ratio = w / float(h)
         if 2.6 <= ratio <= 3.5:
@@ -2995,7 +3016,10 @@ def canva_upload_image():
             "width": w,
             "height": h,
             "aspect_name": aspect_name,
-            "aspect_ratio": ratio
+            "aspect_ratio": ratio,
+            "resolution_level": res_check["level"],
+            "below_full_hd": below_full_hd,
+            "resolution_warning": resolution_warning,
         })
     except Exception as e:
         app.logger.error("Canva direct image upload failed: %s", e)
