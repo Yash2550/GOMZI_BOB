@@ -21,7 +21,7 @@
     rel="stylesheet" />
 
   <!-- Core Libraries: Fabric.js, Three.js + OrbitControls + GLTFLoader, JsBarcode, Lucide SVG Icons -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+  <script src="/static/js/vendor/fabric-5.3.0.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -50,7 +50,7 @@
         <div class="sidebar-brand-top"
           onclick="{% if workspace_mode == 'customer' %}window.location.href='/customer/home'{% else %}switchMainView('dashboard'){% endif %}">
           <div class="sidebar-logo-mark">
-            <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.src='/static/assets/gomzi_logo.svg'"
+            <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.onerror=null;this.src='/static/assets/gomzi_logo.svg'"
               alt="GOMZI Life Sciences LLP" />
           </div>
           <div class="sidebar-brand-text">
@@ -131,7 +131,7 @@
 
           <div class="pro-title-badge" style="display:flex;align-items:center;gap:8px;">
             {% if workspace_mode == 'customer' %}
-            <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.src='/static/assets/gomzi_logo.svg'"
+            <img src="/static/assets/gomzi_logo.png?v=2" onerror="this.onerror=null;this.src='/static/assets/gomzi_logo.svg'"
               alt="GOMZI Life Science LLP" style="height:24px;width:auto;" />
             <span>GOMZI BOB PRO</span>
             <span class="pro-v-tag">Customer Studio</span>
@@ -964,7 +964,7 @@
                     <div class="btn-soft-lime-sub">Replaces current artwork &amp; preserves aspect ratio</div>
                   </div>
                 </button>
-                <input type="file" id="inputUploadFullLabel" accept="image/*,.tif,.tiff,.bmp" style="display:none;" />
+                <input type="file" id="inputUploadFullLabel" accept="image/*,.tif,.tiff,.bmp,.heic,.heif,.avif" style="display:none;" />
 
                 <button type="button" id="btnDrawerImportVector" class="btn-outline-clean"
                   style="width:100%;padding:10px;justify-content:flex-start;">
@@ -987,7 +987,7 @@
                     </div>
                   </div>
                 </button>
-                <input type="file" id="canvaDrawerUploadInput" accept="image/*" style="display:none;" />
+                <input type="file" id="canvaDrawerUploadInput" accept="image/*,.tif,.tiff,.heic,.heif,.avif" style="display:none;" />
               </div>
 
               <!-- DRAWER 3: TEXT -->
@@ -2902,7 +2902,7 @@ Total Fat: -- g</textarea>
   </div>
 
   <script src="/static/js/core/workspace-lifecycle.js?v=23.0"></script>
-  <script src="/static/js/studio_core.js?v=23.5"></script>
+  <script src="/static/js/studio_core.js?v=24.0"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
