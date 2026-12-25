@@ -917,6 +917,15 @@ function onCanvasSelectionCleared() {
   refreshLayersList();
 }
 
+// Movement locks are independent of the original artwork's deletion policy.
+// Older saved documents have the asset type but no isLockedArtwork flag.
+function isProtectedStudioArtwork(obj) {
+  if (!obj) return false;
+  if (obj.isLockedArtwork || ['full_label_artwork', 'original_artwork_base',
+    'original_reference', 'clean_plate_base'].includes(obj.assetType)) return true;
+  return obj.type === 'group' && obj.getObjects().some(isProtectedStudioArtwork);
+}
+
 function initToolbarAndContextControls() {
   // Pointer vs Hand Pan tool
   const selBtn = document.getElementById('ctxSelectToolBtn');
@@ -1033,46 +1042,46 @@ function initToolbarAndContextControls() {
     return Boolean(obj && ['text', 'i-text', 'textbox'].includes((obj.type || '').toLowerCase()));
   }
 
-  async function deleteSelectedCanvasObjects() {
-    if (!canvaCanvas) return false;
-    const act = canvaCanvas.getActiveObject();
-    if (!act) return false;
+  // The layer panel and eraser supply a target, which can differ from selection.
+  // Keep this separate from the click listener so it cannot receive a MouseEvent.
+  function deleteStudioTarget(target) {
+    if (!target || !canvaCanvas || isHistoryLocked) return false;
+    const targets = target.type === 'activeSelection' ? target.getObjects() : [target];
+    const removable = targets.filter(o => !isProtectedStudioArtwork(o) && canvaCanvas.contains(o));
+    if (!removable.length) {
+      showToast('Original artwork is protected. Use Open as full label to replace it.', 'info');
+      return false;
+    }
+    // A bulk delete must never run a series of raster repairs on the source.
+    if (targets.length === 1 && target.isOcrHotspot && target.ocrRegionMeta) {
+      canvaCanvas.discardActiveObject();
+      return deleteOcrTextRegion(target);
+    }
+    const objects = removable.filter(o => !o.isOcrHotspot);
+    if (!objects.length) return false;
 
-    const targets = act.type === 'activeSelection' && typeof act.getObjects === 'function'
-      ? [...act.getObjects()]
-      : [act];
-
-    let deleted = 0;
-    let skippedLocked = 0;
+    // Dismantle any ActiveSelection before removal to restore canvas coordinates.
     canvaCanvas.discardActiveObject();
-
-    for (const obj of targets) {
-      if (!obj) continue;
-      if (obj.isLockedArtwork) {
-        skippedLocked += 1;
-        continue;
-      }
-      if (obj.isOcrHotspot && obj.ocrRegionMeta && typeof deleteOcrTextRegion === 'function') {
-        await deleteOcrTextRegion(obj);
-        continue;
-      }
-      canvaCanvas.remove(obj);
-      deleted += 1;
+    isHistoryLocked = true;
+    try {
+      canvaCanvas.remove(...objects);
+    } finally {
+      isHistoryLocked = false;
     }
+    pushCanvasHistory();
+    canvaCanvas.requestRenderAll();
+    refreshLayersList();
+    setSaveStatus('unsaved');
+    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+    showToast(objects.length > 1 ? `Deleted ${objects.length} objects` : 'Deleted selected object', 'info');
+    return true;
+  }
 
-    if (deleted > 0) {
-      canvaCanvas.requestRenderAll();
-      if (typeof refreshLayersList === 'function') refreshLayersList();
-      if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
-      setSaveStatus('unsaved');
-      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-      showToast(deleted > 1 ? `Deleted ${deleted} objects` : 'Deleted selected object', 'info');
-    } else if (skippedLocked > 0) {
-      showToast('Original artwork is protected.', 'warning');
-    }
-    return deleted > 0;
+  function deleteSelectedCanvasObjects() {
+    return deleteStudioTarget(canvaCanvas?.getActiveObject());
   }
   window.deleteSelectedCanvasObjects = deleteSelectedCanvasObjects;
+  window.deleteStudioTarget = deleteStudioTarget;
 
   document.getElementById('canvaDeleteBtn')?.addEventListener('click', deleteSelectedCanvasObjects);
 
@@ -1156,17 +1165,26 @@ function initToolbarAndContextControls() {
     }
   });
 
-  // Keyboard Shortcuts
+  // Single owner for shortcuts shared with the Pro menu.
   window.addEventListener('keydown', (e) => {
-    const tag = (e.target && e.target.tagName || '').toLowerCase();
-    const editingInput = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable || (canvaCanvas?.getActiveObject()?.isEditing);
-    if (e.defaultPrevented) return; // studio_pro_v2.js already handled this shortcut
-    if (e.ctrlKey && e.key.toLowerCase() === 'z' && !editingInput) { e.preventDefault(); undoCanvas(); }
-    if (e.ctrlKey && e.key.toLowerCase() === 'y' && !editingInput) { e.preventDefault(); redoCanvas(); }
-    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveCurrentProject(); }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !editingInput && canvaCanvas) {
+    if (e.defaultPrevented || e.isComposing || !canvaCanvas) return;
+    const key = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && key === 's') {
       e.preventDefault();
-      deleteSelectedCanvasObjects();
+      if (!e.repeat) saveCurrentProject();
+      return;
+    }
+    const typing = el => el?.isContentEditable || el?.matches?.('input,textarea,select');
+    if (typing(e.target) || typing(document.activeElement) || canvaCanvas.getActiveObject()?.isEditing) return;
+    if (mod && !e.altKey && (key === 'z' || key === 'y')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (key === 'y' || e.shiftKey) redoCanvas();
+      else undoCanvas();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      if (!e.repeat) deleteSelectedCanvasObjects();
     }
   });
 }
@@ -1205,7 +1223,7 @@ function togglePrintBleedGuides(show) {
 const CANONICAL_CANVAS_PROPS = [
   'id', 'layerId', 'groupId',
   'assetType', 'isBrandLogo', 'isGuideLine', 'isTempOcrBox', 'excludeFromExport', 'isTempSelectionRect', 'name',
-  'lockMovementX', 'lockMovementY', 'selectable', 'evented', 'visible', 'locked', 'opacity',
+  'lockMovementX', 'lockMovementY', 'selectable', 'evented', 'visible', 'locked', 'isLockedArtwork', 'opacity',
   'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview',
   'isImportedText', 'editable', 'isOcrHotspot', 'ocrRegionMeta', 'ocrRegionId',
   'isProtectedBrandLogo', 'fontFaceId', 'fontFileId', 'fontFileUrl', '_wasEdited', 'isNativeVectorText',
@@ -1229,6 +1247,7 @@ if (typeof window !== 'undefined') {
 function pushCanvasHistory() {
   if (isHistoryLocked || !canvaCanvas) return;
   const jsonStr = JSON.stringify(canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS));
+  if (canvasHistory[historyIndex] === jsonStr) return;
   if (historyIndex < canvasHistory.length - 1) {
     canvasHistory = canvasHistory.slice(0, historyIndex + 1);
   }
@@ -1239,12 +1258,14 @@ function pushCanvasHistory() {
 }
 
 function undoCanvas() {
+  if (!canvaCanvas || isHistoryLocked) return;
   if (historyIndex <= 0) return showToast('Nothing earlier to undo', 'info');
   historyIndex--;
   loadHistoryIndex(historyIndex);
 }
 
 function redoCanvas() {
+  if (!canvaCanvas || isHistoryLocked) return;
   if (historyIndex >= canvasHistory.length - 1) return showToast('Already at latest edit', 'info');
   historyIndex++;
   loadHistoryIndex(historyIndex);
@@ -1370,9 +1391,7 @@ function refreshLayersList() {
         return;
       }
       if (e.target.closest('.layer-del')) {
-        if (obj.isLockedArtwork) return showToast('Original artwork is protected.', 'warning');
-        canvaCanvas.remove(obj);
-        canvaCanvas.renderAll();
+        window.deleteStudioTarget(obj);
         return;
       }
       canvaCanvas.setActiveObject(obj);
@@ -1582,7 +1601,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       });
       canvaCanvas.add(fabImg);
       canvaCanvas.sendToBack(fabImg);
-      canvaCanvas.setActiveObject(fabImg);
+      canvaCanvas.discardActiveObject();
       canvaCanvas.renderAll();
 
       brandLogoObject = null;
