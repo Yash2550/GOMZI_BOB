@@ -405,23 +405,13 @@
   }
 
   function deleteSelection() {
-    const canvas = getCanvas();
-    if (!canvas) return;
-    const active = canvas.getActiveObjects();
-    if (!active || !active.length) return;
-    active.forEach(o => {
-      if (!o.isLockedArtwork) canvas.remove(o);
-    });
-    canvas.discardActiveObject();
-    canvas.requestRenderAll();
-    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-    refreshAllProUI();
+    return window.deleteSelectedCanvasObjects?.();
   }
 
   function selectAllObjects() {
     const canvas = getCanvas();
     if (!canvas) return;
-    const objs = canvas.getObjects().filter(o => !isInternalOverlay(o) && !o.isLockedArtwork);
+    const objs = canvas.getObjects().filter(o => !isInternalOverlay(o) && !isProtectedStudioArtwork(o));
     if (!objs.length) return;
     canvas.discardActiveObject();
     const sel = new fabric.ActiveSelection(objs, { canvas });
@@ -812,11 +802,8 @@
       }
 
       if (tool === 'eraser') {
-        if (opt.target && !isInternalOverlay(opt.target) && !opt.target.isLockedArtwork) {
-          canvas.remove(opt.target);
-          canvas.requestRenderAll();
-          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-          refreshAllProUI();
+        if (!isInternalOverlay(opt.target) && !isInteractionRegion(opt.target)) {
+          window.deleteStudioTarget?.(opt.target);
         }
         return;
       }
@@ -1286,6 +1273,8 @@
   // --------------------------------------------------------------------------
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
+      if (document.body.dataset.activeView === 'photo-studio') return;
+      if (e.defaultPrevented || e.isComposing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
         return;
@@ -1297,17 +1286,14 @@
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
-      if (ctrl && key === 'z') { e.preventDefault(); executeProCommand('undo'); }
-      else if (ctrl && key === 'y') { e.preventDefault(); executeProCommand('redo'); }
-      else if (ctrl && key === 's') { e.preventDefault(); executeProCommand('save_doc'); }
-      else if (ctrl && key === 'c') { e.preventDefault(); executeProCommand('copy'); }
+      // Core handles Undo, Redo, Save, Delete and Backspace once at window level.
+      if (ctrl && key === 'c') { e.preventDefault(); executeProCommand('copy'); }
       else if (ctrl && key === 'v') { e.preventDefault(); executeProCommand('paste'); }
       else if (ctrl && key === 'x') { e.preventDefault(); executeProCommand('cut'); }
       else if (ctrl && key === 'd') { e.preventDefault(); executeProCommand('duplicate'); }
       else if (ctrl && key === 'g') { e.preventDefault(); executeProCommand('group'); }
       else if (ctrl && key === 'u') { e.preventDefault(); executeProCommand('ungroup'); }
       else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
-      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection(); }
       else if (e.key === 'Escape') {
         setActiveTool('pick');
         if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }

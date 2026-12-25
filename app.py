@@ -35,6 +35,7 @@ from admin_platform_routes import admin_platform_bp
 from template_library_routes import template_bp
 from export_routes import export_bp
 from ai_generator_routes import ai_gen_bp
+from photoshop_bridge import photoshop_bp
 from services.document_registry_service import register_cli_commands
 from services.results_sync_service import register_results_cli, start_background_results_sync
 
@@ -98,6 +99,7 @@ app.register_blueprint(admin_platform_bp)
 app.register_blueprint(template_bp)
 app.register_blueprint(export_bp)
 app.register_blueprint(ai_gen_bp)
+app.register_blueprint(photoshop_bp)
 
 
 @app.cli.group("templates")
@@ -4614,6 +4616,37 @@ def api_cdr_import_hybrid():
     except Exception as exc:
         app.logger.error("CDR hybrid import error: %s", exc)
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/canva/decode-raster", methods=["POST"])
+def decode_studio_raster():
+    """Decode unsupported local image formats for preview without saving customer uploads."""
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify(error="Choose an image first."), 400
+    if upload.stream.seek(0, 2) > 64 * 1024 * 1024:
+        return jsonify(error="Image conversion supports files up to 64 MB."), 413
+    upload.stream.seek(0)
+    try:
+        from pillow_heif import register_heif_opener
+        register_heif_opener()
+        Image.init()
+        allowed = ("TIFF", "HEIF", "BMP", "PNG", "JPEG", "GIF", "WEBP", "ICO", "JPEG2000", "AVIF")
+        with Image.open(upload.stream, formats=[fmt for fmt in allowed if fmt in Image.OPEN]) as src:
+            if src.width * src.height > 32000000:
+                return jsonify(error="Image conversion supports up to 32 megapixels."), 413
+            frame = ImageOps.exif_transpose(src).convert("RGBA")
+            frame.info.clear()
+            out = io.BytesIO()
+            frame.save(out, format="PNG")
+            out.seek(0)
+            response = send_file(out, mimetype="image/png")
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+    except ImportError:
+        return jsonify(error="Server image decoder is missing. Install project requirements."), 503
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError, EOFError):
+        return jsonify(error="Cannot decode this image. Try exporting as PNG or JPEG."), 422
 
 
 @app.route("/api/canva/ocr-detect-only", methods=["POST"])

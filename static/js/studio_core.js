@@ -77,7 +77,8 @@ function setSaveStatus(state, timeLabel = '') {
    SIDEBAR NAVIGATION SWITCHER (All 13 Pages)
    ============================================================================ */
 function switchMainView(viewName) {
-  if (window.WORKSPACE_MODE === 'customer' && viewName !== 'studio' && viewName !== 'ai-generator' && viewName !== '3d-studio') {
+  if (viewName === 'photo' || viewName === 'photoStudio') viewName = 'photo-studio';
+  if (window.WORKSPACE_MODE === 'customer' && viewName !== 'studio' && viewName !== 'ai-generator' && viewName !== '3d-studio' && viewName !== 'photo-studio') {
     const custMap = {
       'dashboard': '/customer/home',
       'my-designs': '/customer/designs',
@@ -85,11 +86,30 @@ function switchMainView(viewName) {
       'brand-kit': '/customer/brand-kit',
       'settings': '/customer/settings',
     };
-    if (custMap[viewName]) {
+    if (Object.prototype.hasOwnProperty.call(custMap, viewName)) {
       window.location.href = custMap[viewName];
-      return;
     }
-    viewName = 'studio';
+    return;
+  }
+  const viewMap = {
+    'photo-studio': 'viewPhotoStudio',
+    'dashboard': 'viewDashboard',
+    'my-designs': 'viewMyDesigns',
+    'templates': 'viewTemplates',
+    'brand-kit': 'viewBrandKit',
+    'asset-library': 'viewAssetLibrary',
+    'prompt-library': 'viewPromptLibrary',
+    'nutrition-facts': 'viewNutritionFacts',
+    'api-management': 'viewApiManagement',
+    'settings': 'viewSettings',
+    'help': 'viewHelp',
+  };
+
+  // Resolve the next workspace before hiding the current view.
+  if (!['studio', 'ai-generator', '3d-studio'].includes(viewName) &&
+      (!Object.prototype.hasOwnProperty.call(viewMap, viewName) || !document.getElementById(viewMap[viewName]))) {
+    showToast('This workspace could not load. Reload Studio to try again.', 'error');
+    return;
   }
   const isStudioView = (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio');
   if (window.GomziWorkspaceManager && typeof window.GomziWorkspaceManager.activate === 'function') {
@@ -99,6 +119,10 @@ function switchMainView(viewName) {
     document.body.setAttribute('data-studio-active', isStudioView ? 'true' : 'false');
   }
   window.__gomziStudioActive = isStudioView;
+  if (!window.INITIAL_PROJECT_ID && (viewName === 'photo-studio' || location.hash === '#photo-studio')) {
+    const hash = viewName === 'photo-studio' ? '#photo-studio' : '';
+    history.replaceState(history.state, '', location.pathname + location.search + hash);
+  }
 
   // V22.1: Isolate CorelDRAW menus, command bar, property bar & doc header controls
   // strictly to Design Studio so Dashboard and other pages show only the clean global header.
@@ -152,22 +176,13 @@ function switchMainView(viewName) {
     return;
   }
 
-  const viewMap = {
-    'dashboard': 'viewDashboard',
-    'my-designs': 'viewMyDesigns',
-    'templates': 'viewTemplates',
-    'brand-kit': 'viewBrandKit',
-    'asset-library': 'viewAssetLibrary',
-    'prompt-library': 'viewPromptLibrary',
-    'nutrition-facts': 'viewNutritionFacts',
-    'api-management': 'viewApiManagement',
-    'settings': 'viewSettings',
-    'help': 'viewHelp',
-  };
-
   const elId = viewMap[viewName];
   if (elId && document.getElementById(elId)) {
     document.getElementById(elId).classList.add('active');
+    if (viewName === 'photo-studio') {
+      if (window.openPhotoWorkspace) window.openPhotoWorkspace();
+      else document.getElementById('photoStatus').textContent = 'Photo tools failed to load. Reload this page.';
+    }
   }
 
   // Trigger real data loaders
@@ -483,7 +498,14 @@ function initGomziStudio() {
 
   // Sidebar clicks
   document.querySelectorAll('.sidebar-item[data-view]').forEach(item => {
-    item.addEventListener('click', () => switchMainView(item.getAttribute('data-view')));
+    item.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      switchMainView(item.dataset.view);
+      if (window.innerWidth <= 1024 && (item.dataset.view === 'photo-studio' || item.dataset.view === 'studio')) {
+        applySidebarState(true, false);
+      }
+    });
   });
 
   // Top sidebar collapse toggle with localStorage persistence + responsive backdrop
@@ -610,6 +632,7 @@ function initGomziStudio() {
   let panLastY = 0;
 
   window.addEventListener('keydown', (e) => {
+    if (document.body.dataset.activeView === 'photo-studio') return;
     const tag = (document.activeElement?.tagName || '').toLowerCase();
     const inText = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
     if (inText) return;
@@ -747,7 +770,7 @@ function initGomziStudio() {
 
   if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine();
   if (typeof initAiStudioEngine === 'function') initAiStudioEngine();
-  if (typeof loadDashboardStats === 'function') loadDashboardStats();
+  if (window.WORKSPACE_MODE !== 'customer' && typeof loadDashboardStats === 'function') loadDashboardStats();
 }
 
 /* ============================================================================
@@ -917,6 +940,15 @@ function onCanvasSelectionCleared() {
   refreshLayersList();
 }
 
+// Movement locks are independent of the original artwork's deletion policy.
+// Older saved documents have the asset type but no isLockedArtwork flag.
+function isProtectedStudioArtwork(obj) {
+  if (!obj) return false;
+  if (obj.isLockedArtwork || ['full_label_artwork', 'original_artwork_base',
+    'original_reference', 'clean_plate_base'].includes(obj.assetType)) return true;
+  return obj.type === 'group' && obj.getObjects().some(isProtectedStudioArtwork);
+}
+
 function initToolbarAndContextControls() {
   // Pointer vs Hand Pan tool
   const selBtn = document.getElementById('ctxSelectToolBtn');
@@ -1033,46 +1065,46 @@ function initToolbarAndContextControls() {
     return Boolean(obj && ['text', 'i-text', 'textbox'].includes((obj.type || '').toLowerCase()));
   }
 
-  async function deleteSelectedCanvasObjects() {
-    if (!canvaCanvas) return false;
-    const act = canvaCanvas.getActiveObject();
-    if (!act) return false;
+  // The layer panel and eraser supply a target, which can differ from selection.
+  // Keep this separate from the click listener so it cannot receive a MouseEvent.
+  function deleteStudioTarget(target) {
+    if (!target || !canvaCanvas || isHistoryLocked) return false;
+    const targets = target.type === 'activeSelection' ? target.getObjects() : [target];
+    const removable = targets.filter(o => !isProtectedStudioArtwork(o) && canvaCanvas.contains(o));
+    if (!removable.length) {
+      showToast('Original artwork is protected. Use Open as full label to replace it.', 'info');
+      return false;
+    }
+    // A bulk delete must never run a series of raster repairs on the source.
+    if (targets.length === 1 && target.isOcrHotspot && target.ocrRegionMeta) {
+      canvaCanvas.discardActiveObject();
+      return deleteOcrTextRegion(target);
+    }
+    const objects = removable.filter(o => !o.isOcrHotspot);
+    if (!objects.length) return false;
 
-    const targets = act.type === 'activeSelection' && typeof act.getObjects === 'function'
-      ? [...act.getObjects()]
-      : [act];
-
-    let deleted = 0;
-    let skippedLocked = 0;
+    // Dismantle any ActiveSelection before removal to restore canvas coordinates.
     canvaCanvas.discardActiveObject();
-
-    for (const obj of targets) {
-      if (!obj) continue;
-      if (obj.lockMovementX && obj.lockMovementY && obj.assetType === 'original_artwork_base') {
-        skippedLocked += 1;
-        continue;
-      }
-      if (obj.isOcrHotspot && obj.ocrRegionMeta && typeof deleteOcrTextRegion === 'function') {
-        await deleteOcrTextRegion(obj);
-        continue;
-      }
-      canvaCanvas.remove(obj);
-      deleted += 1;
+    isHistoryLocked = true;
+    try {
+      canvaCanvas.remove(...objects);
+    } finally {
+      isHistoryLocked = false;
     }
+    pushCanvasHistory();
+    canvaCanvas.requestRenderAll();
+    refreshLayersList();
+    setSaveStatus('unsaved');
+    if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+    showToast(objects.length > 1 ? `Deleted ${objects.length} objects` : 'Deleted selected object', 'info');
+    return true;
+  }
 
-    if (deleted > 0) {
-      canvaCanvas.requestRenderAll();
-      if (typeof refreshLayersList === 'function') refreshLayersList();
-      if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
-      setSaveStatus('unsaved');
-      if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-      showToast(deleted > 1 ? `Deleted ${deleted} objects` : 'Deleted selected object', 'info');
-    } else if (skippedLocked > 0) {
-      showToast('Unlock the base artwork layer before deleting it.', 'warning');
-    }
-    return deleted > 0;
+  function deleteSelectedCanvasObjects() {
+    return deleteStudioTarget(canvaCanvas?.getActiveObject());
   }
   window.deleteSelectedCanvasObjects = deleteSelectedCanvasObjects;
+  window.deleteStudioTarget = deleteStudioTarget;
 
   document.getElementById('canvaDeleteBtn')?.addEventListener('click', deleteSelectedCanvasObjects);
 
@@ -1156,16 +1188,27 @@ function initToolbarAndContextControls() {
     }
   });
 
-  // Keyboard Shortcuts
+  // Single owner for shortcuts shared with the Pro menu.
   window.addEventListener('keydown', (e) => {
-    const tag = (e.target && e.target.tagName || '').toLowerCase();
-    const editingInput = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable || (canvaCanvas?.getActiveObject()?.isEditing);
-    if (e.ctrlKey && e.key.toLowerCase() === 'z' && !editingInput) { e.preventDefault(); undoCanvas(); }
-    if (e.ctrlKey && e.key.toLowerCase() === 'y' && !editingInput) { e.preventDefault(); redoCanvas(); }
-    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveCurrentProject(); }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !editingInput && canvaCanvas) {
+    if (document.body.dataset.activeView === 'photo-studio') return;
+    if (e.defaultPrevented || e.isComposing || !canvaCanvas) return;
+    const key = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && key === 's') {
       e.preventDefault();
-      deleteSelectedCanvasObjects();
+      if (!e.repeat) saveCurrentProject();
+      return;
+    }
+    const typing = el => el?.isContentEditable || el?.matches?.('input,textarea,select');
+    if (typing(e.target) || typing(document.activeElement) || canvaCanvas.getActiveObject()?.isEditing) return;
+    if (mod && !e.altKey && (key === 'z' || key === 'y')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (key === 'y' || e.shiftKey) redoCanvas();
+      else undoCanvas();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      if (!e.repeat) deleteSelectedCanvasObjects();
     }
   });
 }
@@ -1204,7 +1247,7 @@ function togglePrintBleedGuides(show) {
 const CANONICAL_CANVAS_PROPS = [
   'id', 'layerId', 'groupId',
   'assetType', 'isBrandLogo', 'isGuideLine', 'isTempOcrBox', 'excludeFromExport', 'isTempSelectionRect', 'name',
-  'lockMovementX', 'lockMovementY', 'selectable', 'evented', 'visible', 'locked', 'opacity',
+  'lockMovementX', 'lockMovementY', 'selectable', 'evented', 'visible', 'locked', 'isLockedArtwork', 'opacity',
   'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview',
   'isImportedText', 'editable', 'isOcrHotspot', 'ocrRegionMeta', 'ocrRegionId',
   'isProtectedBrandLogo', 'fontFaceId', 'fontFileId', 'fontFileUrl', '_wasEdited', 'isNativeVectorText',
@@ -1228,6 +1271,7 @@ if (typeof window !== 'undefined') {
 function pushCanvasHistory() {
   if (isHistoryLocked || !canvaCanvas) return;
   const jsonStr = JSON.stringify(canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS));
+  if (canvasHistory[historyIndex] === jsonStr) return;
   if (historyIndex < canvasHistory.length - 1) {
     canvasHistory = canvasHistory.slice(0, historyIndex + 1);
   }
@@ -1238,12 +1282,14 @@ function pushCanvasHistory() {
 }
 
 function undoCanvas() {
+  if (!canvaCanvas || isHistoryLocked) return;
   if (historyIndex <= 0) return showToast('Nothing earlier to undo', 'info');
   historyIndex--;
   loadHistoryIndex(historyIndex);
 }
 
 function redoCanvas() {
+  if (!canvaCanvas || isHistoryLocked) return;
   if (historyIndex >= canvasHistory.length - 1) return showToast('Already at latest edit', 'info');
   historyIndex++;
   loadHistoryIndex(historyIndex);
@@ -1342,7 +1388,7 @@ function refreshLayersList() {
 
   for (let i = objects.length - 1; i >= 0; i--) {
     const obj = objects[i];
-    const nameText = obj.name || obj.text || `Layer ${i + 1}`;
+    const nameText = String(obj.name || obj.text || `Layer ${i + 1}`);
     if (filterVal && !nameText.toLowerCase().includes(filterVal)) continue;
 
     const isSelected = canvaCanvas.getActiveObject() === obj;
@@ -1352,14 +1398,17 @@ function refreshLayersList() {
       || (obj.assetType === 'brand_logo' ? 'Logo' : (obj.type === 'textbox' ? 'Text' : (obj.type === 'image' ? 'Image' : 'Vector')));
     row.innerHTML = `
       <div style="display:flex;flex-direction:column;overflow:hidden;max-width:155px;">
-        <span style="color:#202820;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${nameText.substring(0, 26)}</span>
-        <span style="font-size:9.5px;color:#68736D;font-weight:500;">${typeLabel}${obj.lockMovementX ? ' · Locked' : ''}</span>
+        <span style="color:#202820;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+        <span style="font-size:9.5px;color:#68736D;font-weight:500;"></span>
       </div>
       <div style="display:flex;align-items:center;gap:5px;">
         <button type="button" class="layer-eye icon-btn" style="width:24px;height:24px;" title="Toggle Visibility">${obj.visible ? '<i data-lucide="eye"></i>' : '<i data-lucide="eye-off"></i>'}</button>
         <button type="button" class="layer-del icon-btn" style="width:24px;height:24px;color:#D65D5D;" title="Delete Layer"><i data-lucide="trash-2"></i></button>
       </div>
     `;
+    const [nameNode, typeNode] = row.querySelectorAll('span');
+    nameNode.textContent = nameText.slice(0, 26);
+    typeNode.textContent = typeLabel + (obj.lockMovementX ? ' · Locked' : '');
     row.onclick = (e) => {
       if (e.target.closest('.layer-eye')) {
         obj.visible = !obj.visible;
@@ -1369,8 +1418,7 @@ function refreshLayersList() {
         return;
       }
       if (e.target.closest('.layer-del')) {
-        canvaCanvas.remove(obj);
-        canvaCanvas.renderAll();
+        window.deleteStudioTarget(obj);
         return;
       }
       canvaCanvas.setActiveObject(obj);
@@ -1385,85 +1433,88 @@ function refreshLayersList() {
 /* ============================================================================
    FULL LABEL UPLOAD VS STICKER SEPARATION
    ============================================================================ */
+let studioUploadId = 0;
+
+async function readStudioRaster(file) {
+  if (!file.size) throw new Error('This file is empty.');
+  async function read(blob) {
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = () => reject(new Error('Image read failed.'));
+      reader.readAsDataURL(blob);
+    });
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { url, file: blob };
+  }
+  if (!/\.(tiff?|heif|heic)$/i.test(file.name)) {
+    try { return await read(file); } catch (_) { /* Try the server decoder. */ }
+  }
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch('/api/canva/decode-raster', { method: 'POST', body });
+  if (!res.ok) {
+    const reason = await res.json().catch(() => ({}));
+    throw new Error(reason.error || 'Image conversion failed. Try PNG or JPEG.');
+  }
+  const png = new File([await res.blob()], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
+  showToast('Using the first image frame as a PNG preview.', 'info');
+  return read(png);
+}
+
+async function uploadStudioFile(file, sticker = false) {
+  if (!file) return;
+  if (!canvaCanvas) return showToast('Editor unavailable. Reload the studio.', 'error');
+  if (!sticker && /\.(svg|pdf|cdr|ai|eps|json)$/i.test(file.name)) {
+    ++studioUploadId;
+    return processUniversalDesignFile(file);
+  }
+  if (!sticker && canvaCanvas.getObjects().length &&
+      !confirm('Replace current label with "' + file.name + '"?')) return;
+  const id = sticker ? studioUploadId : ++studioUploadId;
+  const canvas = canvaCanvas, doc = canvas._activeDocId;
+  try {
+    const raster = await readStudioRaster(file);
+    if (id !== studioUploadId || canvas !== canvaCanvas || doc !== canvas._activeDocId) return;
+    if (sticker) return addStickerToCanvas(raster.url, file.name);
+    openImageAsFullLabel(raster.url, file.name, {
+      skipConfirm: true, uploadId: id,
+      onLoaded: () => runDetectionOnlyOcr(raster.file, raster.file.name)
+        .catch(() => showToast('Image loaded. Text detection unavailable.', 'warning'))
+    });
+  } catch (err) {
+    if (id === studioUploadId) showToast(err.message || 'Unable to open image.', 'error');
+  }
+}
+
 function initFullLabelUploadEngine() {
-  const fullBtn = document.getElementById('btnUploadFullLabel');
-  const fullInput = document.getElementById('inputUploadFullLabel');
-  if (fullBtn && fullInput) {
-    fullBtn.onclick = () => fullInput.click();
-    fullInput.onchange = (e) => {
-      if (e.target.files?.[0]) {
-        const file = e.target.files[0];
-        if (canvaCanvas && canvaCanvas.getObjects().length > 0) {
-          if (!confirm(`Replace existing artwork with "${file.name}" and run automatic editable reconstruction?`)) {
-            fullInput.value = '';
-            return;
-          }
-        }
-        const isTiff = /\.(tiff?|bmp)$/i.test(file.name) && /\.tiff?$/i.test(file.name);
-        if (isTiff) {
-          runAutoSmartReconstruct(file, file.name);
-        } else {
-          const reader = new FileReader();
-          reader.onload = (f) => {
-            openImageAsFullLabel(f.target.result, file.name, {
-              skipConfirm: true,
-              onLoaded: () => runDetectionOnlyOcr(file, file.name),
-            });
-          };
-          reader.readAsDataURL(file);
-        }
-        fullInput.value = '';
-      }
+  for (const [button, input, sticker] of [
+    ['btnUploadFullLabel', 'inputUploadFullLabel', false],
+    ['btnAddSticker', 'canvaDrawerUploadInput', true]
+  ]) {
+    const btn = document.getElementById(button), picker = document.getElementById(input);
+    if (!btn || !picker) continue;
+    btn.onclick = () => picker.click();
+    picker.onchange = () => {
+      const file = picker.files?.[0];
+      picker.value = '';
+      uploadStudioFile(file, sticker);
     };
   }
-
-  // Drag-and-drop full-label upload directly onto the Studio workspace
-  const dropZone = document.getElementById('studioCenterCol');
-  if (dropZone && !dropZone._gomziDropBound) {
-    dropZone._gomziDropBound = true;
-    dropZone.addEventListener('dragover', (e) => {
-      if (e.dataTransfer?.types?.includes('Files')) {
-        e.preventDefault();
-      }
-    });
-    dropZone.addEventListener('drop', (e) => {
-      const file = e.dataTransfer?.files?.[0];
-      if (!file) return;
-      e.preventDefault();
-      const name = file.name || 'dropped_label.png';
-      if (/\.(svg|pdf|cdr|ai|eps|json)$/i.test(name)) {
-        if (typeof processUniversalDesignFile === 'function') processUniversalDesignFile(file);
-      } else if (/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(name)) {
-        if (/\.tiff?$/i.test(name)) {
-          runAutoSmartReconstruct(file, name);
-        } else {
-          const reader = new FileReader();
-          reader.onload = (f) => {
-            openImageAsFullLabel(f.target.result, name, {
-              skipConfirm: true,
-              onLoaded: () => runDetectionOnlyOcr(file, name),
-            });
-          };
-          reader.readAsDataURL(file);
-        }
-      }
-    });
-  }
-
-  const stickerBtn = document.getElementById('btnAddSticker');
-  const stickerInput = document.getElementById('canvaDrawerUploadInput');
-  if (stickerBtn && stickerInput) {
-    stickerBtn.onclick = () => stickerInput.click();
-    stickerInput.onchange = (e) => {
-      if (e.target.files?.[0]) {
-        const file = e.target.files[0];
-        const reader = new FileReader();
-        reader.onload = (f) => addStickerToCanvas(f.target.result, file.name);
-        reader.readAsDataURL(file);
-        stickerInput.value = '';
-      }
-    };
-  }
+  const zone = document.getElementById('studioCenterCol');
+  if (!zone || zone._gomziDropBound) return;
+  zone._gomziDropBound = true;
+  zone.addEventListener('dragover', e => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  });
+  zone.addEventListener('drop', e => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    uploadStudioFile(file);
+  });
 }
 
 async function _computeUrlSha256Hex(urlOrDataUrl) {
@@ -1502,6 +1553,17 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   if (!opts.skipConfirm && canvaCanvas.getObjects().length > 0 && !fileName.startsWith('AI Generated')) {
     if (!confirm(`Replace existing artwork with "${fileName}" as full label artwork?`)) return;
   }
+  const sourceCanvas = canvaCanvas, sourceDoc = sourceCanvas._activeDocId;
+  const requestId = opts.uploadId ?? ++studioUploadId;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onerror = () => {
+    isHistoryLocked = false;
+    showToast(`Failed to load artwork "${fileName}" — source image is missing or unreadable.`, 'error');
+  };
+  img.onload = () => {
+    if (requestId !== studioUploadId || sourceCanvas !== canvaCanvas || sourceDoc !== sourceCanvas._activeDocId) return;
+    const fabImg = new fabric.Image(img);
   window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
   _smartReconGen += 1;
   if (typeof _activeOcrAbortCtrl !== 'undefined' && _activeOcrAbortCtrl) {
@@ -1513,19 +1575,13 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   if (typeof window.clearThreeSurfaceTextures === 'function') window.clearThreeSurfaceTextures();
   canvaCanvas._originalReferenceUrl = dataUrl;
 
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onerror = () => {
-    isHistoryLocked = false;
-    showToast(`Failed to load artwork "${fileName}" — source image is missing or unreadable.`, 'error');
-  };
-  img.onload = () => {
     const natW = img.naturalWidth || 1536;
     const natH = img.naturalHeight || 512;
     const aspect = natW / natH;
     const qMode = window._canvaPreviewQuality || 'high';
-    const targetW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
-    const targetH = Math.round(targetW / aspect);
+    const preferredW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
+    const targetW = opts.newPhotoDocument ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
+    const targetH = Math.max(1, Math.round(targetW / aspect));
     if (!opts.preserveOriginalSource) {
       canvaCanvas._originalSourceUrl = dataUrl;
       canvaCanvas._originalSourceSize = { width: natW, height: natH };
@@ -1551,6 +1607,15 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     canvaCanvas._ocrRegions = [];
     canvaCanvas._ocrLogInfo = null;
     canvaCanvas._activeDocSha256 = null;
+    if (opts.newPhotoDocument) {
+      activeProjectId = window.activeProjectId = window.INITIAL_PROJECT_ID = null;
+      canvasHistory = [];
+      historyIndex = -1;
+      canvaCanvas._artifactId = null;
+      const url = new URL(location.href);
+      url.searchParams.delete('project_id');
+      history.replaceState(history.state, '', url);
+    }
     canvaCanvas._originalFilename = fileName;
     canvaCanvas.clear();
     if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
@@ -1558,13 +1623,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     canvaCanvas.backgroundColor = '#FFFFFF';
     resizeLogicalArtboard(targetW, targetH);
 
-    fabric.Image.fromURL(dataUrl, (fabImg) => {
-      if (!fabImg || !fabImg.width) {
-        isHistoryLocked = false;
-        showToast(`Could not decode artwork "${fileName}" onto canvas.`, 'error');
-        return;
-      }
-      fabImg.set({
+    fabImg.set({
         left: 0, top: 0,
         scaleX: targetW / natW,
         scaleY: targetH / natH,
@@ -1573,11 +1632,12 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
         imageSmoothing: (window._canvaPreviewQuality !== 'performance'),
         selectable: true, evented: true,
         assetType: 'full_label_artwork',
+        isLockedArtwork: true,
         name: `Full Label: ${fileName}`,
       });
       canvaCanvas.add(fabImg);
       canvaCanvas.sendToBack(fabImg);
-      canvaCanvas.setActiveObject(fabImg);
+      canvaCanvas.discardActiveObject();
       canvaCanvas.renderAll();
 
       brandLogoObject = null;
@@ -1602,7 +1662,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       addAssetToGallery(dataUrl, fileName);
       showToast(`Loaded "${cleanTitle}" as full label artwork`, 'success');
       if (typeof opts.onLoaded === 'function') opts.onLoaded();
-    }, { crossOrigin: 'anonymous' });
+
   };
   img.src = dataUrl;
 }
@@ -1634,7 +1694,7 @@ function addAssetToGallery(dataUrl, name) {
     <div style="display:flex;align-items:center;gap:8px;">
       <img src="${dataUrl}" style="width:52px;height:40px;object-fit:contain;background:#F5F6F8;border-radius:4px;border:1px solid #E0E5E7;" />
       <div style="flex:1;overflow:hidden;">
-        <div style="font-size:11px;font-weight:700;color:#202820;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</div>
+        <div style="font-size:11px;font-weight:700;color:#202820;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
@@ -1642,6 +1702,7 @@ function addAssetToGallery(dataUrl, name) {
       <button type="button" class="btn-outline-clean sticker-btn" style="padding:4px 6px;font-size:10.5px;">Add Layer</button>
     </div>
   `;
+  card.querySelector('img + div > div').textContent = name;
   card.querySelector('.full-btn').onclick = () => openImageAsFullLabel(dataUrl, name);
   card.querySelector('.sticker-btn').onclick = () => addStickerToCanvas(dataUrl, name);
   grid.prepend(card);
@@ -2436,6 +2497,10 @@ window._ensureStudioFontLoaded = _ensureStudioFontLoaded;
 
 async function deleteOcrTextRegion(targetObj) {
   if (!targetObj || !targetObj.isOcrHotspot || !targetObj.ocrRegionMeta || !canvaCanvas) return false;
+  if (targetObj.isProtectedBrandLogo && !targetObj._logoUnlocked) return false;
+  if (!confirm('Remove this printed text region from the working copy?')) return false;
+  const origin = canvaCanvas, doc = origin._activeDocId;
+  const relevant = () => origin === canvaCanvas && origin._activeDocId === doc && origin.contains(targetObj);
   const meta = targetObj.ocrRegionMeta;
   const origUrl = canvaCanvas._originalReferenceUrl;
   if (!origUrl) {
@@ -2472,8 +2537,9 @@ async function deleteOcrTextRegion(targetObj) {
   }
   const scX = meta.scX || 1;
   const scY = meta.scY || 1;
-  await new Promise((resolve) => {
+  const applied = await new Promise((resolve) => {
     fabric.Image.fromURL(rep.patch_data_url, (patchImg) => {
+      if (!relevant() || !patchImg || isHistoryLocked) return resolve(false);
       isHistoryLocked = true;
       if (patchImg) {
         patchImg.set({
@@ -2491,9 +2557,10 @@ async function deleteOcrTextRegion(targetObj) {
       }
       canvaCanvas.remove(targetObj);
       isHistoryLocked = false;
-      resolve();
+      resolve(true);
     });
   });
+  if (!applied) return false;
   canvaCanvas.requestRenderAll();
   pushCanvasHistory();
   refreshLayersList();
@@ -2520,12 +2587,20 @@ function _resolveOriginalReferenceUrl() {
   return null;
 }
 
+function fitsOcrRegion(obj, width, height) {
+  // Use the object's local axes. A rotated screen rectangle includes neighbouring artwork.
+  const w = obj.getScaledWidth(), h = obj.getScaledHeight();
+  return width > 0 && height > 0 && w <= width + 1 && h <= height + 1;
+}
+
 async function applyLocalTextRegionEdit(targetObj, nextProps) {
   if (!targetObj || !canvaCanvas) return;
   if (targetObj.isProtectedBrandLogo && !targetObj._logoUnlocked && !nextProps?._allowLogoReplace) {
     return showToast('Brand wordmark is protected. Unlock logo explicitly before editing.', 'info', 3500);
   }
   if (targetObj.isOcrHotspot && targetObj.ocrRegionMeta) {
+    const editCanvas = canvaCanvas;
+    const editRevision = window._activeLabelDocRev;
     const meta = targetObj.ocrRegionMeta;
     const origText = (meta.text || '').trim();
     const newText = (nextProps.text ?? origText).trim();
@@ -2623,6 +2698,7 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       createdPatch = null;
     }
 
+    if (canvaCanvas !== editCanvas || window._activeLabelDocRev !== editRevision || !editCanvas.getObjects().includes(targetObj)) return;
     if (!createdPatch) {
       return showToast('Background repair image failed to load; original artwork preserved.', 'error', 5000);
     }
@@ -2644,11 +2720,7 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       }
     } catch (_) { _beforeEditBuf = null; }
 
-    if (createdPatch) {
-      isHistoryLocked = true;
-      canvaCanvas.add(createdPatch);
-      isHistoryLocked = false;
-    }
+
 
     const origBoxW = Math.max(24, (meta.oriented_width || meta.width || 40) * scX);
     const origBoxH = Math.max(12, (meta.oriented_height || meta.height || 16) * scY);
@@ -2716,7 +2788,10 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       tb.set('shadow', new fabric.Shadow(meta.textEffects.shadow));
     }
 
-    if (typeof tb.initDimensions === 'function') tb.initDimensions();
+    if (nextProps._inlineStyles && Object.keys(nextProps._inlineStyles).length) {
+      tb.set('styles', nextProps._inlineStyles);
+    }
+    tb.initDimensions();
     const initialFs = tb.fontSize || 12;
     // Preserve original font size by default; adjust letter spacing first, only shrink on explicit autoFit
     if (!nextProps.allowOverflow) {
@@ -2733,19 +2808,14 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
           if (typeof tb.initDimensions === 'function') tb.initDimensions();
         }
       }
-      if (meta.isTableCell && !nextProps.autoFit && (tb.getScaledWidth() > origBoxW * 1.12 || tb.height > origBoxH * 1.32)) {
-        if (createdPatch) canvaCanvas.remove(createdPatch);
-        canvaCanvas.renderAll();
-        return showToast('Text exceeds Nutrition Table cell bounds — shorten text or enable Auto-Fit.', 'warning', 4500);
-      }
-      if (meta.isTableCell && tb.getScaledWidth() > origBoxW * 1.04) {
-        tb.set('scaleX', Math.max(0.65, origBoxW / Math.max(1, tb.getScaledWidth())));
-      }
     }
-    if ((tb._textLines && tb._textLines.length > (origText.split('\n').length + 1)) || tb.getScaledWidth() > origBoxW * 1.15) {
-      showToast('Replacement text exceeds original width — review layout or shorten text.', 'info', 3500);
+    if (!fitsOcrRegion(tb, origBoxW, origBoxH)) {
+      return showToast('Text exceeds the original area. Reduce font size or shorten text.', 'warning');
     }
+    if (canvaCanvas !== editCanvas || window._activeLabelDocRev !== editRevision ||
+        !editCanvas.getObjects().includes(targetObj)) return;
     isHistoryLocked = true;
+    canvaCanvas.add(createdPatch);
     canvaCanvas.remove(targetObj);
     canvaCanvas.add(tb);
     isHistoryLocked = false;
@@ -2892,6 +2962,15 @@ async function applyLocalTextRegionEdit(targetObj, nextProps) {
       cleanSet.shadow = null;
     }
   }
+    if (meta2?.width && meta2?.height) {
+      const options = { ...targetObj.toObject(), ...cleanSet };
+      delete options.text;
+      const probe = new fabric.Textbox(cleanSet.text ?? targetObj.text, options);
+      if (!fitsOcrRegion(probe, (meta2.oriented_width || meta2.width) * (meta2.scX || 1),
+          (meta2.oriented_height || meta2.height) * (meta2.scY || 1))) {
+        return showToast('Text exceeds the original area. Reduce font size or shorten text.', 'warning');
+      }
+    }
   isHistoryLocked = true;
   targetObj.set(cleanSet);
   targetObj._wasEdited = true;
@@ -3778,14 +3857,23 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 
   function _checkOverflow(obj) {
-    if (!overflowWarn || !obj || !origState) return;
-    const origW = origState.regionWidth || obj.width || 120;
-    const isOver = obj.getScaledWidth() > origW * 1.15;
-    overflowWarn.style.display = isOver ? 'block' : 'none';
+      if (!obj || !origState) return;
+      const origW = origState.regionWidth || obj.width || 120;
+      const draft = obj === tempInlineText;
+      const isOver = draft ? !fitsOcrRegion(obj, origW, activeTarget.height)
+                           : obj.getScaledWidth() > origW * 1.15;
+      const pending = draft && !tempRepairImg;
+      if (draft) {
+        const visible = !pending && !isOver;
+        obj.set({ visible, opacity: visible ? 1 : 0 });
+        if (tempRepairImg) tempRepairImg.set({ visible });
+        canvaCanvas.requestRenderAll();
+      }
+      if (overflowWarn) overflowWarn.style.display = isOver ? 'block' : 'none';
     if (applyBtn) {
       const isOcrRegion = Boolean(activeTarget?.isOcrHotspot || activeTarget?.ocrRegionMeta);
       const isTableCell = Boolean(activeTarget?.ocrRegionMeta?.isTableCell);
-      applyBtn.disabled = Boolean(isOver && (isOcrRegion || isTableCell || (obj.isTempInlineEdit && (obj.fontSize || 12) <= 7)));
+      applyBtn.disabled = pending || Boolean(isOver && (isOcrRegion || isTableCell || (obj.isTempInlineEdit && (obj.fontSize || 12) <= 7)));
       applyBtn.title = isOver
         ? (isTableCell ? 'Text exceeds Nutrition Table cell bounds — shorten text to fit.' : 'Text exceeds original region width — shorten text or adjust tracking/size.')
         : '';
@@ -3861,7 +3949,7 @@ function initOcrTextBoxesAndQuickEdit() {
     if (!tempInlineText || !activeTarget || !activeTarget.isOcrHotspot) return;
     if (tempRepairImg && canvaCanvas.getObjects().includes(tempRepairImg)) {
       activeTarget.set({ visible: false, opacity: 1 });
-      tempInlineText.set({ visible: true, opacity: 1 });
+        _checkOverflow(tempInlineText);
       canvaCanvas.requestRenderAll();
       return;
     }
@@ -3870,17 +3958,19 @@ function initOcrTextBoxesAndQuickEdit() {
     const obj = activeTarget;
     const meta = obj.ocrRegionMeta;
     const editSessId = window._inlineEditSessionId || 0;
-    if (!meta) {
-      tempInlineText.set({ visible: true, opacity: 1 });
-      if (canvaCanvas) canvaCanvas.requestRenderAll();
-      return;
-    }
+      if (!meta) return;
     (async () => {
       const rep = await _fetchRegionRepairPatch(obj);
       if (editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
       if (rep?.success && rep.patch_data_url) {
         fabric.Image.fromURL(rep.patch_data_url, (pImg) => {
-          if (!pImg || editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+            if (editSessId !== window._inlineEditSessionId || !tempInlineText || activeTarget !== obj) return;
+            if (!pImg) {
+              tempInlineText._repairRequested = false;
+              delete obj._cachedDraftRepair;
+              showToast('Cannot load repaired background. Edit again to retry.', 'warning');
+              return;
+            }
           const scX = meta.scX || 1;
           const scY = meta.scY || 1;
           pImg.set({
@@ -3898,33 +3988,13 @@ function initOcrTextBoxesAndQuickEdit() {
           if (idx >= 0) canvaCanvas.insertAt(pImg, idx, false);
           else canvaCanvas.add(pImg);
           obj.set({ visible: false, opacity: 1 });
-          tempInlineText.set({ visible: true, opacity: 1 });
-          canvaCanvas.requestRenderAll();
-        });
-      } else {
-        // Fallback: never render replacement text over unmasked original glyphs
-        const maskBg = new fabric.Rect({
-          left: obj.left,
-          top: obj.top,
-          originX: obj.originX || 'center',
-          originY: obj.originY || 'center',
-          angle: obj.angle || 0,
-          width: Math.max(8, obj.width || 40),
-          height: Math.max(8, obj.height || 16),
-          fill: origState?.bg || '#FFFFFF',
-          selectable: false,
-          evented: false,
-          excludeFromExport: true,
-          isTempInlineMask: true,
-        });
-        tempMaskRect = maskBg;
-        const idx = canvaCanvas.getObjects().indexOf(tempInlineText);
-        if (idx >= 0) canvaCanvas.insertAt(maskBg, idx, false);
-        else canvaCanvas.add(maskBg);
-        obj.set({ visible: false, opacity: 1 });
-        tempInlineText.set({ visible: true, opacity: 1 });
-        canvaCanvas.requestRenderAll();
-      }
+            _checkOverflow(tempInlineText);
+            canvaCanvas.requestRenderAll();
+          });
+        } else {
+          tempInlineText._repairRequested = false;
+          showToast('Repair unavailable. Original preserved. Edit again to retry.', 'warning');
+        }
     })();
   }
 
@@ -4069,7 +4139,7 @@ function initOcrTextBoxesAndQuickEdit() {
         // Zero-Modification Selection: open editor in read-only state (0 pixels altered, no repair until DRAFT_CHANGED)
         window._editTxState = 'EDITOR_OPEN';
         const editSessId = (window._inlineEditSessionId = (window._inlineEditSessionId || 0) + 1);
-        const maxInlineFs = Math.max(8, Math.round((obj.height || 20) * 0.92));
+        const maxInlineFs = Math.max(8, Math.round((obj.height || 20) * 0.87));
         tempInlineText = new fabric.IText(origState.text, {
           left: obj.left,
           top: obj.top,
@@ -4224,7 +4294,7 @@ function initOcrTextBoxesAndQuickEdit() {
 
   if (applyBtn) {
     applyBtn.onclick = async () => {
-      if (!activeTarget || !canvaCanvas) return;
+        if (!activeTarget || !canvaCanvas || applyBtn.disabled) return;
       const stylesCopy = tempInlineText && tempInlineText.styles ? JSON.parse(JSON.stringify(tempInlineText.styles)) : undefined;
       const origWNorm = (String(origState.fontWeight) === 'bold' || parseInt(origState.fontWeight, 10) >= 700) ? '700' : '400';
       const curWNorm = boldBtn?.classList.contains('active') ? '700' : '400';
@@ -4237,7 +4307,8 @@ function initOcrTextBoxesAndQuickEdit() {
         Boolean(underBtn?.classList.contains('active')) === Boolean(origState.underline) &&
         (colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase();
       const committedProps = {
-        _unchanged: isInlineUnchanged,
+          _unchanged: isInlineUnchanged,
+          _inlineStyles: stylesCopy,
         _preserveOriginalStyle: Boolean(preserveStyleChk ? preserveStyleChk.checked : ((colInput?.value || '').toLowerCase() === (origState.fill || '').toLowerCase())),
         _gradientColors: origState.gradientColors || null,
         text: txtInput?.value,
@@ -4256,13 +4327,7 @@ function initOcrTextBoxesAndQuickEdit() {
       _discardTempInlineTransaction();
       await applyLocalTextRegionEdit(targetToCommit, committedProps);
       window._editTxState = 'COMMITTED';
-      if (stylesCopy && canvaCanvas.getActiveObject()) {
-        const committedObj = canvaCanvas.getActiveObject();
-        if (committedObj.assetType === 'editable_text') {
-          committedObj.set('styles', stylesCopy);
-          canvaCanvas.requestRenderAll();
-        }
-      }
+
       if (pop) pop.style.display = 'none';
     };
   }
@@ -4275,6 +4340,7 @@ function initOcrTextBoxesAndQuickEdit() {
   if (cancelBtn) cancelBtn.onclick = _hidePop;
   if (closeBtn) closeBtn.onclick = _hidePop;
   document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.activeView === 'photo-studio') return;
     if (e.key === 'Escape' && pop && pop.style.display === 'block') {
       e.preventDefault();
       _hidePop();
@@ -4693,23 +4759,27 @@ function getCleanCanvasDataURL(multiplier = 1) {
   }
 }
 
-async function saveCurrentProject() {
+async function saveCurrentProject(options = {}) {
   if (!canvaCanvas) return;
+  const copyTitle = options?.copyTitle;
+  const sourceId = activeProjectId, sourceDoc = canvaCanvas._activeDocId;
+  const saveId = copyTitle ? null : sourceId;
+  const revision = historyIndex;
   setSaveStatus('saving');
-  const title = document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
+  const title = copyTitle || document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
   let thumb = null;
   try { thumb = getCleanCanvasDataURL(0.4); } catch (_) { thumb = null; }
   try {
     const isCust = window.WORKSPACE_MODE === 'customer';
     const url = isCust
-      ? (activeProjectId ? `/api/customer/projects/${encodeURIComponent(activeProjectId)}` : '/api/customer/projects')
+      ? (saveId ? `/api/customer/projects/${encodeURIComponent(saveId)}` : '/api/customer/projects')
       : '/api/projects';
-    const method = (isCust && activeProjectId) ? 'PUT' : 'POST';
+    const method = (isCust && saveId) ? 'PUT' : 'POST';
     const res = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: activeProjectId,
+        id: saveId,
         title,
         product: title,
         container: document.getElementById('bottomCanvasDimsLabel')?.textContent || '1536 × 512 px',
@@ -4730,12 +4800,20 @@ async function saveCurrentProject() {
     });
     const d = await res.json();
     if (!d.success && !d.ok) throw new Error(d.error || 'Save failed');
-    activeProjectId = (d.project && d.project.id) || activeProjectId;
+    const nextId = d.project?.id || d.id;
+    if (sourceId !== activeProjectId || sourceDoc !== canvaCanvas._activeDocId) {
+      showToast('Saved the previous document. The current project is unchanged.', 'info');
+      return false;
+    }
+    if (copyTitle && (!nextId || nextId === sourceId)) throw Error('Could not verify the new project ID.');
+    activeProjectId = nextId || sourceId;
+    if (copyTitle) document.getElementById('canvaDocTitleInput').value = copyTitle;
     window.activeProjectId = activeProjectId;
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    setSaveStatus('saved', hm);
-    showToast('Project saved cleanly', 'success');
+    setSaveStatus(revision === historyIndex ? 'saved' : 'unsaved', hm);
+    showToast(copyTitle ? 'Working in a new copy' : 'Project saved cleanly', 'success');
+    return true;
   } catch (e) {
     setSaveStatus('unsaved');
     showToast(`Save error: ${e.message}`, 'error');

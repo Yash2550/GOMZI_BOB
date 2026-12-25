@@ -467,7 +467,7 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
     """
     from reconstruction_engine.ocr_router import normalize_ocr_mode
     eff_mode = normalize_ocr_mode(ocr_mode)
-    digest = hashlib.sha256(image_bytes).hexdigest() + f"_v{int(use_vision)}_{eff_mode}_algo23"
+    digest = hashlib.sha256(image_bytes).hexdigest() + f"_v{int(use_vision)}_{eff_mode}_review1"
     if digest in _OCR_CACHE:
         return _OCR_CACHE[digest]
 
@@ -830,6 +830,17 @@ def analyze_label_text_and_structure(image_bytes: bytes, use_vision: bool = True
                 min(w, int(round(xmax / 1000.0 * w))),
                 min(h, int(round(ymax / 1000.0 * h))),
             ]
+
+    if eff_mode != "fast":
+        from .label_review import annotate
+        try:
+            reads = annotate(img_bgr, final_blocks, advanced=eff_mode == "ultra_precision")
+            if reads:
+                routed_ocr.setdefault("engines_used", []).append("tesseract_review")
+            else:
+                warnings.append("No second readings available. Verify important fields manually.")
+        except Exception:
+            warnings.append("Second reading unavailable. Original detection retained.")
 
     out = {
         "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
