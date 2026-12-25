@@ -1189,6 +1189,7 @@ Total Fat: -- g</textarea>
                   </label>
                   <button type="button" id="smartToolDetectOcrBtn" class="btn-outline-clean"
                     style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Detect Text (OCR)</button>
+                  <button type="button" id="lrOpen" class="btn-soft-lime" style="padding:9px 10px">Check label &amp; make layers</button>
                   <button type="button" id="smartToolDownloadOcrBtn" class="btn-olive-primary"
                     style="justify-content:flex-start;padding:8px 10px;font-size:11.5px;">Download OCR Text</button>
                   <button type="button" id="smartToolRestoreSelectedBtn" class="btn-outline-clean"
@@ -2910,6 +2911,7 @@ Total Fat: -- g</textarea>
 
   <script src="/static/js/core/workspace-lifecycle.js?v=23.0"></script>
   {% include 'photoshop_dialog.html' %}
+  {% include 'label_review.html' %}
   <script src="/static/js/studio_core.js?v=labels-5"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>

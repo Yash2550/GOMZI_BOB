@@ -1364,7 +1364,7 @@ function refreshLayersList() {
 
   for (let i = objects.length - 1; i >= 0; i--) {
     const obj = objects[i];
-    const nameText = obj.name || obj.text || `Layer ${i + 1}`;
+    const nameText = String(obj.name || obj.text || `Layer ${i + 1}`);
     if (filterVal && !nameText.toLowerCase().includes(filterVal)) continue;
 
     const isSelected = canvaCanvas.getActiveObject() === obj;
@@ -1374,14 +1374,17 @@ function refreshLayersList() {
       || (obj.assetType === 'brand_logo' ? 'Logo' : (obj.type === 'textbox' ? 'Text' : (obj.type === 'image' ? 'Image' : 'Vector')));
     row.innerHTML = `
       <div style="display:flex;flex-direction:column;overflow:hidden;max-width:155px;">
-        <span style="color:#202820;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${nameText.substring(0, 26)}</span>
-        <span style="font-size:9.5px;color:#68736D;font-weight:500;">${typeLabel}${obj.lockMovementX ? ' · Locked' : ''}</span>
+        <span style="color:#202820;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+        <span style="font-size:9.5px;color:#68736D;font-weight:500;"></span>
       </div>
       <div style="display:flex;align-items:center;gap:5px;">
         <button type="button" class="layer-eye icon-btn" style="width:24px;height:24px;" title="Toggle Visibility">${obj.visible ? '<i data-lucide="eye"></i>' : '<i data-lucide="eye-off"></i>'}</button>
         <button type="button" class="layer-del icon-btn" style="width:24px;height:24px;color:#D65D5D;" title="Delete Layer"><i data-lucide="trash-2"></i></button>
       </div>
     `;
+    const [nameNode, typeNode] = row.querySelectorAll('span');
+    nameNode.textContent = nameText.slice(0, 26);
+    typeNode.textContent = typeLabel + (obj.lockMovementX ? ' · Locked' : '');
     row.onclick = (e) => {
       if (e.target.closest('.layer-eye')) {
         obj.visible = !obj.visible;
@@ -2460,6 +2463,10 @@ window._ensureStudioFontLoaded = _ensureStudioFontLoaded;
 
 async function deleteOcrTextRegion(targetObj) {
   if (!targetObj || !targetObj.isOcrHotspot || !targetObj.ocrRegionMeta || !canvaCanvas) return false;
+  if (targetObj.isProtectedBrandLogo && !targetObj._logoUnlocked) return false;
+  if (!confirm('Remove this printed text region from the working copy?')) return false;
+  const origin = canvaCanvas, doc = origin._activeDocId;
+  const relevant = () => origin === canvaCanvas && origin._activeDocId === doc && origin.contains(targetObj);
   const meta = targetObj.ocrRegionMeta;
   const origUrl = canvaCanvas._originalReferenceUrl;
   if (!origUrl) {
@@ -2496,8 +2503,9 @@ async function deleteOcrTextRegion(targetObj) {
   }
   const scX = meta.scX || 1;
   const scY = meta.scY || 1;
-  await new Promise((resolve) => {
+  const applied = await new Promise((resolve) => {
     fabric.Image.fromURL(rep.patch_data_url, (patchImg) => {
+      if (!relevant() || !patchImg || isHistoryLocked) return resolve(false);
       isHistoryLocked = true;
       if (patchImg) {
         patchImg.set({
@@ -2515,9 +2523,10 @@ async function deleteOcrTextRegion(targetObj) {
       }
       canvaCanvas.remove(targetObj);
       isHistoryLocked = false;
-      resolve();
+      resolve(true);
     });
   });
+  if (!applied) return false;
   canvaCanvas.requestRenderAll();
   pushCanvasHistory();
   refreshLayersList();
@@ -4715,23 +4724,27 @@ function getCleanCanvasDataURL(multiplier = 1) {
   }
 }
 
-async function saveCurrentProject() {
+async function saveCurrentProject(options = {}) {
   if (!canvaCanvas) return;
+  const copyTitle = options?.copyTitle;
+  const sourceId = activeProjectId, sourceDoc = canvaCanvas._activeDocId;
+  const saveId = copyTitle ? null : sourceId;
+  const revision = historyIndex;
   setSaveStatus('saving');
-  const title = document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
+  const title = copyTitle || document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
   let thumb = null;
   try { thumb = getCleanCanvasDataURL(0.4); } catch (_) { thumb = null; }
   try {
     const isCust = window.WORKSPACE_MODE === 'customer';
     const url = isCust
-      ? (activeProjectId ? `/api/customer/projects/${encodeURIComponent(activeProjectId)}` : '/api/customer/projects')
+      ? (saveId ? `/api/customer/projects/${encodeURIComponent(saveId)}` : '/api/customer/projects')
       : '/api/projects';
-    const method = (isCust && activeProjectId) ? 'PUT' : 'POST';
+    const method = (isCust && saveId) ? 'PUT' : 'POST';
     const res = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: activeProjectId,
+        id: saveId,
         title,
         product: title,
         container: document.getElementById('bottomCanvasDimsLabel')?.textContent || '1536 × 512 px',
@@ -4752,12 +4765,20 @@ async function saveCurrentProject() {
     });
     const d = await res.json();
     if (!d.success && !d.ok) throw new Error(d.error || 'Save failed');
-    activeProjectId = (d.project && d.project.id) || activeProjectId;
+    const nextId = d.project?.id || d.id;
+    if (sourceId !== activeProjectId || sourceDoc !== canvaCanvas._activeDocId) {
+      showToast('Saved the previous document. The current project is unchanged.', 'info');
+      return false;
+    }
+    if (copyTitle && (!nextId || nextId === sourceId)) throw Error('Could not verify the new project ID.');
+    activeProjectId = nextId || sourceId;
+    if (copyTitle) document.getElementById('canvaDocTitleInput').value = copyTitle;
     window.activeProjectId = activeProjectId;
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    setSaveStatus('saved', hm);
-    showToast('Project saved cleanly', 'success');
+    setSaveStatus(revision === historyIndex ? 'saved' : 'unsaved', hm);
+    showToast(copyTitle ? 'Working in a new copy' : 'Project saved cleanly', 'success');
+    return true;
   } catch (e) {
     setSaveStatus('unsaved');
     showToast(`Save error: ${e.message}`, 'error');

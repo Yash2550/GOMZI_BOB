@@ -6,11 +6,12 @@
   let worker, job = 0;
   function message(text) { el('psStatus').textContent = text; }
   function busy(value) {
-    for (const id of ['psImport', 'psSave', 'psChoose', 'psSeparate', 'psStart', 'psResume']) el(id).disabled = value;
+    for (const id of ['psImport', 'psSave', 'psTypeDrafts', 'psChoose', 'psSeparate', 'psStart', 'psResume']) el(id).disabled = value;
   }
   async function show() {
     if (panel.open) return;
     message('');
+    el('psTypeDrafts').checked = false;
     el('psLocal').hidden = el('psDesktop').hidden = true;
     panel.showModal();
     if (window.WORKSPACE_MODE === 'customer') return;
@@ -50,6 +51,9 @@
         width * height > 16000000 || count > 150 || width * height * (count + 1) > 32000000) {
       throw Error('This layered export exceeds the browser memory budget. Use a smaller copy or PNG export.');
     }
+    const types = el('psTypeDrafts').checked ? window.getStudioTypeDrafts(canvas) : [];
+    if (el('psTypeDrafts').checked && !types.length) throw Error('Choose lines in Check label before export.');
+    if (count + types.length > 150) throw Error('Select fewer lines. The maximum is 150 layers.');
     const layers = [];
     const surface = new OffscreenCanvas(width, height);
     const ctx = surface.getContext('2d');
@@ -72,12 +76,12 @@
         add(item.name || item.type + ' ' + (layers.length + 1));
       }
     } finally { canvas.skipOffscreen = oldSkip; }
-    return { width, height, layers };
+    return { width, height, layers, types };
   }
 
   function convert(payload) {
     return new Promise((resolve, reject) => {
-      const w = worker = new Worker('/static/js/photoshop_worker.js?v=1');
+      const w = worker = new Worker('/static/js/photoshop_worker.js?v=3');
       const timer = setTimeout(() => finish(null, 'Conversion timed out. Use a smaller copy.'), 45000);
       function finish(blob, error) {
         clearTimeout(timer);

@@ -71,7 +71,7 @@ self.onmessage = async ({ data }) => {
       self.postMessage(await preview(data.file, data.separate));
       return;
     }
-    const { width, height, layers } = data;
+    const { width, height, layers, types = [] } = data;
     checkSize(width, height);
     const merged = new OffscreenCanvas(width, height);
     const ctx = merged.getContext('2d');
@@ -82,8 +82,20 @@ self.onmessage = async ({ data }) => {
       bitmap.close();
       return { name, canvas };
     });
+    // Keep the original pixel composite intact until a designer reviews each draft.
+    for (const t of types) {
+      const fontSize = Math.max(4, t.height * 0.8);
+      const [r, g, b] = t.color.slice(1).match(/../g).map(v => parseInt(v, 16));
+      children.push({
+        name: 'Draft • ' + t.text.slice(0, 60), hidden: true,
+        text: {
+          text: t.text, transform: [1, 0, 0, 1, t.x, t.y + fontSize],
+          style: { font: {name: t.bold ? 'Arial-BoldMT' : 'ArialMT'}, fontSize, fillColor: {r, g, b} }
+        }
+      });
+    }
     const bytes = agPsd.writePsd({ width, height, canvas: merged, children },
-      { trimImageData: true, noBackground: true });
+      { trimImageData: true, noBackground: true, invalidateTextLayers: types.length > 0 });
     self.postMessage({ blob: new Blob([bytes], { type: 'image/vnd.adobe.photoshop' }) });
   } catch (e) {
     self.postMessage({ error: e.message || 'Photoshop conversion failed.' });

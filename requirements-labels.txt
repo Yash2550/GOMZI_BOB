@@ -1,0 +1,4 @@
+# Local CPU OCR used in Smart Edit. The second reader uses system Tesseract + eng.
+rapidocr-onnxruntime==1.4.4
+opencv-python>=4.9,<6
+numpy>=1.26,<3
