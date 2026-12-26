@@ -5656,6 +5656,72 @@ def api_v22_document_inspect():
         return jsonify({"success": False, "error": str(exc)}), 400
 
 
+@app.route("/api/inpaint/capabilities", methods=["GET"])
+def api_inpaint_capabilities():
+    """Honestly report installed content-aware inpainting engines."""
+    from reconstruction_engine.multi_mask_inpaint import available_engines
+    return jsonify({"success": True, "engines": available_engines()})
+
+
+@app.route("/api/inpaint/multi-mask", methods=["POST"])
+def api_inpaint_multi_mask():
+    """Run non-destructive multi-mask inpainting with strict pixel-lock verification."""
+    import base64
+    from reconstruction_engine.multi_mask_inpaint import repair_with_multi_mask
+
+    payload = request.get_json(silent=True) or {}
+    img_b64 = str(payload.get("image") or "")
+    target_b64 = str(payload.get("target_mask") or "")
+    if not img_b64 or not target_b64:
+        return jsonify({"success": False, "error": "image and target_mask are required."}), 400
+
+    def _decode(data_uri: str, flags: int):
+        raw_part = data_uri.split(",", 1)[1] if "," in data_uri else data_uri
+        buf = base64.b64decode(raw_part)
+        arr = np.frombuffer(buf, dtype=np.uint8)
+        return cv2.imdecode(arr, flags)
+
+    try:
+        img_bgr = _decode(img_b64, cv2.IMREAD_COLOR)
+        target_mask = _decode(target_b64, cv2.IMREAD_GRAYSCALE)
+        protect_mask = _decode(payload["protection_mask"], cv2.IMREAD_GRAYSCALE) if payload.get("protection_mask") else None
+        exclude_mask = _decode(payload["exclusion_mask"], cv2.IMREAD_GRAYSCALE) if payload.get("exclusion_mask") else None
+    except Exception:
+        return jsonify({"success": False, "error": "Invalid base64 image or mask payload."}), 400
+
+    if img_bgr is None or target_mask is None:
+        return jsonify({"success": False, "error": "Could not decode image or target_mask."}), 400
+
+    result = repair_with_multi_mask(
+        img_bgr,
+        target_mask,
+        protection_mask=protect_mask,
+        exclusion_mask=exclude_mask,
+        engine=str(payload.get("engine") or "auto"),
+        feather_px=int(payload.get("feather_px") or 0),
+        inpaint_radius=int(payload.get("inpaint_radius") or 3),
+    )
+    if not result.get("ok"):
+        return jsonify({
+            "success": False,
+            "error": result.get("error", "Multi-mask repair failed."),
+            "outside_changed_pixels": result.get("outside_changed_pixels", 0),
+        }), 422
+
+    ok_enc, png_buf = cv2.imencode(".png", result["result_bgr"])
+    if not ok_enc:
+        return jsonify({"success": False, "error": "Failed to encode result PNG."}), 500
+    out_b64 = "data:image/png;base64," + base64.b64encode(png_buf.tobytes()).decode("ascii")
+    return jsonify({
+        "success": True,
+        "result_data_url": out_b64,
+        "engine_used": result["engine_used"],
+        "available_engines": result["available_engines"],
+        "outside_changed_pixels": result["outside_changed_pixels"],
+        "warnings": result["warnings"],
+    })
+
+
 if __name__ == "__main__":
     use_reloader = os.getenv("FLASK_USE_RELOADER", "0") == "1"
     app.run(
