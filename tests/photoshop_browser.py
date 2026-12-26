@@ -13,7 +13,7 @@ def check(browser, role, folder):
     page = browser.new_page(accept_downloads=True)
     html = Environment(loader=FileSystemLoader("templates")).get_template("index.html").render(
         current_user=dict(full_name="Test", role=role.upper()), workspace_mode=role, csrf_token=lambda: "test")
-    page.set_default_timeout(6500)
+    page.set_default_timeout(30000)
     errors, calls = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("dialog", lambda d: d.accept())

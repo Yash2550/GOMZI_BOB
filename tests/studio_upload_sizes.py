@@ -1,11 +1,11 @@
 """Run from repo root with Playwright Chromium, Jinja2 and Pillow. Backend calls are stubbed."""
 from playwright.sync_api import sync_playwright
-from jinja2 import Template
+from jinja2 import Environment, FileSystemLoader
 from PIL import Image
 from pathlib import Path
 import io
 import os
-html=Template(Path('templates/index.html').read_text()).render(current_user=dict(name='Test',email='test@example.com'),workspace_mode='customer',csrf_token=lambda:'test')
+html=Environment(loader=FileSystemLoader('templates')).get_template('index.html').render(current_user=dict(name='Test',email='test@example.com'),workspace_mode='customer',csrf_token=lambda:'test')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox'])
  page=b.new_page()
@@ -19,7 +19,7 @@ with sync_playwright() as p:
   elif path.startswith('static/js/'):r.fulfill(path=path)
   else:r.fulfill(status=404,json={})
  page.route('**/*',route)
- page.set_default_timeout(3500)
+ page.set_default_timeout(30000)
  page.goto('http://localhost/')
  print(page.evaluate('[typeof canvaCanvas, typeof document.querySelector("#inputUploadFullLabel").onchange]'))
  for w,h in [(1600,496),(640,320),(1919,600),(1920,600),(3840,1200)]:

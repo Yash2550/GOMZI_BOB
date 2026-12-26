@@ -10,6 +10,8 @@
     dashboard:          { workspace: 'DASHBOARD',    toolbar: 'global_only',   shortcutScope: 'DASHBOARD',       supportsDocument: false, supportsCanvas: false },
     studio:             { workspace: 'DESIGN_STUDIO', toolbar: 'coreldraw_full', shortcutScope: 'DESIGN_STUDIO',  supportsDocument: true,  supportsCanvas: true  },
     'ai-generator':     { workspace: 'AI_GENERATOR',  toolbar: 'ai_controls',   shortcutScope: 'AI_GENERATOR',   supportsDocument: true,  supportsCanvas: true  },
+    // Photo Studio owns an independent bitmap and keeps Fabric controls suspended.
+    'photo-studio':     { workspace: 'PHOTO_STUDIO', toolbar: 'photo_controls', shortcutScope: 'PHOTO_STUDIO', supportsDocument: true, supportsCanvas: false },
     '3d-studio':        { workspace: 'THREE_D_STUDIO',toolbar: '3d_controls',   shortcutScope: 'THREE_D_STUDIO', supportsDocument: true,  supportsCanvas: true  },
     'my-designs':       { workspace: 'MY_DESIGNS',    toolbar: 'search_filter', shortcutScope: 'GLOBAL',         supportsDocument: false, supportsCanvas: false },
     templates:          { workspace: 'TEMPLATES',     toolbar: 'search_filter', shortcutScope: 'GLOBAL',         supportsDocument: false, supportsCanvas: false },

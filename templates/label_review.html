@@ -1,0 +1,25 @@
+<dialog id="labelReview" aria-labelledby="lrTitle">
+  <div class="lrRow"><strong id="lrTitle">Check label</strong><button type="button" id="lrClose" class="btn-outline-clean">Close</button></div>
+  <p id="lrCount" role="status"></p>
+  <div class="lrRow"><input type="search" id="lrSearch" class="studio-input" placeholder="Find text or a value" aria-label="Filter text">
+    <label><input id="lrFlag" type="checkbox"> Flagged only</label></div>
+  <div class="lrPanels">
+    <div id="lrLines" aria-label="Detected text"></div>
+    <div id="lrDetail">
+      <div id="lrCrop"><canvas id="lrPreview" aria-label="Original artwork detail"></canvas></div>
+      <b id="lrReason"></b>
+      <label>Original reading<textarea rows="2" id="lrPrimary" readonly></textarea></label>
+      <label>Second reading<textarea rows="2" id="lrOther" readonly></textarea></label>
+      <button type="button" id="lrUse" class="btn-outline-clean">Copy second reading into draft</button>
+      <label>Draft for review<textarea rows="3" maxlength="1000" id="lrDraft"></textarea></label>
+      <div class="lrRow"><label><input type="checkbox" id="lrInclude"> Include in Type drafts</label>
+        <button type="button" id="lrEdit" class="btn-soft-lime">Preview edit</button></div>
+    </div>
+  </div>
+  <p>Check numbers against approved copy. Drafts do not alter the artwork. Drafts are temporary. Export before undo, re-scan or reload. Finish repairs in Smart Edit or Photoshop.</p>
+  <div class="lrRow"><button type="button" id="lrRead" class="btn-outline-clean">Read text again</button>
+    <button type="button" id="lrVariant" class="btn-outline-clean">New label from copy</button>
+    <button type="button" id="lrMake" class="btn-soft-lime">Make Photoshop layers</button></div>
+</dialog>
+<link rel="stylesheet" href="/static/css/label_review.css?v=1">
+<script defer src="/static/js/label_review.js?v=1"></script>

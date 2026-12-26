@@ -13,7 +13,8 @@ let isVoiceRecording = false;
 let pendingAiEditResult = null;
 
 async function initAiStudioEngine() {
-  await loadAiProviderCatalog();
+  // The provider configuration endpoint is restricted to the admin workspace.
+  if (window.WORKSPACE_MODE !== 'customer') await loadAiProviderCatalog();
   initAiModeSelectors();
   initWebSpeechEngine();
   initPromptAttachments();

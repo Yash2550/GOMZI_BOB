@@ -10,7 +10,9 @@
       <p style="margin:6px 0">Creates a full-size copy in the same folder. Choose a private folder. Large PSBs need extra disk space. Photoshop processes the copy on this PC.</p>
     </div>
     <button id="psSave" type="button" class="btn-soft-lime">Download layered PSD</button>
-    <span>Each visible Studio object becomes a pixel layer. Text and groups are rasterized. Keep the Studio project for editable text.</span>
+    <span>Visible artwork exports as pixel layers. Keep the Studio project for editable originals.</span>
+    <label><input type="checkbox" id="psTypeDrafts"> Include selected OCR drafts as hidden Type layers</label>
+    <span>Review font, fit and position in Photoshop. The original lettering remains underneath.</span>
     <button id="psImport" type="button" class="btn-outline-clean">Add Photoshop file</button>
     <label><input type="checkbox" id="psSeparate"> Import separate pixel layers (simple PSD / PSB)</label>
     <input id="psFile" type="file" accept=".psd,.psb,.png" hidden>
@@ -22,5 +24,5 @@
     <div id="psStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
   </div>
 </dialog>
-<script defer src="/static/js/photoshop_studio.js?v=2"></script>
+<script defer src="/static/js/photoshop_studio.js?v=4"></script>
 {% include 'photoshop_workspace.html' %}

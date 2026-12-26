@@ -1,0 +1,87 @@
+<section class="app-view" id="viewPhotoStudio" aria-labelledby="photoTitle">
+  <header class="ph-modebar">
+    <h1 id="photoTitle">Photo Studio</h1>
+    <div class="ph-row" role="group" aria-label="Photo editing mode">
+      <button id="photoNativeMode" type="button" aria-pressed="true">Native editor</button>
+      <button id="photoBasicMode" type="button" aria-pressed="false">Basic editor</button>
+      <button id="photoExternal" type="button">Photopea ↗</button>
+    </div>
+  </header>
+  <div id="photoNative" class="ph-native">
+    <div class="ph-native-actions ph-row">
+      <button id="photoNativeCurrent" type="button" disabled>Open current design</button>
+      <button id="photoNativeLayer" type="button" disabled>Add snapshot as layer</button>
+      <button id="photoNativeOcr" type="button" disabled>Review snapshot with OCR</button>
+      <button id="photoNativeProject" type="button" disabled>Download editable snapshot</button>
+      <span id="photoNativeStatus" role="status">Loading native editor…</span>
+    </div>
+    <iframe id="photoNativeFrame" title="GOMZI native photo editor" data-src="/static/photo_editor.html?v=1" referrerpolicy="same-origin"></iframe>
+  </div>
+  <div class="ph-shell" id="photoBasic" hidden>
+    <header class="ph-head">
+      <div><h2>Basic photo editor</h2><p id="photoFileName">Prepare an image for your label</p></div>
+      <div class="ph-row">
+        <input id="photoFile" type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif,.tif,.tiff,.heic,.heif,.psd,.psb">
+        <button id="photoOpen" type="button">Open image</button>
+        <button id="photoPng" class="ph-primary" type="button" data-loaded disabled>Download PNG</button>
+      </div>
+    </header>
+    <div class="ph-layout">
+      <div class="ph-work">
+        <div class="ph-row ph-tools">
+          <button type="button" id="photoUndo" disabled>Undo</button>
+          <button type="button" id="photoRedo" disabled>Redo</button>
+          <button type="button" id="photoCompare" aria-pressed="false" data-loaded disabled>Original</button>
+          <div class="ph-row ph-zoom">
+            <button type="button" id="photoLess" aria-label="Zoom out" data-loaded disabled>−</button>
+            <button type="button" id="photoFit" title="Fit image" data-loaded disabled>Fit</button>
+            <button type="button" id="photoMore" aria-label="Zoom in" data-loaded disabled>+</button>
+          </div>
+        </div>
+        <div id="photoStage" tabindex="0" aria-label="Photo preview and file drop area">
+          <div id="photoWelcome">
+            <svg width="72" height="60" viewBox="0 0 72 60" fill="none" aria-hidden="true">
+              <rect x="5" y="12" width="49" height="39" rx="7" transform="rotate(-10 5 12)" fill="#e5f1c7" stroke="#93a66d"/>
+              <rect x="16" y="12" width="49" height="39" rx="7" fill="#fff" stroke="#557043" stroke-width="1.6"/>
+              <path d="m21 43 11-12 8 8 8-10 12 14" stroke="#557043" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="31" cy="23" r="4" fill="#9ebf5c"/>
+              <circle cx="60" cy="13" r="11" fill="#334c27"/><path d="M55 13h10m-5-5v10" stroke="white" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <h2>Drop an image here</h2>
+            <p>JPG, PNG, WebP, TIFF or a Photoshop preview</p>
+            <button type="button" id="photoPick" class="ph-primary">Choose a file</button>
+            <button type="button" id="photoCurrent">Use current design</button>
+          </div>
+          <canvas id="photoCanvas" hidden aria-label="Edited photo"></canvas>
+        </div>
+        <div class="ph-status"><span id="photoStatus" role="status">Your original file stays unchanged.</span><span id="photoSize"></span></div>
+      </div>
+      <aside class="ph-side" aria-label="Photo tools">
+        <div class="ph-block">
+          <div class="ph-row"><h2>Adjustments</h2><button id="photoReset" type="button" disabled>Reset all</button></div>
+          {% for key, label in [('brightness','Brightness'),('contrast','Contrast'),('saturation','Saturation')] %}
+          <label class="ph-slider">{{ label }} <output for="ph-{{ key }}">0</output>
+            <input type="range" id="ph-{{ key }}" data-setting="{{ key }}" min="-100" max="100" value="0" data-loaded disabled>
+          </label>
+          {% endfor %}
+        </div>
+        <div class="ph-block">
+          <h2>Transform</h2>
+          <div class="ph-pair"><button id="photoRotate" type="button" data-loaded disabled>Rotate 90°</button>
+          <button id="photoFlip" type="button" data-loaded disabled>Flip horizontal</button></div>
+          <div class="ph-pair"><select id="photoRatio" aria-label="Center crop aspect ratio" data-loaded disabled>
+            <option value="3">3:1 Label</option><option value="1">1:1 Square</option><option value="0.8">4:5 Portrait</option>
+            <option value="1.777777778">16:9 Wide</option><option value="0.666666667">2:3 Pouch</option><option value="0.636363636">7:11 Sachet</option>
+          </select><button id="photoCrop" type="button" data-loaded disabled>Center crop</button></div>
+        </div>
+        <div class="ph-block ph-actions">
+          <h2>Label tools</h2>
+          <button type="button" id="photoOcr" data-loaded disabled>Edit text with OCR</button>
+          <button type="button" id="photoLayer" data-loaded disabled>Add to design as layer</button>
+          <button type="button" id="photoPs" class="ph-muted" hidden>Open local PSD in Photoshop</button>
+          <p>OCR opens a new label in Design Studio. Add a layer to keep your current layout.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
