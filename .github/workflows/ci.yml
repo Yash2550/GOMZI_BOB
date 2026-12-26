@@ -2,13 +2,17 @@ name: GOMZI BOB PRO CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main, develop, feature/native-photo-studio-validation ]
   pull_request:
     branches: [ main, develop ]
+
+permissions:
+  contents: read
 
 jobs:
   pytest-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,9 +21,45 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer
       - name: Run unit & integration regression suite (no paid external API calls)
         env:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
         run: |
           pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v
+
+  studio-verification:
+    if: github.ref == 'refs/heads/feature/native-photo-studio-validation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Studio test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer playwright
+          python -m playwright install --with-deps chromium
+      - name: Python label and bridge tests
+        run: |
+          python -m unittest discover -s tests -p 'test_label_review.py' -v
+          python -m unittest discover -s tests -p 'test_photoshop_bridge.py' -v
+      - name: JavaScript worker and Photoshop contract
+        if: always()
+        run: |
+          node tests/photoshop_jsx.cjs
+          node tests/native_photo_inpaint.cjs
+      - name: Browser regression tests
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: |
+          CHROMIUM=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
+          export CHROMIUM CHROMIUM_PATH="$CHROMIUM"
+          python tests/native_photo_studio_browser.py
+          python tests/photo_studio_browser.py
+          python tests/label_review_browser.py
+          python tests/photoshop_browser.py
+          python tests/studio_upload_sizes.py
