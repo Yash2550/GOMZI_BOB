@@ -8,6 +8,7 @@ import sys
 import fitz  # PyMuPDF
 from lxml import etree
 from PIL import Image
+import pytest
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -144,3 +145,15 @@ def test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset():
     has_poly_teal = any(g > 130 and b > 100 and r < 50 for (r, g, b) in colors)
     assert has_blue_stop, "4-stop gradient 3rd stop (#0000ff) missing in PDF!"
     assert has_poly_teal, "Polygon (#00aa88) missing in PDF!"
+    # Verify the managed image's actual rendered position, not merely the resource list.
+    image_center = arr.getpixel((round(pix.width * 266 / 300), round(pix.height * 26 / 150)))
+    assert image_center[0] > 150 and image_center[1] < 100 and image_center[2] < 100
+
+
+def test_pdf_missing_managed_asset_fails_instead_of_silently_dropping_artwork():
+    scene = {"width": 100, "height": 100, "objects": [
+        {"type": "image", "left": 0, "top": 0, "width": 20, "height": 20,
+         "src": "/static/cdr_assets/missing-gomzi-test-fixture.png"}
+    ]}
+    with pytest.raises(ValueError, match="image asset could not be resolved"):
+        build_vector_pdf_from_fabric(scene)

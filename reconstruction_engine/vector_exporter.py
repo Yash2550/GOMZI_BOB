@@ -712,19 +712,23 @@ def build_vector_pdf_from_fabric(
 
             src = str(obj.get("src") or "")
             resolved = resolve_image_asset(src)
-            if resolved:
+            if not resolved:
+                raise ValueError("PDF export stopped: an image asset could not be resolved.")
+            try:
+                raw, _, _ = resolved
+                reader = ImageReader(io.BytesIO(raw))
+                image_w, image_h = reader.getSize()
+                w = float(obj.get("width") or image_w)
+                h = float(obj.get("height") or image_h)
+                c.saveState()
                 try:
-                    raw, _, _ = resolved
-                    with Image.open(io.BytesIO(raw)) as pim:
-                        w = float(obj.get("width", pim.width) or pim.width)
-                        h = float(obj.get("height", pim.height) or pim.height)
-                        c.saveState()
-                        c.translate(0, h)
-                        c.scale(1, -1)
-                        c.drawImage(ImageReader(io.BytesIO(raw)), 0, 0, width=w, height=h, mask="auto")
-                        c.restoreState()
-                except Exception:
-                    pass
+                    c.translate(0, h)
+                    c.scale(1, -1)
+                    c.drawImage(reader, 0, 0, width=w, height=h, mask="auto")
+                finally:
+                    c.restoreState()
+            except Exception as exc:
+                raise ValueError("PDF export stopped: an image could not be embedded.") from exc
 
         c.restoreState()
 
