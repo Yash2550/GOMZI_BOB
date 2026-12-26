@@ -22,7 +22,7 @@ def run(browser, role, folder):
         path = r.request.url.split('?')[0].removeprefix('http://localhost/')
         if path.startswith('design-studio'):
             return r.fulfill(body=html,content_type='text/html')
-        if path.startswith(('static/js/', 'static/css/')) and Path(path).is_file():
+        if (path == 'static/photo_editor.html' or path.startswith(('static/js/', 'static/css/'))) and Path(path).is_file():
             return r.fulfill(path=path)
         if path=='api/ai/providers':
             return r.fulfill(json=dict(success=True,providers=[]))
@@ -49,10 +49,14 @@ def run(browser, role, folder):
         assert page.is_visible('#viewPhotoStudio')
         assert page.is_hidden('#proMenuBar')
     enter()
+    assert page.is_visible('#photoNativeFrame')
+    page.click('#photoBasicMode')
     assert page.is_visible('#photoPick')
     page.evaluate("switchMainView('missing-view')")
     assert page.is_visible('#viewPhotoStudio')
     page.reload()
+    page.wait_for_selector('#photoNativeMode')
+    page.click('#photoBasicMode')
     page.wait_for_selector('#photoPick')
     if role == 'admin':
         page.wait_for_selector('#photoPs')

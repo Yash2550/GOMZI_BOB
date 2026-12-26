@@ -1,7 +1,25 @@
 <section class="app-view" id="viewPhotoStudio" aria-labelledby="photoTitle">
-  <div class="ph-shell">
+  <header class="ph-modebar">
+    <h1 id="photoTitle">Photo Studio</h1>
+    <div class="ph-row" role="group" aria-label="Photo editing mode">
+      <button id="photoNativeMode" type="button" aria-pressed="true">Native editor</button>
+      <button id="photoBasicMode" type="button" aria-pressed="false">Basic editor</button>
+      <button id="photoExternal" type="button">Photopea ↗</button>
+    </div>
+  </header>
+  <div id="photoNative" class="ph-native">
+    <div class="ph-native-actions ph-row">
+      <button id="photoNativeCurrent" type="button" disabled>Open current design</button>
+      <button id="photoNativeLayer" type="button" disabled>Add snapshot as layer</button>
+      <button id="photoNativeOcr" type="button" disabled>Review snapshot with OCR</button>
+      <button id="photoNativeProject" type="button" disabled>Download editable snapshot</button>
+      <span id="photoNativeStatus" role="status">Loading native editor…</span>
+    </div>
+    <iframe id="photoNativeFrame" title="GOMZI native photo editor" data-src="/static/photo_editor.html?v=1" referrerpolicy="same-origin"></iframe>
+  </div>
+  <div class="ph-shell" id="photoBasic" hidden>
     <header class="ph-head">
-      <div><h1 id="photoTitle">Photo Studio</h1><p id="photoFileName">Prepare an image for your label</p></div>
+      <div><h2>Basic photo editor</h2><p id="photoFileName">Prepare an image for your label</p></div>
       <div class="ph-row">
         <input id="photoFile" type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif,.tif,.tiff,.heic,.heif,.psd,.psb">
         <button id="photoOpen" type="button">Open image</button>
