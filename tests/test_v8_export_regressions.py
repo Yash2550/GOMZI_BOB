@@ -20,14 +20,17 @@ from reconstruction_engine.vector_exporter import (
 )
 
 
-def _ensure_static_cdr_asset() -> str:
-    rel = "static/cdr_assets/v8_test_fixture/test_badge.png"
-    abs_p = os.path.join(ROOT_DIR, rel)
-    os.makedirs(os.path.dirname(abs_p), exist_ok=True)
-    if not os.path.isfile(abs_p):
-        im = Image.new("RGB", (32, 32), (220, 40, 40))
-        im.save(abs_p, format="PNG")
-    return "/" + rel
+def _ensure_static_cdr_asset(tmp_path, monkeypatch) -> str:
+    # Git checkouts can contain a Git LFS pointer at the tracked sample PNG path.
+    # Generate an actual PNG in an isolated static root instead of trusting or
+    # overwriting that checkout file. Exercise the real asset resolver.
+    from reconstruction_engine import asset_resolver
+    static_root = tmp_path / "static"
+    path = static_root / "cdr_assets" / "v8_test_fixture" / "test_badge.png"
+    path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 32), (220, 40, 40)).save(path, format="PNG")
+    monkeypatch.setattr(asset_resolver, "_STATIC_DIR", str(static_root))
+    return "/static/cdr_assets/v8_test_fixture/test_badge.png"
 
 
 def test_v8_zero_opacity_hidden_in_svg_and_pdf():
@@ -72,8 +75,8 @@ def test_v8_svg_preserves_exact_z_order_across_layers():
     assert 0 < idx_rect1 < idx_txt < idx_rect2, "SVG layer grouping broke original z-order!"
 
 
-def test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset():
-    asset_url = _ensure_static_cdr_asset()
+def test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset(tmp_path, monkeypatch):
+    asset_url = _ensure_static_cdr_asset(tmp_path, monkeypatch)
     scene = {
         "width": 300,
         "height": 150,
