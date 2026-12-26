@@ -29,7 +29,7 @@ def run(browser, role):
             return route.fulfill(body=html, content_type='text/html')
         if path.startswith(('static/js/', 'static/css/')) and Path(path).is_file():
             return route.fulfill(path=path)
-        if method == 'GET' and path in ('api/projects/old', 'api/projects/new'):
+        if method == 'GET' and path in ('api/projects/old', 'api/projects/new', 'api/customer/projects/old', 'api/customer/projects/new'):
             pid = path.rsplit('/',1)[1]
             loads.append(pid)
             return route.fulfill(json=dict(project=projects[pid]))
@@ -57,7 +57,7 @@ def run(browser, role):
         if held: break
         page.wait_for_timeout(50)
     assert held
-    page.evaluate("() => canvaCanvas.add(new fabric.Rect({name:'Late edit',left:70,width:4,height:4}))")
+    page.evaluate("() => {canvaCanvas.add(new fabric.Rect({name:'Late edit',left:70,width:4,height:4}));}")
     assert page.evaluate("historyIndex===39")
     route,payload=held.pop()
     assert not any(o.get('name')=='Late edit' for o in payload['canvas_json']['objects'])
@@ -74,7 +74,7 @@ def run(browser, role):
     page.reload()
     page.wait_for_function("activeProjectId==='new' && !isHistoryLocked && canvaCanvas.getObjects().some(o=>o.name==='Late edit')")
     assert loads[-1]=='new'
-    page.evaluate("() => canvaCanvas.add(new fabric.Rect({name:'Copy only',width:4,height:4}))")
+    page.evaluate("() => {canvaCanvas.add(new fabric.Rect({name:'Copy only',width:4,height:4}));}")
     assert page.evaluate("saveCurrentProject()") is True
     assert projects['old']==original
     assert saves[-1]['id']=='new'
