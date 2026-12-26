@@ -8,11 +8,13 @@
   if (window.GomziPhotoStudio) return;
 
   const EDITOR_URL = '/static/photo_editor.html';
+  const PHOTOPEA_ORIGIN = 'https://www.photopea.com';
   const ORIGIN = window.location.origin;
   const VIEW = 'photo-studio';
   const LOAD_TIMEOUT = 30000;
 
-  let view, holder, frame, statusEl, cover, coverText, retryBtn;
+  let view, holder, frame, statusEl, cover, coverText, retryBtn, engineSel;
+  let engine = 'native';     // 'native' (default) | 'photopea' (optional fallback)
   let ready = null;          // promise: editor has started
   let readyResolve = null;
   let busy = false, touched = false, docName = 'label', docId = null;
@@ -44,6 +46,10 @@
     view.innerHTML = `
       <div class="gps-bar">
         <span class="gps-title">Photo Studio</span>
+        <select class="gps-engine" aria-label="Editor engine" style="font:600 12px Inter,system-ui,sans-serif;color:#263321;background:#F3F7EB;border:1px solid #CFD6C4;border-radius:8px;padding:6px 8px">
+          <option value="native" selected>GOMZI Photo (Default)</option>
+          <option value="photopea">Photopea (Fallback)</option>
+        </select>
         <span class="gps-status" role="status">Starting…</span>
         <button type="button" data-act="load">Load current label</button>
         <button type="button" data-act="open">Open image / PSD</button>
@@ -61,7 +67,14 @@
     cover = view.querySelector('.gps-cover');
     coverText = view.querySelector('.gps-cover-text');
     retryBtn = view.querySelector('[data-act="retry"]');
+    engineSel = view.querySelector('.gps-engine');
     const input = view.querySelector('input[type=file]');
+
+    engineSel.addEventListener('change', () => {
+      engine = engineSel.value === 'photopea' ? 'photopea' : 'native';
+      stop();
+      start().then(() => { if (studioHasArtwork()) loadLabel(); }).catch(() => {});
+    });
 
     const actions = {
       load: () => loadLabel(),
@@ -118,11 +131,20 @@
     if (ready) return ready;
     cover.hidden = false;
     retryBtn.hidden = true;
-    coverText.textContent = 'Opening GOMZI Photo Editor…';
+    coverText.textContent = engine === 'photopea' ? 'Opening Photopea fallback…' : 'Opening GOMZI Photo Editor…';
     say('Starting…');
     frame = document.createElement('iframe');
-    frame.title = 'GOMZI Photo Editor';
+    frame.title = engine === 'photopea' ? 'Photopea editor (fallback)' : 'GOMZI Photo Editor';
     frame.allow = 'clipboard-read; clipboard-write; fullscreen; local-fonts';
+    if (engine === 'photopea') {
+      const config = { environment: { lang: 'en', customIO: { save: 'app.echoToOE("gomzi:save");' } } };
+      frame.src = PHOTOPEA_ORIGIN + '#' + encodeURIComponent(JSON.stringify(config));
+      holder.prepend(frame);
+      ready = new Promise((resolve) => {
+        frame.addEventListener('load', () => { cover.hidden = true; say('Photopea fallback ready'); resolve(); }, { once: true });
+      });
+      return ready;
+    }
     frame.src = EDITOR_URL;
     holder.prepend(frame);
     ready = new Promise((resolve, reject) => {
