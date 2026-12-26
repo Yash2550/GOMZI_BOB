@@ -2,3 +2,6 @@
 rapidocr-onnxruntime==1.4.4
 opencv-python>=4.9,<6
 numpy>=1.26,<3
+
+# Visual fidelity SSIM must be available in production and CI.
+scikit-image>=0.22

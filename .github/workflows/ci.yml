@@ -21,12 +21,41 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy scikit-image opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer
       - name: Run unit & integration regression suite (no paid external API calls)
         env:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
         run: |
           pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v
+
+      - name: Diagnose PDF embedding if regression fails
+        if: failure()
+        run: |
+          python - <<'PY'
+          import importlib.util
+          import traceback
+          import fitz
+          import reportlab
+          from reconstruction_engine import vector_exporter as ve
+          print("ReportLab", reportlab.Version, "PyMuPDF", fitz.__version__)
+          def trace(fn, label):
+              def wrapped(*a, **kw):
+                  try:
+                      result = fn(*a, **kw)
+                      print(label, "OK")
+                      return result
+                  except Exception:
+                      print(label, "FAILED")
+                      traceback.print_exc()
+                      raise
+              return wrapped
+          ve.ImageReader = trace(ve.ImageReader, "ImageReader")
+          ve.rl_canvas.Canvas.drawImage = trace(ve.rl_canvas.Canvas.drawImage, "drawImage")
+          spec = importlib.util.spec_from_file_location("pdf_regression", "tests/test_v8_export_regressions.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          module.test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset()
+          PY
 
   studio-verification:
     if: github.ref == 'refs/heads/feature/native-photo-studio-validation'
@@ -40,7 +69,7 @@ jobs:
       - name: Install Studio test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer playwright
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy scikit-image opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests==2.31.0 Flask-Limiter argon2-cffi email-validator Authlib pillow-heif vtracer playwright
           python -m playwright install --with-deps chromium
       - name: Python label and bridge tests
         run: |

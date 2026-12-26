@@ -38,14 +38,18 @@ def test_gitignore_and_env_example_and_no_hardcoded_key():
         assert "sk-proj-" not in txt, f"Hardcoded OpenAI key found in {rel}!"
 
 
-def test_provider_status_masks_openai_key_and_exposes_v11_models():
+def test_provider_status_masks_openai_key_and_exposes_v11_models(monkeypatch):
+    # Catalog and masking are local behavior; never depend on a real credential or .env.
+    monkeypatch.setattr(ai_provider_service, "load_dotenv", lambda **kwargs: None)
+    fake_key = "not-a-real-key-catalog-fixture-0000"
+    monkeypatch.setenv("OPENAI_API_KEY", fake_key)
     providers = ai_provider_service.get_provider_status()
     oa = next((p for p in providers if p["id"] == "openai"), None)
     assert oa is not None
     assert oa["is_configured"] is True
     masked = oa.get("masked_key") or ""
     assert masked != "" and ("•" in masked or "..." in masked)
-    assert len(masked) < 24  # never exposes full key
+    assert len(masked) < 24 and fake_key not in masked  # never exposes full key
     model_ids = {m["id"] for m in oa["models"]}
     assert {"gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-6.2-sol", "gpt-6.3-astra"}.issubset(model_ids)
 
