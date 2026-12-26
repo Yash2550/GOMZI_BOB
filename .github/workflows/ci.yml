@@ -54,7 +54,9 @@ jobs:
           spec = importlib.util.spec_from_file_location("pdf_regression", "tests/test_v8_export_regressions.py")
           module = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(module)
-          module.test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset()
+          import tempfile, pathlib, pytest
+          with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch:
+              module.test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset(pathlib.Path(tmp), patch)
           PY
 
   studio-verification:
@@ -92,3 +94,4 @@ jobs:
           python tests/label_review_browser.py
           python tests/photoshop_browser.py
           python tests/studio_upload_sizes.py
+          python tests/studio_save_regression_browser.py

@@ -38,3 +38,9 @@ class ReviewTest(unittest.TestCase):
         self.assertIn('Check spacing', label_review.reasons(dict(text='ColdWater')))
         self.assertIn('Verify against approved copy', label_review.reasons(dict(text='ALLERGEN')))
         self.assertEqual(label_review.reasons(dict(text='Chocolate', conf=.95)), [])
+
+    def test_numeric_spacing_never_masks_a_value_disagreement(self):
+        flags = label_review.reasons(dict(text="1 5 g", conf=.98), "15 g")
+        self.assertIn("Readers disagree on a number", flags)
+        self.assertNotIn("Spacing differs", flags)
+        self.assertIn("Spacing differs", label_review.reasons(dict(text="15g", conf=.98), "15 g"))

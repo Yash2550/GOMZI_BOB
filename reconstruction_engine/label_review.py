@@ -19,10 +19,10 @@ def reasons(block, alternative=""):
     if re.search(r"warn|caution|ingredi|allerg|serving|fssai|dosage|manufactur", text, re.I):
         flags.append("Verify against approved copy")
     if alternative and alternative != text:
-        if re.sub(r"\s", "", text) == re.sub(r"\s", "", alternative):
-            flags.append("Spacing differs")
-        elif re.findall(r"\d+(?:[.,]\d+)?", text) != re.findall(r"\d+(?:[.,]\d+)?", alternative):
+        if re.findall(r"\d+(?:[.,]\d+)?", text) != re.findall(r"\d+(?:[.,]\d+)?", alternative):
             flags.append("Readers disagree on a number")
+        elif re.sub(r"\s", "", text) == re.sub(r"\s", "", alternative):
+            flags.append("Spacing differs")
         else:
             flags.append("Readers disagree")
     return flags

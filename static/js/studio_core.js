@@ -10,6 +10,9 @@ let hasUnsavedChanges = false;
 let lastSavedTimestamp = null;
 let canvasHistory = [];
 let historyIndex = -1;
+// Monotonic revision: the bounded undo index stops advancing at 39.
+let canvasSaveRevision = 0;
+let saveInFlight = false;
 let isHistoryLocked = false;
 let isBleedGuideVisible = false;
 let isSnapEnabled = true;
@@ -1278,6 +1281,7 @@ function pushCanvasHistory() {
   canvasHistory.push(jsonStr);
   if (canvasHistory.length > 40) { canvasHistory.shift(); }
   historyIndex = canvasHistory.length - 1;
+  canvasSaveRevision++;
   updateUndoRedoBtnState();
 }
 
@@ -1297,12 +1301,14 @@ function redoCanvas() {
 
 function loadHistoryIndex(idx) {
   if (!canvaCanvas || !canvasHistory[idx]) return;
+  canvasSaveRevision++;
   isHistoryLocked = true;
   canvaCanvas.loadFromJSON(canvasHistory[idx], () => {
     // Strip any transient draft objects if captured
     canvaCanvas.getObjects().filter(o => o.isTempInlineEdit || o.isTempInlineMask).forEach(o => canvaCanvas.remove(o));
     isHistoryLocked = false;
     window._activeLabelDocRev = (window._activeLabelDocRev || 0) + 1;
+    setSaveStatus('unsaved');
     canvaCanvas.renderAll();
     refreshLayersList();
     updateUndoRedoBtnState();
@@ -4760,11 +4766,12 @@ function getCleanCanvasDataURL(multiplier = 1) {
 }
 
 async function saveCurrentProject(options = {}) {
-  if (!canvaCanvas) return;
+  if (!canvaCanvas || isHistoryLocked || saveInFlight) return false;
+  saveInFlight = true;
   const copyTitle = options?.copyTitle;
   const sourceId = activeProjectId, sourceDoc = canvaCanvas._activeDocId;
   const saveId = copyTitle ? null : sourceId;
-  const revision = historyIndex;
+  const revision = canvasSaveRevision;
   setSaveStatus('saving');
   const title = copyTitle || document.getElementById('canvaDocTitleInput')?.value || 'GOMZI Whey Protein 1kg';
   let thumb = null;
@@ -4808,15 +4815,25 @@ async function saveCurrentProject(options = {}) {
     if (copyTitle && (!nextId || nextId === sourceId)) throw Error('Could not verify the new project ID.');
     activeProjectId = nextId || sourceId;
     if (copyTitle) document.getElementById('canvaDocTitleInput').value = copyTitle;
-    window.activeProjectId = activeProjectId;
+    window.activeProjectId = window.INITIAL_PROJECT_ID = activeProjectId;
+    if (activeProjectId) {
+      const url = new URL(location.href);
+      url.searchParams.set('project_id', String(activeProjectId));
+      history.replaceState(history.state, '', url);
+    }
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    setSaveStatus(revision === historyIndex ? 'saved' : 'unsaved', hm);
-    showToast(copyTitle ? 'Working in a new copy' : 'Project saved cleanly', 'success');
+    const unchanged = revision === canvasSaveRevision;
+    setSaveStatus(unchanged ? 'saved' : 'unsaved', hm);
+    showToast(!unchanged ? 'Saved an earlier revision. Save again to keep your latest edits.' :
+      copyTitle ? 'Working in a new copy' : 'Project saved cleanly', unchanged ? 'success' : 'info');
     return true;
   } catch (e) {
     setSaveStatus('unsaved');
     showToast(`Save error: ${e.message}`, 'error');
+    return false;
+  } finally {
+    saveInFlight = false;
   }
 }
 
