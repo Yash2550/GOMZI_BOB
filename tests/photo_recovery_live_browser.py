@@ -2,7 +2,7 @@
 Set PHOTO_PSD and PHOTO_PDF to optional user fixtures; no private files committed.
 """
 import io
-import re
+import hashlib
 import os
 import tempfile
 import threading
@@ -18,7 +18,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["DATABASE_URL"]="sqlite:///"+tmp+"/test.db"
         os.environ["SECRET_KEY"]="test-only-photo-recovery-session"
+        os.environ["WERKZEUG_RUN_MAIN"]="false"
+        os.environ["CDR_TEMPLATE_DIR"]=tmp
         from app import app
+        from models import User
         server=make_server("127.0.0.1",0,app,threaded=True)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         url=f"http://127.0.0.1:{server.server_port}"
@@ -29,11 +32,15 @@ def main():
                     page=browser.new_page(viewport={"width":1920,"height":1080},accept_downloads=True)
                     page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
                     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-                    login_page=page.request.get(url+"/login")
-                    csrf=re.search(r'name="csrf-token" content="([^"]+)"',login_page.text()).group(1)
-                    identifier,password=("admin@123","admin123") if role=="SUPER_ADMIN" else ("customer@gomzi.local","customer123")
-                    login=page.request.post(url+"/api/auth/login",data={"identifier":identifier,"password":password},headers={"X-CSRFToken":csrf})
-                    assert login.ok,login.text()
+                    # Build a real signed test session for the isolated seeded DB.
+                    # Match Flask-Login's strong session protection (client IP and UA).
+                    with app.app_context():
+                        uid=User.query.filter_by(role=role).first().id
+                    ua=page.evaluate("navigator.userAgent").encode()
+                    ident=hashlib.sha512(f"{b'127.0.0.1'}|{ua}".encode()).hexdigest()
+                    cookie=app.session_interface.get_signing_serializer(app).dumps(
+                        {"_user_id":str(uid),"_fresh":True,"_id":ident})
+                    page.context.add_cookies([{"name":app.config["SESSION_COOKIE_NAME"],"value":cookie,"url":url}])
                     page.goto(url+"/design-studio#photo-studio",wait_until="domcontentloaded")
                     page.wait_for_function("!document.getElementById('photoNativeOpen').disabled",timeout=30000)
                     assert page.locator("#photoNativeFrame").is_visible()
@@ -72,7 +79,7 @@ def main():
                         print(role,"PSD fidelity",f.evaluate("D.psdImport"),flush=True)
                         if os.getenv("PHOTO_PROOF"): page.screenshot(path=str(Path(os.environ["PHOTO_PROOF"])/(role+"-psd.png")))
                     assert not errors,errors
-                    print(role,"live login session, native open click, PNG, editable snapshot, PDF backend OK",flush=True)
+                    print(role,"live authenticated test session, native open click, PNG, editable snapshot, PDF backend OK",flush=True)
                     page.close()
                 browser.close()
         finally:

@@ -67,7 +67,7 @@
     const id = ++openId;
     nativeControls();
     nativeStatus('Opening ' + name + '…');
-    postNative({type:'gomzi-photo:open',file,name,id});
+    postNative({type:'gomzi-photo:open',file,name,id,dpi:Number($('photoNativeDpi').value)});
     openTimer = setTimeout(() => {
       if (nativeOpening && openId === id) {
         nativeOpening = false; nativeControls();
@@ -146,11 +146,12 @@
         if (data.id != null && data.id !== openId) break;
         clearTimeout(openTimer);
         nativeOpening = false;
+        if (data.type === 'gomzi-photo:opened') nativeOutput = null;
         nativeControls();
         if (data.type === 'gomzi-photo:open-error') nativeStatus(data.message || 'File could not be opened.',true);
         else nativeStatus(data.name === 'Current design' ? 'Current design opened as a copy.' :
           (data.name || 'File') + ' · ' + data.width + ' × ' + data.height + ' px · ' + data.layers + ' layers' +
-          (data.importNote ? ' · ' + data.importNote : ''));
+          (data.importNote ? ' · ' + data.importNote : '') + (data.psdImport ? (data.psdImport.changed ? ' · saved composite differs' : ' · exact PSD pixel match') : ''));
         break;
       case 'gomzi-photo:operation-error': nativeStatus(data.message || 'Operation failed.',true); break;
       case 'gomzi-photo:edit-source':
