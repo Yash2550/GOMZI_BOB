@@ -362,6 +362,7 @@ def enforce_workspace_auth():
             "/api/ai/enhance-prompt",
             "/api/templates/assets/",
             "/api/canva/",
+            "/api/photo-studio/render-document",
             "/api/export/",
             "/api/documents/",
             "/api/cdr/",
@@ -4302,6 +4303,28 @@ def _read_uploaded_design_payload():
 def api_reconstruction_capabilities():
     from reconstruction_engine import probe_system_capabilities
     return jsonify({"success": True, "capabilities": probe_system_capabilities()})
+
+
+@app.route("/api/photo-studio/render-document", methods=["POST"])
+def api_photo_render_document():
+    """Render a bounded preview without overwriting or publishing the input."""
+    from services.photo_document_preview import render_photo_document, MAX_BYTES
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify(success=False, error="No file uploaded"), 400
+    try:
+        png, dpi, mode, pages = render_photo_document(
+            upload.stream.read(MAX_BYTES + 1), upload.filename or "",
+            int(request.form.get("dpi", 300)))
+        response = make_response(png)
+        response.headers.update({"Content-Type": "image/png", "Cache-Control": "no-store",
+                                 "X-Photo-DPI": str(dpi), "X-Photo-Mode": mode,
+                                 "X-Photo-Pages": str(pages)})
+        return response
+    except Exception as exc:
+        app.logger.info("Photo document preview rejected: %s", exc)
+        return jsonify(success=False, error=str(exc) if isinstance(exc, ValueError)
+                       else "Document could not be decoded."), 422
 
 
 @app.route("/api/canva/import-design", methods=["POST"])

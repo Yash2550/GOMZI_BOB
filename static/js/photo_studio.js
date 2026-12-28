@@ -9,7 +9,7 @@
   const frame = $('photoNativeFrame'), origin = window.location.origin;
   const MAX_BYTES = 64 * 1024 * 1024, MAX_PIXELS = 16000000;
   let mode = 'native', nativeReady = false, nativeDirty = false, nativeOutput = null;
-  let nativeOpening = false, nativeReceiving = false, nativeTimer;
+  let nativeOpening = false, nativeReceiving = false, nativeTimer, openTimer, openId = 0;
   const basicActive = () => active() && mode === 'basic';
   const nativeStatus = (message, error = false) => {
     $('photoNativeStatus').textContent = message;
@@ -17,8 +17,9 @@
   };
   const postNative = data => frame.contentWindow?.postMessage(data, origin);
   function nativeControls() {
-    $('photoNativeCurrent').disabled = !nativeReady || nativeOpening;
-    for (const id of ['photoNativeLayer','photoNativeOcr','photoNativeProject']) {
+    for (const id of ['photoNativeCurrent','photoNativeOpen','photoNativeSave']) $(id).disabled = !nativeReady || nativeOpening || nativeReceiving;
+    $('photoNativeRetry').hidden = nativeReady;
+    for (const id of ['photoNativeLayer','photoNativeOcr','photoNativeProject','photoNativeNewLabel']) {
       $(id).disabled = !nativeOutput || nativeReceiving;
     }
   }
@@ -27,9 +28,15 @@
     frame.src = frame.dataset.src;
     nativeStatus('Loading native editor…');
     nativeTimer = setTimeout(() => {
-      if (!nativeReady) nativeStatus('Native editor did not respond. Use Basic editor or reload this page.',true);
+      if (!nativeReady) { nativeStatus('Native editor did not respond. Retry or use Basic editor.',true); $('photoNativeRetry').hidden = false; }
     },15000);
   }
+  $('photoNativeRetry').onclick = () => {
+    if (nativeDirty && !confirm('Restart editor and discard unsaved changes?')) return;
+    clearTimeout(nativeTimer); clearTimeout(openTimer); nativeReady = nativeOpening = nativeDirty = false;
+    nativeOutput = null; nativeControls(); frame.removeAttribute('src'); mountNative();
+  };
+  frame.addEventListener('load', () => postNative({type:'gomzi-photo:hello'}));
   function setMode(next) {
     mode = next;
     $('photoNative').hidden = next !== 'native';
@@ -54,20 +61,36 @@
   function validBlob(blob,type) {
     return blob instanceof Blob && blob.type === type && blob.size > 0 && blob.size <= MAX_BYTES;
   }
+  function openNative(file,name) {
+    if (!nativeReady || nativeOpening) return;
+    nativeOpening = true;
+    const id = ++openId;
+    nativeControls();
+    nativeStatus('Opening ' + name + '…');
+    postNative({type:'gomzi-photo:open',file,name,id});
+    openTimer = setTimeout(() => {
+      if (nativeOpening && openId === id) {
+        nativeOpening = false; nativeControls();
+        nativeStatus('The editor did not confirm opening the file. Retry if needed.',true);
+      }
+    },90000);
+  }
+  $('photoNativeOpen').onclick = () => $('photoNativeFile').click();
+  $('photoNativeFile').onchange = e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (f) openNative(f,f.name);
+  };
+  $('photoNativeSave').onclick = () => {
+    nativeStatus('Requesting snapshot. Choose a destination when it is ready.');
+    postNative({type:'gomzi-photo:request-save'});
+  };
   $('photoNativeCurrent').onclick = () => {
     try {
       checkStudio();
       const file = getCleanCanvasDataURL(1);
-      if (typeof file !== 'string' || !file.startsWith('data:image/png;base64,') || file.length > MAX_BYTES * 1.4) {
+      if (typeof file !== 'string' || !file.startsWith('data:image/png;base64,') || file.length > MAX_BYTES * 1.4)
         throw Error('The current design exceeds the native editor limits.');
-      }
-      nativeOpening = true;
-      nativeControls();
-      nativeStatus('Opening current design as a copy…');
-      postNative({type:'gomzi-photo:open',file,name:'Current design.png'});
-      setTimeout(() => {
-        if (nativeOpening) { nativeOpening = false; nativeControls(); nativeStatus('The editor did not confirm opening the design.',true); }
-      },15000);
+      openNative(file,'Current design.png');
     } catch(e) { nativeStatus(e.message,true); }
   };
   async function acceptNative(data) {
@@ -90,7 +113,7 @@
       img.src = url;
       await img.decode();
       if (img.naturalWidth !== data.width || img.naturalHeight !== data.height) throw Error('Snapshot size mismatch.');
-      nativeOutput = {png:data.png, project:data.project, name:safeName(data.name),width:data.width,height:data.height};
+      nativeOutput = {png:data.png, project:data.project, name:safeName(data.name),width:data.width,height:data.height,dpi:data.dpi};
       const message = 'Snapshot ready: ' + nativeOutput.name + ' · ' + data.width + ' × ' + data.height +
         ' px. Download the editable copy or send to Design Studio.';
       nativeStatus(message);
@@ -110,6 +133,7 @@
     const data = event.data;
     switch(data.type) {
       case 'gomzi-photo:ready':
+        if (nativeReady) break;
         nativeReady = true;
         clearTimeout(nativeTimer);
         postNative({type:'gomzi-photo:hello'});
@@ -119,9 +143,26 @@
       case 'gomzi-photo:dirty': nativeDirty = data.dirty === true; break;
       case 'gomzi-photo:opened':
       case 'gomzi-photo:open-error':
+        if (data.id != null && data.id !== openId) break;
+        clearTimeout(openTimer);
         nativeOpening = false;
         nativeControls();
-        nativeStatus(data.type === 'gomzi-photo:opened' ? 'Current design opened as a copy.' : 'Current design could not be opened.',data.type === 'gomzi-photo:open-error');
+        if (data.type === 'gomzi-photo:open-error') nativeStatus(data.message || 'File could not be opened.',true);
+        else nativeStatus(data.name === 'Current design' ? 'Current design opened as a copy.' :
+          (data.name || 'File') + ' · ' + data.width + ' × ' + data.height + ' px · ' + data.layers + ' layers' +
+          (data.importNote ? ' · ' + data.importNote : ''));
+        break;
+      case 'gomzi-photo:operation-error': nativeStatus(data.message || 'Operation failed.',true); break;
+      case 'gomzi-photo:edit-source':
+        if (nativeReady && data.file instanceof Blob && data.file.size && data.file.size<=MAX_BYTES &&
+            /\.(pdf|ai|cdr)$/i.test(data.name) && confirm('Open original source in Design Studio? Save existing Design Studio work first.')) {
+          const source = new File([data.file],data.name);
+          switchMainView('studio');
+          if (/\.cdr$/i.test(source.name)) {
+            const input = $('universalDesignFileInput'), dt = new DataTransfer();
+            dt.items.add(source); input.files = dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
+          } else void processUniversalDesignFile(source);
+        }
         break;
       case 'gomzi-photo:save': if (nativeReady) void acceptNative(data); break;
       case 'gomzi-photo:close': if (active()) setMode('basic'); break;
@@ -135,6 +176,7 @@
   };
   $('photoNativeLayer').onclick = () => transfer(false,true);
   $('photoNativeOcr').onclick = () => transfer(true,true);
+  $('photoNativeNewLabel').onclick = () => transfer(false,true,true);
   let image, initial, edits = [], index = -1, original = false, zoom = 0, requestId = 0, busy = false;
   let filename = '', pendingFrame, dirty = false, transferring = false;
   const state = () => edits[index];
@@ -324,13 +366,13 @@
       if (source === image && state() === revision) { dirty = false; status('PNG download started.'); }
     } catch (e) { status(e.message,true); }
   };
-  async function transfer(ocr, native = false) {
+  async function transfer(ocr, native = false, fullLabel = false) {
     if (transferring || (native && (!nativeOutput || nativeReceiving))) return;
     transferring = true;
     try {
       checkStudio();
       const doc = canvaCanvas._activeDocId, revision = state(), id = requestId, snapshot = native ? nativeOutput : null;
-      if (ocr && canvaCanvas.getObjects().length && !confirm('Start a new label for OCR? This replaces the open canvas. Save unsaved Design Studio work first.')) return;
+      if ((ocr || fullLabel) && canvaCanvas.getObjects().length && !confirm('Start a new label? This replaces the open canvas. Save unsaved Design Studio work first.')) return;
       const file = new File([native ? snapshot.png : await png()], native ? snapshot.name + '-native.png' : outputName(), {type:'image/png'});
       const url = (await readStudioRaster(file)).url;
       const layer = new Image();
@@ -338,11 +380,11 @@
       await layer.decode();
       if (!active() || (native ? nativeOutput !== snapshot : (id !== requestId || state() !== revision || original)) || canvaCanvas._activeDocId !== doc) return;
       checkStudio();
-      if (ocr) {
+      if (ocr || fullLabel) {
         switchMainView('studio');
-        switchStudioDrawer('smartedit');
-        openImageAsFullLabel(url,file.name,{skipConfirm:true,newPhotoDocument:true,
-          onLoaded:() => runDetectionOnlyOcr(file,file.name)});
+        if(ocr) switchStudioDrawer('smartedit');
+        openImageAsFullLabel(url,file.name,{skipConfirm:true,newPhotoDocument:true,preservePhotoPixels:true,sourceRender:native?{width:snapshot.width,height:snapshot.height,dpi:snapshot.dpi}:undefined,
+          onLoaded:() => { if(ocr) runDetectionOnlyOcr(file,file.name); }});
       } else {
         const scale = Math.min(1,canvaCanvas._logicalWidth/layer.naturalWidth,canvaCanvas._logicalHeight/layer.naturalHeight);
         const item = new fabric.Image(layer,{name:file.name,assetType:'sticker',left:canvaCanvas._logicalWidth/2,top:canvaCanvas._logicalHeight/2,

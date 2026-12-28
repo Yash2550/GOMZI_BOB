@@ -9,13 +9,18 @@
   </header>
   <div id="photoNative" class="ph-native">
     <div class="ph-native-actions ph-row">
+      <input id="photoNativeFile" type="file" hidden accept="image/*,.psd,.gomzi,.pdf,.ai,.cdr">
+      <button id="photoNativeOpen" type="button" disabled>Open PSD / PDF / AI / CDR / image</button>
+      <button id="photoNativeRetry" type="button" hidden>Retry editor</button>
       <button id="photoNativeCurrent" type="button" disabled>Open current design</button>
+      <button id="photoNativeSave" type="button" disabled>Prepare snapshot</button>
+      <button id="photoNativeNewLabel" type="button" disabled>Open snapshot as new label</button>
       <button id="photoNativeLayer" type="button" disabled>Add snapshot as layer</button>
       <button id="photoNativeOcr" type="button" disabled>Review snapshot with OCR</button>
       <button id="photoNativeProject" type="button" disabled>Download editable snapshot</button>
       <span id="photoNativeStatus" role="status">Loading native editor…</span>
     </div>
-    <iframe id="photoNativeFrame" title="GOMZI native photo editor" data-src="/static/photo_editor.html?v=2" referrerpolicy="same-origin"></iframe>
+    <iframe id="photoNativeFrame" title="GOMZI native photo editor" data-src="/static/photo_editor.html?v=recovery-1" referrerpolicy="same-origin"></iframe>
   </div>
   <div class="ph-shell" id="photoBasic" hidden>
     <header class="ph-head">
