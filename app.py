@@ -4313,9 +4313,18 @@ def api_photo_render_document():
     if not upload:
         return jsonify(success=False, error="No file uploaded"), 400
     try:
-        png, dpi, mode, pages = render_photo_document(
-            upload.stream.read(MAX_BYTES + 1), upload.filename or "",
-            int(request.form.get("dpi", 300)))
+        data = upload.stream.read(MAX_BYTES + 1)
+        requested_dpi = int(request.form.get("dpi", 300))
+        if request.form.get("editable") == "1" and data.startswith(b"%PDF-") and (upload.filename or "").lower().endswith((".pdf", ".ai")):
+            from services.photo_editable_document import hydrate_pdf
+            try:
+                result = hydrate_pdf(data, requested_dpi)
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            except Exception as exc:
+                app.logger.info("Editable PDF hydration fell back to preview: %s", exc)
+        png, dpi, mode, pages = render_photo_document(data, upload.filename or "", requested_dpi)
         response = make_response(png)
         response.headers.update({"Content-Type": "image/png", "Cache-Control": "no-store",
                                  "X-Photo-DPI": str(dpi), "X-Photo-Mode": mode,

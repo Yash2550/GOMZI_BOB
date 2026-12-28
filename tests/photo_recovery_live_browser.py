@@ -2,6 +2,7 @@
 Set PHOTO_PSD and PHOTO_PDF to optional user fixtures; no private files committed.
 """
 import io
+import base64
 import hashlib
 import os
 import tempfile
@@ -9,7 +10,7 @@ import threading
 from pathlib import Path
 
 import fitz
-from PIL import Image
+from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
 from psd_tools import PSDImage
@@ -28,7 +29,7 @@ def main():
         try:
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-                for role in ("SUPER_ADMIN","CUSTOMER"):
+                for role in os.getenv("PHOTO_ROLES","SUPER_ADMIN,CUSTOMER").split(","):
                     page=browser.new_page(viewport={"width":1920,"height":1080},accept_downloads=True)
                     page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
                     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
@@ -67,15 +68,43 @@ def main():
                         page.click("#photoNativeOpen")
                     fc.value.set_files(payload)
                     page.wait_for_function("document.getElementById('photoNativeStatus').textContent.includes('Source-rendered page 1')",timeout=60000)
+                    f=page.frame(url=lambda u:"photo_editor.html" in u)
+                    f.wait_for_function("D && D.hydrated && AL()?.text",timeout=60000)
+                    def pixels():
+                        return Image.open(io.BytesIO(base64.b64decode(f.evaluate("async()=>await b64(await png(flat(D)))").split(",")[1]))).convert("RGB")
+                    with fitz.open(stream=pdf,filetype="pdf") if isinstance(payload,dict) else fitz.open(payload) as document:
+                        pix=document[0].get_pixmap(matrix=fitz.Matrix(300/72,300/72),alpha=False)
+                        original=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
+                    assert ImageChops.difference(original,pixels()).getbbox() is None
+                    count=f.evaluate("D.layers.filter(l=>l.text).length")
+                    old=f.evaluate("AL().text.str")
+                    print(role,"PDF exact pixels, native text layers:",count,"selected:",old,flush=True)
                     if os.getenv("PHOTO_PROOF"): page.screenshot(path=str(Path(os.environ["PHOTO_PROOF"])/(role+"-pdf.png")))
+                    frame.locator("#pprop").get_by_role("button",name="Edit text").click()
+                    replacement="WHEAT" if old=="WHEY" else "EDITED"
+                    frame.locator("#tbox textarea").fill(replacement)
+                    frame.locator("#tbox").get_by_role("button",name="Done").click()
+                    assert f.evaluate("AL().text.str")==replacement
+                    assert ImageChops.difference(original,pixels()).getbbox() is not None
+                    if os.getenv("PHOTO_PROOF"): page.screenshot(path=str(Path(os.environ["PHOTO_PROOF"])/(role+"-edited.png")))
+                    f.evaluate("async()=>{const d=await fromProj(JSON.parse(await (await toProj(D)).text())); if(d.layers.filter(l=>l.text).length!==D.layers.filter(l=>l.text).length)throw Error('Lost type layers');openDoc(d)}")
+                    assert f.evaluate("AL().text.str")==replacement
+                    psd=base64.b64decode(f.evaluate("async()=>await b64(toPsd(D))").split(",")[1])
+                    exported=PSDImage.open(io.BytesIO(psd))
+                    assert any(l.kind=="type" for l in exported.descendants())
+                    # The PSD writer output must itself be importable as true native type.
+                    f.evaluate("""async data=>{const d=await openBlob(unB(data),'roundtrip.psd',false);if(!d||!d.layers.some(l=>l.text))throw Error('PSD native type roundtrip failed') }""","data:application/octet-stream;base64,"+base64.b64encode(psd).decode())
+                    assert f.evaluate("D.layers.some(l=>l.text && l.text.str.includes("+repr(replacement)+"))")
+                    print(role,"edited text, reopened GOMZI and PSD type export OK",flush=True)
                     if os.getenv("PHOTO_PSD"):
                         with page.expect_file_chooser() as fc:
                             page.click("#photoNativeOpen")
                         fc.value.set_files(os.environ["PHOTO_PSD"])
                         f=page.frame(url=lambda u:"photo_editor.html" in u)
-                        f.wait_for_function("D && D.psdImport !== undefined && D.psdImport !== null")
+                        f.wait_for_function("name=>D && D.name === name && D.psdImport != null",arg=Path(os.environ["PHOTO_PSD"]).stem,timeout=60000)
                         ref=PSDImage.open(os.environ["PHOTO_PSD"])
                         assert f.evaluate("[D.w,D.h]")==list(ref.size)
+                        assert f.evaluate("D.psdImport.changed")==0
                         print(role,"PSD fidelity",f.evaluate("D.psdImport"),flush=True)
                         if os.getenv("PHOTO_PROOF"): page.screenshot(path=str(Path(os.environ["PHOTO_PROOF"])/(role+"-psd.png")))
                     assert not errors,errors
