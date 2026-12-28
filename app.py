@@ -4208,6 +4208,8 @@ def _run_unified_design_import(file_bytes: bytes, filename: str, use_vision: boo
             progress_cb(45, f"Extracting native {fmt.upper()} vectors & text...")
         res = import_native_pdf_or_ai(file_bytes, filename=filename, fmt=fmt)
         warnings.extend(res.get("warnings") or [])
+        source_preview_url = res.get("preview_url")
+        source_render = res.get("source_render")
         if res.get("needs_hybrid_reconstruction") and res.get("raster_fallback_bytes"):
             if progress_cb:
                 progress_cb(68, "Running Hybrid AI Reconstruction on flattened PDF artwork...")
@@ -4220,6 +4222,11 @@ def _run_unified_design_import(file_bytes: bytes, filename: str, use_vision: boo
             )
             res["format"] = fmt
             res["filename"] = filename
+            # Import-as-image must use the original PDF render, never reconstructed pixels.
+            if source_preview_url and source_render:
+                res["preview_url"] = source_preview_url
+                res["source_render"] = source_render
+                res["dimensions_mm"] = dims
             res["warnings"] = list(dict.fromkeys(warnings + (res.get("warnings") or [])))
     elif fmt in ("cdr", "cdr_legacy"):
         if progress_cb:

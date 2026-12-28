@@ -71,7 +71,7 @@ self.onmessage = async ({ data }) => {
       self.postMessage(await preview(data.file, data.separate));
       return;
     }
-    const { width, height, layers, types = [] } = data;
+    const { width, height, layers, types = [], dpi } = data;
     checkSize(width, height);
     const merged = new OffscreenCanvas(width, height);
     const ctx = merged.getContext('2d');
@@ -94,7 +94,11 @@ self.onmessage = async ({ data }) => {
         }
       });
     }
-    const bytes = agPsd.writePsd({ width, height, canvas: merged, children },
+    const imageResources = Number.isFinite(dpi) && dpi > 0 && dpi <= 1200 ? {resolutionInfo: {
+      horizontalResolution: dpi, horizontalResolutionUnit: 'PPI', widthUnit: 'Inches',
+      verticalResolution: dpi, verticalResolutionUnit: 'PPI', heightUnit: 'Inches'
+    }} : undefined;
+    const bytes = agPsd.writePsd({ width, height, canvas: merged, children, imageResources },
       { trimImageData: true, noBackground: true, invalidateTextLayers: types.length > 0 });
     self.postMessage({ blob: new Blob([bytes], { type: 'image/vnd.adobe.photoshop' }) });
   } catch (e) {

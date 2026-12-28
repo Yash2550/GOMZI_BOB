@@ -7,7 +7,7 @@
   'use strict';
   if (window.GomziPhotoStudio) return;
 
-  const EDITOR_URL = '/static/photo_editor.html';
+  const EDITOR_URL = '/static/photo_editor.html?v=2';
   const PHOTOPEA_ORIGIN = 'https://www.photopea.com';
   const ORIGIN = window.location.origin;
   const VIEW = 'photo-studio';
@@ -17,7 +17,7 @@
   let engine = 'native';     // 'native' (default) | 'photopea' (optional fallback)
   let ready = null;          // promise: editor has started
   let readyResolve = null;
-  let busy = false, touched = false, docName = 'label', docId = null;
+  let busy = false, touched = false, docName = 'label', docId = null, pendingOpen = null;
 
   /* ---------- page ---------- */
   const CSS = `
@@ -90,8 +90,8 @@
       const f = input.files[0];
       input.value = '';
       if (f) run('Opening ' + f.name + '…', async () => {
-        await openBuffer(await f.arrayBuffer(), f.name);
-        return f.name + ' is open';
+        const result = await openBuffer(await f.arrayBuffer(), f.name);
+        return describeOpened(f.name, result);
       });
     });
   }
@@ -111,6 +111,13 @@
       cover.hidden = true;
       say('Ready');
       if (readyResolve) { const r = readyResolve; readyResolve = null; r(); }
+      return;
+    }
+    if (m.type === 'gomzi-photo:opened' || m.type === 'gomzi-photo:open-error') {
+      if (!pendingOpen || m.id !== pendingOpen.id) return;
+      const p = pendingOpen; pendingOpen = null; clearTimeout(p.timer);
+      if (m.type === 'gomzi-photo:open-error') p.reject(new Error('Editor could not open this file.'));
+      else p.resolve(m);
       return;
     }
     if (m.type === 'gomzi-photo:save') {
@@ -170,6 +177,7 @@
     return ready;
   }
   function stop() {
+    if (pendingOpen) { const p = pendingOpen; pendingOpen = null; clearTimeout(p.timer); p.reject(new Error('Editor switched before the file opened.')); }
     if (frame) frame.remove();
     frame = null; ready = null; readyResolve = null; touched = false;
   }
@@ -192,13 +200,23 @@
   async function openBuffer(buf, name) {
     docName = name.replace(/\.[^/.]+$/, '') || 'label';
     docId = 'label-' + Date.now();
-    postToEditor({
-      type: 'gomzi-photo:open',
-      file: buf,
-      name: name || (docName + '.png'),
-      id: docId,
+    const msg = {type: 'gomzi-photo:open', file: buf, name: name || (docName + '.png'), id: docId};
+    if (engine !== 'native') { postToEditor(msg); return null; }
+    const result = await new Promise((resolve,reject) => {
+      const id = docId;
+      const timer = setTimeout(() => {
+        if (pendingOpen?.id === id) { pendingOpen = null; reject(new Error('Editor did not confirm opening the file.')); }
+      }, LOAD_TIMEOUT);
+      pendingOpen = {id, timer, resolve, reject};
+      try { postToEditor(msg); } catch(e) { clearTimeout(timer); pendingOpen = null; reject(e); }
     });
     touched = false;
+    return result;
+  }
+  function describeOpened(name, result) {
+    if (!result) return name + ' sent to editor';
+    const detail = result.psdImport ? (result.psdImport.changed ? ' · saved composite differs' : ' · exact PSD pixel match') : '';
+    return name + ' · ' + result.width + ' × ' + result.height + ' px · ' + result.layers + ' layers' + detail;
   }
   function studioHasArtwork() {
     try { return !!canvaCanvas && canvaCanvas.getObjects().length > 0; } catch (_) { return false; }
@@ -209,8 +227,8 @@
       const url = getCleanCanvasDataURL(1);
       if (!url) throw new Error('The label could not be read from Design Studio.');
       const title = (document.getElementById('canvaDocTitleInput') || {}).value || 'label';
-      await openBuffer(await (await fetch(url)).arrayBuffer(), title + '.png');
-      return title + ' is open';
+      const result = await openBuffer(await (await fetch(url)).arrayBuffer(), title + '.png');
+      return describeOpened(title, result);
     });
   }
   async function applySavedFromEditor(m) {
@@ -229,7 +247,7 @@
       }
       const name = (m.name || docName || 'label') + '.png';
       window.switchMainView('studio');
-      openImageAsFullLabel(url, name, { skipConfirm: true });
+      openImageAsFullLabel(url, name, { skipConfirm: true, preservePhotoPixels: true });
       touched = false;
       say('Saved to Design Studio');
       try { postToEditor({ type: 'gomzi-photo:saved', message: 'Saved to Design Studio.' }); } catch (_) {}

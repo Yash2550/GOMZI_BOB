@@ -1580,7 +1580,12 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     const aspect = natW / natH;
     const qMode = window._canvaPreviewQuality || 'high';
     const preferredW = qMode === 'original' ? Math.max(1536, natW) : Math.min(4096, Math.max(1536, natW));
-    const targetW = opts.newPhotoDocument ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
+    const sourceRender = opts.sourceRender;
+    const exactSource = sourceRender && sourceRender.width === natW && sourceRender.height === natH &&
+      Number.isFinite(sourceRender.dpi) && sourceRender.dpi > 0 && natW >= 100 && natH >= 100;
+    const exactPhoto = opts.preservePhotoPixels && natW >= 100 && natH >= 100 &&
+      natW <= 8192 && natH <= 8192 && natW * natH <= 16000000;
+    const targetW = opts.newPhotoDocument || exactSource || exactPhoto ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
     const targetH = Math.max(1, Math.round(targetW / aspect));
     if (!opts.preserveOriginalSource) {
       canvaCanvas._originalSourceUrl = dataUrl;
@@ -1622,6 +1627,14 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     if (typeof renderSmartBottomTabs === 'function') renderSmartBottomTabs();
     canvaCanvas.backgroundColor = '#FFFFFF';
     resizeLogicalArtboard(targetW, targetH);
+    if (exactSource) {
+      fabImg.sourcePdfResolution = {width: natW, height: natH, dpi: sourceRender.dpi};
+      const mm = opts.dimensions;
+      if (mm && Number.isFinite(mm.width) && Number.isFinite(mm.height) && mm.width > 0 && mm.height > 0) {
+        canvaCanvas._physicalWidthMm = mm.width;
+        canvaCanvas._physicalHeightMm = mm.height;
+      }
+    }
 
     fabImg.set({
         left: 0, top: 0,
@@ -1825,7 +1838,9 @@ function initUniversalImportEngine() {
   document.getElementById('applyImportImageBtn')?.addEventListener('click', () => {
     if (pendingImportData?.preview_url) {
       document.getElementById('designImportPreviewModal').style.display = 'none';
-      openImageAsFullLabel(pendingImportData.preview_url, pendingImportData.filename || 'Imported Design');
+      const {source_render: sourceRender, dimensions_mm: dimensions} = pendingImportData;
+      openImageAsFullLabel(pendingImportData.preview_url, pendingImportData.filename || 'Imported Design',
+        sourceRender ? {sourceRender, dimensions} : {});
     }
   });
 }
@@ -4492,6 +4507,7 @@ async function processUniversalDesignFile(file) {
     document.getElementById('importModalVectorObjs').textContent = `${st.vector_objects || 0} (${st.illustrations_vectorized || 0} illust., ${st.icons_vectorized || 0} icons, ${st.retained_rasters || 0} raster)`;
     const warnEl = document.getElementById('importModalWarning');
     const warnMsgs = [...(data.warnings || [])];
+    if (data.source_render) warnMsgs.unshift(`Original PDF image: ${data.source_render.width} × ${data.source_render.height} px at ${data.source_render.dpi} PPI. Import as image preserves this render; raster source detail cannot be invented.`);
     if (data.vision_provider) warnMsgs.unshift(`Engine: Hybrid Tiled OCR + ${data.vision_provider} + VTracer`);
     if (warnMsgs.length) {
       warnEl.textContent = warnMsgs.join(' · ');

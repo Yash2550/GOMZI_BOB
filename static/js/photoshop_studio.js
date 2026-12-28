@@ -76,12 +76,17 @@
         add(item.name || item.type + ' ' + (layers.length + 1));
       }
     } finally { canvas.skipOffscreen = oldSkip; }
-    return { width, height, layers, types };
+    const source = objects.find(o => o.assetType === 'full_label_artwork' && o.sourcePdfResolution);
+    const resolution = source?.sourcePdfResolution;
+    const dpi = resolution && resolution.width === width && resolution.height === height &&
+      source.scaleX === 1 && source.scaleY === 1 && Number.isFinite(resolution.dpi) && resolution.dpi > 0
+      ? resolution.dpi : null;
+    return { width, height, layers, types, dpi };
   }
 
   function convert(payload) {
     return new Promise((resolve, reject) => {
-      const w = worker = new Worker('/static/js/photoshop_worker.js?v=3');
+      const w = worker = new Worker('/static/js/photoshop_worker.js?v=4');
       const timer = setTimeout(() => finish(null, 'Conversion timed out. Use a smaller copy.'), 45000);
       function finish(blob, error) {
         clearTimeout(timer);
