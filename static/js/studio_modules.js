@@ -166,6 +166,7 @@ async function openProjectById(projId) {
       canvaCanvas._ocrLogInfo = null;
       canvaCanvas._originalReferenceUrl = null;
       canvaCanvas._vectorSource = null;
+      canvaCanvas._activeDocId = "project_"+data.id+"_"+Date.now();
       canvaCanvas._activeDocSha256 = null;
       canvaCanvas.discardActiveObject();
       canvaCanvas.clear();
@@ -176,7 +177,7 @@ async function openProjectById(projId) {
       if (typeof window.updateProStatusBar === 'function') window.updateProStatusBar();
     }
 
-    if (cj.objects && cj.objects.length > 0) {
+    if (Array.isArray(cj.objects) && (cj.objects.length > 0 || cj.studioPages)) {
       isHistoryLocked = true;
       if (cj.width && cj.height) {
         resizeLogicalArtboard(cj.width, cj.height);
@@ -196,6 +197,8 @@ async function openProjectById(projId) {
         canvaCanvas.renderAll();
         brandLogoObject = canvaCanvas.getObjects().find(o => o.isBrandLogo || o.assetType === 'brand_logo');
         refreshLayersList();
+        window.gomziProV2?.resetPages(cj.studioPages);
+        canvasHistory=[];historyIndex=-1;pushCanvasHistory();updateUndoRedoBtnState();
         if (typeof updateOcrStatusStrip === 'function') updateOcrStatusStrip();
         if (typeof updateSmartLayerViewCounts === 'function') updateSmartLayerViewCounts();
         fitCanvasToStage();

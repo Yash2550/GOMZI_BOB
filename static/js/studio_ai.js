@@ -531,25 +531,16 @@ function initAiComposerAndToolActions() {
 /* Result Workflow Modal (Open in Editor, Regenerate, View in 3D, Download) */
 function showGeneratedResultModal(imgUrl, prompt, provider, model) {
   const modal = document.getElementById('aiResultWorkflowModal');
-  if (!modal) {
-    openImageAsFullLabel(imgUrl, `AI Generated (${provider})`, {
-      skipConfirm: true,
-      onLoaded: () => {
-        if (typeof runDetectionOnlyOcrFromUrl === 'function') {
-          runDetectionOnlyOcrFromUrl(imgUrl, `ai_${provider}.png`);
-        }
-      },
-    });
-    return;
-  }
+  if (!modal) return showToast('AI result dialog unavailable. The current artwork was not changed.', 'error');
   document.getElementById('aiResultPreviewImg').src = imgUrl;
   document.getElementById('aiResultMetaText').textContent = `Provider: ${provider} · Model: ${model}`;
   modal.style.display = 'flex';
 
   document.getElementById('aiResultOpenEditorBtn').onclick = () => {
+    if (!confirm('Open AI artwork as a new unsaved design? Save your current project first if needed.')) return;
     modal.style.display = 'none';
     openImageAsFullLabel(imgUrl, `AI Generated ${provider}`, {
-      skipConfirm: true,
+      skipConfirm: true, newPhotoDocument: true, preservePhotoPixels:true,
       onLoaded: () => {
         if (typeof runDetectionOnlyOcrFromUrl === 'function') {
           runDetectionOnlyOcrFromUrl(imgUrl, `ai_${provider}.png`);
@@ -573,48 +564,62 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model) {
 
 /* Non-Destructive Before/After AI Edit Workflow */
 async function executeNonDestructiveAiEdit(mode, provider) {
-  const target = document.getElementById('aiEditTargetInput')?.value || '';
-  const replacement = document.getElementById('aiEditReplaceInput')?.value || '';
-  const prompt = document.getElementById('aiPromptInput')?.value || '';
-  const originalUrl = getCleanCanvasDataURL(1);
-
-  showToast(`Running non-destructive AI ${mode}...`, 'info', 8000);
-  try {
-    const res = await fetch('/api/ai/edit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode, provider, image_data: originalUrl, target, replacement, prompt }),
-    });
-    const d = await res.json();
-    if (!d.success) return showToast(`AI Edit failed: ${d.error}`, 'error', 5000);
-
-    if (d.fabric_json) {
-      isHistoryLocked = true;
-      canvaCanvas.loadFromJSON(d.fabric_json, () => {
-        isHistoryLocked = false;
-        canvaCanvas.renderAll();
-        refreshLayersList();
-        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
+  if(!canvaCanvas)return;
+  const origin=canvaCanvas,doc=origin._activeDocId,revision=historyIndex;
+  const relevant=()=>origin===canvaCanvas&&doc===origin._activeDocId&&revision===historyIndex;
+  const target=document.getElementById('aiEditTargetInput')?.value||'';
+  const replacement=document.getElementById('aiEditReplaceInput')?.value||'';
+  const prompt=document.getElementById('aiPromptInput')?.value||'';
+  const originalUrl=getCleanCanvasDataURL(1);
+  if(!originalUrl)return showToast('No source artwork to edit.', 'error');
+  const btn=document.getElementById('btnGenerateArtwork');
+  if(btn)btn.disabled=true;
+  let stage;
+  showToast('Running AI '+mode+' on a copy…','info',8000);
+  try{
+    const res=await fetch('/api/ai/edit',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode,provider,image_data:originalUrl,target,replacement,prompt})});
+    const d=await res.json();
+    if(!res.ok||!d.success)throw Error(d.error||'AI edit failed.');
+    if(!relevant())throw Error('Page changed during AI edit. Original artwork kept.');
+    if(d.fabric_json){
+      const json=d.fabric_json;
+      if(!Array.isArray(json.objects)||!json.objects.length||json.objects.length>6000)throw Error('No complete editable AI scene was returned.');
+      stage=new fabric.StaticCanvas(null,{width:1,height:1,renderOnAddRemove:false});
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('AI scene loading timed out.')),20000);
+        stage.loadFromJSON(json,()=>{clearTimeout(timer);resolve();});
       });
-      return showToast('Digitized artwork via REVE into editable layers', 'success');
+      if(!relevant()||stage.getObjects().length!==json.objects.length)throw Error('Incomplete or stale AI scene. Original artwork kept.');
+      if(!confirm('Open digitized AI artwork as a NEW unsaved design? Original project is preserved.'))return;
+      const width=Number(json.width)||origin._logicalWidth,height=Number(json.height)||origin._logicalHeight;
+      if(!(width>0&&height>0&&width<=8192&&height<=8192&&width*height<=16000000))throw Error('AI scene exceeds safe page limits.');
+      const objects=stage.getObjects().slice();stage.remove(...objects);
+      commitNativeVectorDocument({objects,width,height,dimensions:{width:origin._physicalWidthMm||width*25.4/96,height:origin._physicalHeightMm||height*25.4/96},
+        filename:'AI digitized design',warnings:['AI reconstruction is approximate; inspect typography, layers and colors.']},'AI digitized');
+      return;
     }
-
-    pendingAiEditResult = d;
-    document.getElementById('beforeAfterOrigImg').src = d.original_data_url;
-    document.getElementById('beforeAfterEditedImg').src = d.edited_image_url;
-    document.getElementById('aiBeforeAfterModal').style.display = 'flex';
-
-    document.getElementById('btnAcceptAiEdit').onclick = () => {
-      document.getElementById('aiBeforeAfterModal').style.display = 'none';
-      openImageAsFullLabel(d.edited_image_url, `AI Edited (${mode})`);
+    if(!d.edited_image_url)throw Error('Provider returned no edited image.');
+    pendingAiEditResult=d;
+    document.getElementById('beforeAfterOrigImg').src=d.original_data_url||originalUrl;
+    document.getElementById('beforeAfterEditedImg').src=d.edited_image_url;
+    document.getElementById('aiBeforeAfterModal').style.display='flex';
+    document.getElementById('btnAcceptAiEdit').onclick=()=>{
+      if(!relevant())return showToast('Source page changed. Close this preview and retry.','error');
+      if(!confirm('Open AI edit as a new unsaved design? Original project is preserved.'))return;
+      document.getElementById('aiBeforeAfterModal').style.display='none';
+      openImageAsFullLabel(d.edited_image_url,'AI Edited ('+mode+')',{skipConfirm:true,newPhotoDocument:true,preservePhotoPixels:true});
     };
-    document.getElementById('btnRejectAiEdit').onclick = () => {
-      document.getElementById('aiBeforeAfterModal').style.display = 'none';
-      showToast('Kept original artwork unchanged', 'info');
+    document.getElementById('btnAiEditAddLayer').onclick=()=>{
+      if(!relevant())return showToast('Source page changed. Close this preview and retry.','error');
+      document.getElementById('aiBeforeAfterModal').style.display='none';
+      addStickerToCanvas(d.edited_image_url,'AI edit ('+mode+')');
     };
-  } catch (e) {
-    showToast(`AI Edit error: ${e.message}`, 'error');
-  }
+    document.getElementById('btnRejectAiEdit').onclick=()=>{
+      document.getElementById('aiBeforeAfterModal').style.display='none';showToast('Kept original artwork unchanged','info');
+    };
+  }catch(e){showToast('AI Edit error: '+e.message,'error');}
+  finally{if(stage)stage.dispose();if(btn)btn.disabled=false;}
 }
 
 async function runConvertToVector() {
@@ -641,9 +646,10 @@ async function runConvertToVector() {
     if (typeof hydrateReconstructedScene === 'function') {
       if(origin!==canvaCanvas||origin._activeDocId!==doc||revision!==historyIndex)return showToast('Page changed while tracing. Original artwork is unchanged.','error');
       await hydrateReconstructedScene(d, () => {
-        activeProjectId=null;window.activeProjectId=null;
+        activeProjectId=null;window.activeProjectId=null;window.INITIAL_PROJECT_ID=null;
         canvaCanvas._activeDocId='trace_'+Date.now();
         canvaCanvas._vectorSource={kind:'Reconstructed vectors',filename:'Traced artwork',warnings:['Approximate reconstruction; inspect before print.']};
+        window.gomziProV2?.resetPages();
         window.gomziProV2?.refreshAll();
         const st = d.stats || {};
         showToast(
@@ -651,7 +657,7 @@ async function runConvertToVector() {
           'success',
           4000
         );
-      });
+      }, {strict:true});
     }
   } catch (e) {
     showToast(`Convert to Vector failed: ${e.message}`, 'error', 5000);
@@ -676,122 +682,88 @@ async function runGrabTextOcr() {
   showToast('Detection-only OCR engine is not loaded.', 'error');
 }
 
-async function runGrabObjectLayer() {
-  if (!canvaCanvas) return;
-  showToast('Separating selected object & repairing clean plate...', 'info', 4000);
-  const cleanUrl = getCleanCanvasDataURL(1);
-  const act = canvaCanvas.getActiveObject();
-  let bbox = null;
-  if (act) {
-    const b = act.getBoundingRect(true, true);
-    bbox = { left: Math.round(b.left), top: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height) };
-  }
-  try {
-    const res = await fetch('/api/canva/grab-object', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: cleanUrl, bbox }),
-    });
-    const d = await res.json();
-    if (!d.success) return showToast(`Grab Object error: ${d.error}`, 'error');
-
-    fabric.Image.fromURL(d.background_data_url, (bgImg) => {
-      canvaCanvas.setBackgroundImage(bgImg, () => {
-        fabric.Image.fromURL(d.foreground_data_url, (fgImg) => {
-          fgImg.set({ left: d.bbox?.left || 100, top: d.bbox?.top || 80, name: 'Extracted Object Layer', selectable: true });
-          canvaCanvas.add(fgImg);
-          canvaCanvas.setActiveObject(fgImg);
-          canvaCanvas.renderAll();
-          refreshLayersList();
-          if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-          showToast('Extracted object into independent layer!', 'success');
-        });
-      });
-    });
-  } catch (e) {
-    showToast(`Grab Object error: ${e.message}`, 'error');
-  }
+/* AI raster tools stage results, check the page revision and never silently
+   flatten or delete the source vector document. */
+function aiSourceGuard(){
+  const c=canvaCanvas,doc=c?._activeDocId,rev=historyIndex;
+  return {c,relevant:()=>c&&c===canvaCanvas&&doc===c._activeDocId&&rev===historyIndex};
 }
-
-async function runBgRemoverOnSelection() {
-  const act = canvaCanvas?.getActiveObject();
-  if (!act || act.type !== 'image') return showToast('Select an image layer on canvas first', 'warn');
-  showToast('Removing background...', 'info', 4000);
-  try {
-    const src = act.toDataURL({ format: 'png' });
-    const res = await fetch('/api/canva/bg-remover', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: src }),
-    });
-    const d = await res.json();
-    if (d.result_url) {
-      fabric.Image.fromURL(d.result_url, (newImg) => {
-        newImg.set({ left: act.left, top: act.top, scaleX: act.scaleX, scaleY: act.scaleY, name: `${act.name || 'Image'} (No BG)` });
-        canvaCanvas.remove(act);
-        canvaCanvas.add(newImg);
-        canvaCanvas.setActiveObject(newImg);
-        canvaCanvas.renderAll();
-        showToast('Removed image background', 'success');
-      });
-    }
-  } catch (e) {
-    showToast(`BG Remover error: ${e.message}`, 'error');
-  }
+function aiLoadImage(url){
+  return new Promise((resolve,reject)=>{
+    if(!url)return reject(Error('No image returned by provider.'));
+    const timer=setTimeout(()=>reject(Error('Image loading timed out.')),20000);
+    fabric.Image.fromURL(url,(image,error)=>{clearTimeout(timer);error||!image?.width||!image?.height?reject(Error('Image load failed.')):resolve(image);},{crossOrigin:'anonymous'});
+  });
 }
-
-async function runCleanPlateRepair() {
-  const act = canvaCanvas?.getActiveObject();
-  if (!act) return showToast('Select a region or object to repair background underneath', 'warn');
-  showToast('Repairing local Clean Plate background...', 'info', 4000);
-  const cleanUrl = getCleanCanvasDataURL(1);
-  const b = act.getBoundingRect(true, true);
-  try {
-    const res = await fetch('/api/canva/inpaint-text', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: cleanUrl, regions: [{ left: Math.round(b.left), top: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height) }] }),
-    });
-    const d = await res.json();
-    if (d.clean_background_url) {
-      fabric.Image.fromURL(d.clean_background_url, (bgImg) => {
-        canvaCanvas.setBackgroundImage(bgImg, canvaCanvas.renderAll.bind(canvaCanvas));
-        if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-        showToast('Clean Plate background reconstructed', 'success');
-      });
-    }
-  } catch (e) {
-    showToast(`Clean Plate error: ${e.message}`, 'error');
-  }
+function aiImageSource(o){
+  if(o.clipPath||o.cropX||o.cropY||o.filters?.length||o.resizeFilter)throw Error('Use an unclipped, unfiltered image layer or export a copy first.');
+  const el=o.getElement(),w=el.naturalWidth||el.width,h=el.naturalHeight||el.height;
+  if(!w||!h||w*h>32000000)throw Error('Image exceeds safe AI processing bounds.');
+  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(el,0,0);
+  return canvas.toDataURL('image/png');
 }
-
-async function runUpscaleSelection() {
-  const act = canvaCanvas?.getActiveObject();
-  const targetUrl = (act && act.type === 'image') ? act.toDataURL({ format: 'png' }) : getCleanCanvasDataURL(1);
-  showToast('Upscaling artwork clarity 2x...', 'info', 4000);
-  try {
-    const res = await fetch('/api/canva/upscale', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: targetUrl, scale: 2 }),
-    });
-    const d = await res.json();
-    if (d.result_url) {
-      if (act && act.type === 'image') {
-        fabric.Image.fromURL(d.result_url, (upImg) => {
-          upImg.set({ left: act.left, top: act.top, scaleX: act.scaleX / 2, scaleY: act.scaleY / 2, name: `${act.name || 'Image'} (HD)` });
-          canvaCanvas.remove(act);
-          canvaCanvas.add(upImg);
-          canvaCanvas.renderAll();
-        });
-      } else {
-        const prevOrig = canvaCanvas?._originalSourceUrl || canvaCanvas?._originalReferenceUrl;
-        const prevSize = canvaCanvas?._originalSourceSize || null;
-        openImageAsFullLabel(d.result_url, 'Enhanced Label Preview (2x)', { skipConfirm: true, preserveOriginalSource: true });
-        if (canvaCanvas && prevOrig) {
-          canvaCanvas._originalSourceUrl = prevOrig;
-          if (prevSize) canvaCanvas._originalSourceSize = prevSize;
-        }
-      }
-      showToast('Super-resolution clarity applied', 'success');
-    }
-  } catch (e) {
-    showToast(`Upscale error: ${e.message}`, 'error');
-  }
+function aiCommitImageVariant(g,source,image,label){
+  if(!g.relevant()||!g.c.getObjects().includes(source))throw Error('Page changed. Original image kept.');
+  if(source.locked||source.isLockedArtwork||source.isProtectedBrandLogo)throw Error('Unlock the source image before editing it.');
+  const c=g.c,matrix=source.calcTransformMatrix(),scaled=fabric.util.multiplyTransformMatrices(matrix,[source.width/image.width,0,0,source.height/image.height,0,0]);
+  fabric.util.applyTransformToObject(image,scaled);image.set({name:(source.name||'Image')+' ('+label+')',assetType:'ai_raster_variant',opacity:source.opacity});
+  pushCanvasHistory();const was=isHistoryLocked;isHistoryLocked=true;
+  try{c.discardActiveObject();source.set({visible:false});c.insertAt(image,c.getObjects().indexOf(source)+1,false);c.setActiveObject(image);image.setCoords();}
+  finally{isHistoryLocked=was;}
+  c.requestRenderAll();pushCanvasHistory();refreshLayersList();setSaveStatus('unsaved');showToast('Added AI variant; original layer retained (hidden).','success');
+}
+async function aiRasterVariant(endpoint,label,extra={}){
+  const g=aiSourceGuard(),act=g.c?.getActiveObject();
+  if(!act||act.type!=='image')return showToast('Select an image layer first.','warn');
+  if(act.locked||act.isLockedArtwork||act.isProtectedBrandLogo)return showToast('Unlock the image layer first.','warn');
+  try{
+    const src=aiImageSource(act);
+    showToast(label+' on a copy…','info');
+    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image_data:src,...extra})});
+    const d=await res.json();if(!res.ok||!d.result_url)throw Error(d.error||'No result returned.');
+    const img=await aiLoadImage(d.result_url);aiCommitImageVariant(g,act,img,label);
+  }catch(e){showToast(label+': '+e.message,'error');}
+}
+function aiNewRasterDesign(g,objects,label){
+  if(!g.relevant())throw Error('Page changed. Original document kept.');
+  if(!confirm('Open '+label+' as a NEW unsaved raster design? Original vector project is preserved.'))return;
+  const w=g.c._logicalWidth||1536,h=g.c._logicalHeight||512;
+  commitNativeVectorDocument({objects,width:w,height:h,dimensions:{width:g.c._physicalWidthMm||w*25.4/96,height:g.c._physicalHeightMm||h*25.4/96},filename:label,warnings:['AI raster result: vector source is not reconstructed.']},'AI raster result');
+}
+async function runGrabObjectLayer(){
+  const g=aiSourceGuard();if(!g.c)return;
+  const act=g.c.getActiveObject(),b=act?.getBoundingRect(true,true);
+  const bbox=b?{left:Math.round(b.left),top:Math.round(b.top),width:Math.round(b.width),height:Math.round(b.height)}:null;
+  try{
+    const res=await fetch('/api/canva/grab-object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:getCleanCanvasDataURL(1),bbox})});
+    const d=await res.json();if(!res.ok||!d.success)throw Error(d.error||'Grab object failed.');
+    const [bg,fg]=await Promise.all([aiLoadImage(d.background_data_url),aiLoadImage(d.foreground_data_url)]);
+    const w=g.c._logicalWidth||1536,h=g.c._logicalHeight||512;
+    bg.set({left:0,top:0,scaleX:w/bg.width,scaleY:h/bg.height,name:'AI repaired background',assetType:'ai_raster_variant'});
+    fg.set({left:d.bbox?.left??0,top:d.bbox?.top??0,name:'AI extracted object',assetType:'ai_raster_variant'});
+    aiNewRasterDesign(g,[bg,fg],'Extracted object');
+  }catch(e){showToast('Grab Object: '+e.message,'error');}
+}
+async function runBgRemoverOnSelection(){return aiRasterVariant('/api/canva/bg-remover','Background removed');}
+async function runCleanPlateRepair(){
+  const g=aiSourceGuard(),act=g.c?.getActiveObject();if(!act)return showToast('Select a region or object to repair.','warn');
+  const b=act.getBoundingRect(true,true);
+  try{
+    const res=await fetch('/api/canva/inpaint-text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image_data:getCleanCanvasDataURL(1),regions:[{left:Math.round(b.left),top:Math.round(b.top),width:Math.round(b.width),height:Math.round(b.height)}]})});
+    const d=await res.json();if(!res.ok||!d.clean_background_url)throw Error(d.error||'No clean plate returned.');
+    const img=await aiLoadImage(d.clean_background_url),w=g.c._logicalWidth||1536,h=g.c._logicalHeight||512;
+    img.set({left:0,top:0,scaleX:w/img.width,scaleY:h/img.height,name:'AI repaired plate',assetType:'ai_raster_variant'});
+    aiNewRasterDesign(g,[img],'Clean plate');
+  }catch(e){showToast('Clean Plate: '+e.message,'error');}
+}
+async function runUpscaleSelection(){
+  const g=aiSourceGuard();if(!g.c)return;
+  if(g.c.getActiveObject()?.type==='image')return aiRasterVariant('/api/canva/upscale','Upscaled',{scale:2});
+  try{
+    const res=await fetch('/api/canva/upscale',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image_data:getCleanCanvasDataURL(1),scale:2})});
+    const d=await res.json();if(!res.ok||!d.result_url)throw Error(d.error||'No upscaled result.');
+    const img=await aiLoadImage(d.result_url),w=g.c._logicalWidth||1536,h=g.c._logicalHeight||512;
+    img.set({left:0,top:0,scaleX:w/img.width,scaleY:h/img.height,name:'AI upscaled artwork',assetType:'ai_raster_variant'});
+    aiNewRasterDesign(g,[img],'Upscaled artwork');
+  }catch(e){showToast('Upscale: '+e.message,'error');}
 }

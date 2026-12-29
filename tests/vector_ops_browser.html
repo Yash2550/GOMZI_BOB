@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GOMZI vector tools browser integration fixture</title>
+<link rel="stylesheet" href="../static/css/gomzi_studio.css">
+<style>body{background:#f5f7ef;font:15px system-ui;color:#2b4028;padding:20px}#controls{display:flex;gap:12px;align-items:center}#art{border:1px solid #bbc9b4}#note{font-size:13px;color:#526451}#proMenuBar{position:relative;display:flex!important;height:40px}#proMenuBar .pro-menu-dropdown{z-index:10000}dialog::backdrop{background:#2228}</style>
+<h1>GOMZI Design Studio — browser integration fixture</h1>
+<p id="note">Production Vector menu, dialog and Fabric editor. Backend/authentication not part of this fixture.</p>
+<div id="controls"></div><div id="proPageTabs"></div><div id="proPageCounterLabel"></div>
+<div id="result" role="status"></div><canvas id="art" width="800" height="420"></canvas>
+<script src="../static/js/vendor/fabric-5.3.0.min.js"></script>
+<script src="../static/js/studio_vector.js"></script>
+<script src="../static/js/studio_vector_ops.js"></script>
+<script>
+let canvaCanvas=new fabric.Canvas('art',{backgroundColor:'#fff',preserveObjectStacking:true});
+let historyIndex=-1,canvasHistory=[],isHistoryLocked=false,activeProjectId=null,brandLogoObject=null;
+function pushCanvasHistory(){if(!isHistoryLocked){canvasHistory.push(JSON.stringify(canvaCanvas.toJSON()));historyIndex=canvasHistory.length-1;}}
+function updateUndoRedoBtnState(){}
+function refreshLayersList(){}
+function fitCanvasToStage(){}
+function setSaveStatus(){}
+function showToast(msg){document.getElementById('result').textContent=msg;}
+function resizeLogicalArtboard(w,h){canvaCanvas._logicalWidth=w;canvaCanvas._logicalHeight=h;canvaCanvas.setDimensions({width:w,height:h});}
+window.serializeCanvasCanonical=c=>c.toDatalessJSON(['name','assetType','excludeFromExport']);
+canvaCanvas._logicalWidth=800;canvaCanvas._logicalHeight=420;canvaCanvas._physicalWidthMm=200;canvaCanvas._physicalHeightMm=105;canvaCanvas._activeDocId='browser-test';
+window.seedShapes=()=>{
+ canvaCanvas.clear();canvaCanvas.backgroundColor='#fff';
+ const a=new fabric.Rect({left:70,top:70,width:220,height:155,fill:'#789b32',strokeWidth:0});
+ const b=new fabric.Rect({left:180,top:145,width:220,height:155,fill:'#d5ae5b',strokeWidth:0});
+ canvaCanvas.add(a,b);canvaCanvas.setActiveObject(new fabric.ActiveSelection([a,b],{canvas:canvaCanvas}));canvaCanvas.requestRenderAll();return [a,b];
+};
+</script>
+<script src="../static/js/studio_pro_v2.js"></script>
+<script>
+(async()=>{
+ const source=await fetch('../templates/index.html').then(r=>r.text()),html=new DOMParser().parseFromString(source,'text/html');
+ const bar=document.createElement('nav');bar.id='proMenuBar';bar.className='pro-menubar';bar.append(document.importNode(html.querySelector('[data-menu="vector"]'),true));document.getElementById('controls').append(bar);
+ document.body.append(document.importNode(html.getElementById('gomziVectorDialog'),true));
+ for(const id of ['proPageAddBtn','proPageDupBtn','proPageDelBtn']){
+  const button=document.importNode(html.getElementById(id),true);document.getElementById('controls').append(button);
+ }
+ window.initGomziProV2();window.seedShapes();window.ready=true;
+})().catch(e=>{window.fixtureError=e.message;console.error(e)});
+</script>

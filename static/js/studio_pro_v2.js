@@ -133,12 +133,66 @@
     if (el) el.click();
   }
 
+  function openVectorDialog(title,help,fields,action) {
+    const dialog=document.getElementById('gomziVectorDialog'),form=document.getElementById('gomziVectorDialogForm');
+    if(!dialog||!form)return notify('Vector settings unavailable.');
+    document.getElementById('gomziVectorDialogTitle').textContent=title;
+    document.getElementById('gomziVectorDialogHelp').textContent=help;
+    const container=document.getElementById('gomziVectorDialogFields'),error=document.getElementById('gomziVectorDialogError');
+    container.replaceChildren();error.textContent='';
+    for(const field of fields){
+      const label=document.createElement('label');label.style.cssText='display:grid;gap:4px;font-size:12px;font-weight:600';label.textContent=field.label;
+      const input=document.createElement('input');input.name=field.name;input.type=field.type||'number';input.value=field.value;input.required=true;
+      input.style.cssText='padding:8px;border:1px solid #c6d3bf;border-radius:6px;width:100%';
+      if(input.type==='number'){input.step=field.step||'any';if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;}
+      label.append(input);container.append(label);
+    }
+    const submit=document.getElementById('gomziVectorDialogApply');submit.disabled=false;submit.textContent=fields.length?'Apply':'Close';
+    document.getElementById('gomziVectorDialogCancel').onclick=()=>dialog.close();
+    form.onsubmit=async e=>{
+      e.preventDefault();submit.disabled=true;error.textContent='';
+      try{const data=Object.fromEntries(new FormData(form));await action(data);dialog.close();}catch(err){error.textContent=err.message;}finally{submit.disabled=false;}
+    };
+    dialog.showModal();
+  }
+
+  async function runVectorCommand(cmd) {
+    const c=getCanvas(),v=window.GomziVectorOps;
+    if(!c||!v)return notify('Vector engine unavailable.');
+    const apply=async fn=>{await fn();notify('Vector operation complete');};
+    const num=(name,label,value,min,max,step='any')=>({name,label,value,min,max,step});
+    try{
+      switch(cmd){
+        case 'vec_union':return await apply(()=>v.boolean(c,'union'));
+        case 'vec_difference':return await apply(()=>v.boolean(c,'difference'));
+        case 'vec_intersection':return await apply(()=>v.boolean(c,'intersection'));
+        case 'vec_xor':return await apply(()=>v.boolean(c,'xor'));
+        case 'vec_clip':return await apply(()=>v.clip(c));
+        case 'vec_release':return await apply(()=>v.releaseClip(c));
+        case 'vec_textpath':return await apply(()=>v.textPath(c));
+        case 'vec_distx':return await apply(()=>v.distribute(c,'x'));
+        case 'vec_disty':return await apply(()=>v.distribute(c,'y'));
+        case 'vec_regionfill':return openVectorDialog('Fill closed region','Fill a closed outline or intersection of two closed straight-edged shapes without changing the originals.',[{name:'fill',label:'Region color',type:'color',value:state.activeFill}],a=>apply(()=>v.regionFill(c,a.fill)));
+        case 'vec_contour':return openVectorDialog('Contour offset','Select a solid convex polygon. Positive grows; negative insets.',[num('d','Offset (document px)',12,-5000,5000)],a=>apply(()=>v.contour(c,+a.d)));
+        case 'vec_blend':return openVectorDialog('Polygon blend','Select two polygons with corresponding vertices. Original endpoints remain editable.',[num('steps','Intermediate objects',5,1,30,1)],a=>apply(()=>v.blend(c,+a.steps)));
+        case 'vec_polygon':case 'vec_star':return openVectorDialog(cmd==='vec_star'?'Custom star':'Regular polygon','Create an editable polygon on the current page.',[num('sides','Points',5,3,32,1)],a=>apply(()=>v.regular(c,+a.sides,cmd==='vec_star')));
+        case 'vec_envelope':return openVectorDialog('Polygon envelope','Shift the top and bottom of a straight-edged shape independently.',[num('top','Top shift (px)',20,-5000,5000),num('bottom','Bottom shift (px)',-20,-5000,5000)],a=>apply(()=>v.envelope(c,+a.top,+a.bottom)));
+        case 'vec_extrude':return openVectorDialog('Polygon extrusion','Generate editable side faces behind a solid polygon.',[num('dx','Horizontal depth (px)',20,-5000,5000),num('dy','Vertical depth (px)',20,-5000,5000),{name:'fill',label:'Side color',type:'color',value:'#344a21'}],a=>apply(()=>v.extrude(c,+a.dx,+a.dy,a.fill)));
+        case 'vec_preflight':{
+          const p=v.preflight(c);
+          return openVectorDialog('Print preflight',p.vector+' vector · '+p.text+' text · '+p.raster+' raster. '+(p.issues.length?p.issues.join(' • '):'No basic trim or raster-resolution warnings.')+' RGB workspace; verify ICC, separations, bleed and fonts with print provider.',[],()=>{});
+        }
+      }
+    }catch(e){notify(e.message);}
+  }
+
   function executeProCommand(cmd) {
+    if(cmd.startsWith('vec_'))return runVectorCommand(cmd);
     const canvas = getCanvas();
     switch (cmd) {
       case 'new_doc':
         if (canvas) {
-          if (canvas.getObjects().some(o=>!isInternalOverlay(o)) &&
+          if ((state.pages.length>1||canvas.getObjects().some(o=>!isInternalOverlay(o))) &&
               !window.confirm('Start a new design? Save your current design first if you need it.')) break;
           const was = isHistoryLocked; isHistoryLocked = true;
           try {
@@ -155,6 +209,7 @@
           canvas.renderAll();
           if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
           if (typeof setSaveStatus === 'function') setSaveStatus('unsaved');
+          resetPages();
           refreshAllProUI();
           notify('New document created');
         }
@@ -1237,81 +1292,95 @@
   // --------------------------------------------------------------------------
   // 7. MULTI-PAGE NAVIGATION
   // --------------------------------------------------------------------------
+  let pageBusy=false;
+  function pageSnapshot(canvas) {
+    const json=window.serializeCanvasCanonical(canvas);
+    json.objects=json.objects.filter(o=>o.assetType==="original_reference"||!o.excludeFromExport&&!o.isGuideLine&&!o.isTempOcrBox&&!o.isTempSelectionRect);
+    return {json, geometry:{width:canvas._logicalWidth||1536,height:canvas._logicalHeight||512,
+      physicalWidthMm:canvas._physicalWidthMm||160,physicalHeightMm:canvas._physicalHeightMm||65,
+      vectorSource:canvas._vectorSource||null,artifactId:canvas._artifactId||null,
+      referenceUrl:canvas._originalReferenceUrl||null}};
+  }
   function saveCurrentPageSnapshot() {
-    const canvas = getCanvas();
-    if (!canvas || state.currentPageIdx < 0 || state.currentPageIdx >= state.pages.length) return;
-    const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
-      ? window.CANONICAL_CANVAS_PROPS
-      : ['name', 'isLockedArtwork', 'ocrRegionId'];
-    state.pages[state.currentPageIdx].json = typeof canvas.toDatalessJSON === 'function'
-      ? canvas.toDatalessJSON(props)
-      : canvas.toJSON(props);
+    const canvas=getCanvas(),page=state.pages[state.currentPageIdx];
+    if(canvas&&page&&!pageBusy)Object.assign(page,pageSnapshot(canvas));
   }
-
-  function _applyPageToCanvas(idx) {
-    const canvas = getCanvas();
-    if (!canvas || idx < 0 || idx >= state.pages.length) return;
-    state.currentPageIdx = idx;
-    const target = state.pages[idx];
-    if (target && target.json) {
-      canvas.loadFromJSON(target.json, () => {
-        canvas.renderAll();
-        refreshAllProUI();
+  function serializePages(){
+    saveCurrentPageSnapshot();
+    return {version:1,active:state.currentPageIdx,pages:state.pages.map(p=>({name:p.name,json:p.json,geometry:p.geometry}))};
+  }
+  function resetPages(payload){
+    // Old projects hold only the active page. Preserve compatibility.
+    const pages=payload?.version===1&&Array.isArray(payload.pages)&&payload.pages.length>=1&&payload.pages.length<=30
+      ? payload.pages.map((p,i)=>({name:String(p.name||'Page '+(i+1)),json:p.json,geometry:p.geometry})) : [{name:'Page 1',json:null}];
+    state.pages=pages;state.currentPageIdx=Math.max(0,Math.min(pages.length-1,Number.isInteger(payload?.active)?payload.active:0));
+    pageBusy=false;saveCurrentPageSnapshot();renderPageNavTabs();
+  }
+  async function _applyPageToCanvas(idx,afterCommit){
+    const c=getCanvas();if(!c||pageBusy||idx<0||idx>=state.pages.length)return false;
+    const target=state.pages[idx],sourceDoc=c._activeDocId,revision=historyIndex;
+    const json=target.json||{objects:[],background:'#FFFFFF'},g=target.geometry||{width:1536,height:512,physicalWidthMm:160,physicalHeightMm:65};
+    if(!Array.isArray(json.objects)||json.objects.length>10000||![g.width,g.height,g.physicalWidthMm,g.physicalHeightMm].every(x=>Number.isFinite(x)&&x>0)||g.width>8192||g.height>8192||g.width*g.height>16000000){notify('Invalid or oversized page; existing page kept.');return false;}
+    pageBusy=true;let stage;
+    try{
+      stage=new fabric.StaticCanvas(null,{width:1,height:1,renderOnAddRemove:false});
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Page loading timed out.')),20000);
+        stage.loadFromJSON(json,()=>{clearTimeout(timer);resolve();});
       });
-    } else {
-      canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
-      canvas.renderAll();
-      refreshAllProUI();
-    }
-    renderPageNavTabs();
+      if(stage.getObjects().length!==json.objects.length)throw Error('Some page objects could not load.');
+      if(c!==getCanvas()||c._activeDocId!==sourceDoc||revision!==historyIndex)throw Error('Document changed while loading page.');
+      const objects=stage.getObjects().slice(),background=stage.backgroundColor,bg=stage.backgroundImage,overlay=stage.overlayImage,overlayColor=stage.overlayColor,clip=stage.clipPath;
+      stage.remove(...objects);stage.backgroundImage=null;stage.overlayImage=null;stage.clipPath=null;
+      const was=isHistoryLocked;isHistoryLocked=true;
+      try{
+        c.discardActiveObject();c.clear();c.backgroundColor=background||'#fff';c.backgroundImage=bg;c.overlayImage=overlay;c.overlayColor=overlayColor;c.clipPath=clip;
+        c._physicalWidthMm=g.physicalWidthMm;c._physicalHeightMm=g.physicalHeightMm;
+        c._vectorSource=g.vectorSource||null;c._artifactId=g.artifactId||null;c._originalReferenceUrl=g.referenceUrl||null;
+        c._ocrRegions=[];c._ocrLogInfo=null;c._lastFidelity=null;c._activeCdrDocId=null;c._activeDocId='page_'+Date.now();
+        window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
+        resizeLogicalArtboard(g.width,g.height);objects.forEach(o=>c.add(o));
+        brandLogoObject=objects.find(o=>o.isBrandLogo)||null;state.currentPageIdx=idx;
+        if(afterCommit)afterCommit();
+        canvasHistory=[];historyIndex=-1;
+      }finally{isHistoryLocked=was;}
+      pushCanvasHistory();updateUndoRedoBtnState();c.requestRenderAll();refreshLayersList();fitCanvasToStage();
+      if(typeof updateOcrStatusStrip==='function')updateOcrStatusStrip();
+      if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
+      refreshAllProUI();setSaveStatus('unsaved');
+      return true;
+    }catch(e){notify(e.message);return false;}
+    finally{if(stage)stage.dispose();pageBusy=false;renderPageNavTabs();}
   }
-
-  function switchToPage(idx) {
-    const canvas = getCanvas();
-    if (!canvas || idx < 0 || idx >= state.pages.length || idx === state.currentPageIdx) return;
+  async function switchToPage(idx) {
+    if(pageBusy||idx===state.currentPageIdx||idx<0||idx>=state.pages.length)return false;
+    saveCurrentPageSnapshot();return _applyPageToCanvas(idx);
+  }
+  async function addPage(duplicate) {
+    if(pageBusy||state.pages.length>=30)return notify('Maximum 30 pages, or wait for the current page.');
     saveCurrentPageSnapshot();
-    _applyPageToCanvas(idx);
+    const cur=state.pages[state.currentPageIdx],newIdx=state.pages.length;
+    const next=duplicate?JSON.parse(JSON.stringify(cur)):{json:null,geometry:{...cur.geometry,vectorSource:null,artifactId:null,referenceUrl:null}};
+    next.name='Page '+(newIdx+1);state.pages.push(next);
+    if(!await _applyPageToCanvas(newIdx)){state.pages.pop();renderPageNavTabs();}
   }
-
-  function addPage(duplicate) {
+  async function deleteCurrentPage() {
+    if(pageBusy||state.pages.length<=1)return notify('Cannot delete the only page.');
+    if(!window.confirm('Delete this page from the current project?'))return;
+    const old=state.currentPageIdx,next=old===0?1:old-1;
     saveCurrentPageSnapshot();
-    const curPage = state.pages[state.currentPageIdx] || {};
-    const curJson = duplicate ? JSON.parse(JSON.stringify(curPage.json || {})) : null;
-    const newIdx = state.pages.length;
-    state.pages.push({ id: `page_${Date.now()}_${newIdx + 1}`, name: `Page ${newIdx + 1}`, json: curJson });
-    renderPageNavTabs();
-    switchToPage(newIdx);
-    notify(duplicate ? `Duplicated as Page ${newIdx + 1}` : `Added Page ${newIdx + 1}`);
+    await _applyPageToCanvas(next,()=>{state.pages.splice(old,1);state.currentPageIdx=next>old?next-1:next;});
   }
-
-  function deleteCurrentPage() {
-    if (state.pages.length <= 1) {
-      notify('Cannot delete the only page');
-      return;
-    }
-    const delIdx = state.currentPageIdx;
-    if (delIdx < 0 || delIdx >= state.pages.length) return;
-    state.pages.splice(delIdx, 1);
-    const nextIdx = Math.max(0, Math.min(delIdx, state.pages.length - 1));
-    _applyPageToCanvas(nextIdx);
-  }
-
   function renderPageNavTabs() {
-    const tabsEl = document.getElementById('proPageTabs');
-    const counter = document.getElementById('proPageCounterLabel');
-    if (tabsEl) {
-      tabsEl.innerHTML = '';
-      state.pages.forEach((pg, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pro-page-tab' + (idx === state.currentPageIdx ? ' active' : '');
-        btn.setAttribute('data-page-idx', String(idx));
-        btn.textContent = pg.name;
-        btn.addEventListener('click', () => switchToPage(idx));
-        tabsEl.appendChild(btn);
-      });
-    }
-    if (counter) counter.textContent = `${state.currentPageIdx + 1} of ${state.pages.length}`;
+    const tabs=document.getElementById('proPageTabs'),counter=document.getElementById('proPageCounterLabel'),sel=document.getElementById('artboardSelector');
+    if(tabs)tabs.replaceChildren();if(sel)sel.replaceChildren();
+    state.pages.forEach((pg,idx)=>{
+      if(tabs){const btn=document.createElement('button');btn.type='button';btn.className='pro-page-tab'+(idx===state.currentPageIdx?' active':'');
+        btn.textContent=pg.name;btn.disabled=pageBusy;btn.setAttribute('data-page-idx',String(idx));btn.onclick=()=>switchToPage(idx);tabs.append(btn);}
+      if(sel){const opt=document.createElement('option');opt.value=String(idx);opt.textContent=pg.name;sel.append(opt);}
+    });
+    if(sel){sel.value=String(state.currentPageIdx);sel.disabled=pageBusy;}
+    if(counter)counter.textContent=(state.currentPageIdx+1)+' of '+state.pages.length;
   }
 
   function bindPageNavControls() {
@@ -1461,6 +1530,7 @@
     if (state.initialized) return;
     state.initialized = true;
     initMenuBar();
+    renderPageNavTabs();
     bindPropertyBarInputs();
     renderColorPalettes();
     bindInspectorControls();
@@ -1474,6 +1544,7 @@
     executeCommand: executeProCommand,
     setActiveTool,
     refreshAll: refreshAllProUI,
+    serializePages, resetPages, switchToPage, addPage,
     getState: () => state,
   };
 })();

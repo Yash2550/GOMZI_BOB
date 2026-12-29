@@ -1340,54 +1340,9 @@ function updateUndoRedoBtnState() {
    MULTI-ARTBOARD BAR
    ============================================================================ */
 function initArtboardBar() {
-  const sel = document.getElementById('artboardSelector');
-  const addBtn = document.getElementById('btnAddArtboard');
-  if (addBtn) {
-    addBtn.onclick = () => {
-      // Save current artboard JSON
-      if (studioArtboards[activeArtboardIdx] && canvaCanvas) {
-        studioArtboards[activeArtboardIdx].json = window.serializeCanvasCanonical(canvaCanvas);
-      }
-      const nextNum = studioArtboards.length + 1;
-      const nb = { id: `artboard_${nextNum}`, name: `Artboard ${nextNum}`, width: 1536, height: 512, ratio: '3:1 (Wrap Label)', json: null };
-      studioArtboards.push(nb);
-      activeArtboardIdx = studioArtboards.length - 1;
-      if (sel) {
-        const opt = document.createElement('option');
-        opt.value = activeArtboardIdx;
-        opt.textContent = nb.name;
-        opt.selected = true;
-        sel.appendChild(opt);
-      }
-      isHistoryLocked = true;
-      canvaCanvas.clear();
-      canvaCanvas.backgroundColor = '#FFFFFF';
-      canvaCanvas.renderAll();
-      isHistoryLocked = false;
-      resizeLogicalArtboard(1536, 512);
-      refreshLayersList();
-      showToast(`Created ${nb.name}`, 'success');
-    };
-  }
-  if (sel) {
-    sel.onchange = () => {
-      if (studioArtboards[activeArtboardIdx] && canvaCanvas) {
-        studioArtboards[activeArtboardIdx].json = window.serializeCanvasCanonical(canvaCanvas);
-      }
-      activeArtboardIdx = parseInt(sel.value, 10) || 0;
-      const ab = studioArtboards[activeArtboardIdx];
-      resizeLogicalArtboard(ab.width, ab.height);
-      if (ab.json) {
-        isHistoryLocked = true;
-        canvaCanvas.loadFromJSON(ab.json, () => {
-          isHistoryLocked = false;
-          canvaCanvas.renderAll();
-          refreshLayersList();
-          if (typeof updateThreeLabelTextureFromCanvas === 'function') updateThreeLabelTextureFromCanvas();
-        });
-      }
-    };
-  }
+  const sel=document.getElementById('artboardSelector'),add=document.getElementById('btnAddArtboard');
+  if(add)add.onclick=()=>window.gomziProV2?.addPage(false);
+  if(sel)sel.onchange=()=>window.gomziProV2?.switchToPage(Number(sel.value));
 }
 
 /* ============================================================================
@@ -1602,7 +1557,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       Number.isFinite(sourceRender.dpi) && sourceRender.dpi > 0 && natW >= 100 && natH >= 100;
     const exactPhoto = opts.preservePhotoPixels && natW >= 100 && natH >= 100 &&
       natW <= 8192 && natH <= 8192 && natW * natH <= 16000000;
-    const targetW = opts.newPhotoDocument || exactSource || exactPhoto ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
+    const targetW = exactSource || exactPhoto || (opts.newPhotoDocument && natW<=8192 && natH<=8192 && natW*natH<=16000000) ? natW : Math.max(1, Math.min(preferredW, Math.floor(8192 * aspect)));
     const targetH = Math.max(1, Math.round(targetW / aspect));
     if (!opts.preserveOriginalSource) {
       canvaCanvas._originalSourceUrl = dataUrl;
@@ -1629,6 +1584,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
     canvaCanvas._ocrRegions = [];
     canvaCanvas._ocrLogInfo = null;
     canvaCanvas._activeDocSha256 = null;
+    canvaCanvas._vectorSource = null;
     if (opts.newPhotoDocument) {
       activeProjectId = window.activeProjectId = window.INITIAL_PROJECT_ID = null;
       canvasHistory = [];
@@ -1671,6 +1627,7 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
       canvaCanvas.renderAll();
 
       brandLogoObject = null;
+      window.gomziProV2?.resetPages();
       const cleanTitle = fileName.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
       const titleInput = document.getElementById('canvaDocTitleInput');
       if (titleInput) titleInput.value = cleanTitle;
@@ -1698,21 +1655,19 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
 }
 
 function addStickerToCanvas(dataUrl, fileName = 'Graphic Layer') {
-  if (!canvaCanvas) return;
-  fabric.Image.fromURL(dataUrl, (img) => {
-    img.scaleToWidth(Math.min(260, (canvaCanvas._logicalWidth || 1536) * 0.25));
-    img.set({
-      left: (canvaCanvas._logicalWidth || 1536) / 2 - 110,
-      top: (canvaCanvas._logicalHeight || 512) / 2 - 110,
-      assetType: 'sticker',
-      name: fileName,
-    });
-    canvaCanvas.add(img);
-    canvaCanvas.setActiveObject(img);
-    canvaCanvas.renderAll();
-    addAssetToGallery(dataUrl, fileName);
-    showToast(`Added "${fileName}" as layer`, 'success');
-  }, { crossOrigin: 'anonymous' });
+  if(!canvaCanvas)return;
+  const canvas=canvaCanvas,doc=canvas._activeDocId;
+  let parsed;
+  try{parsed=new URL(dataUrl,location.href);if(!['http:','https:','blob:','data:'].includes(parsed.protocol)||parsed.protocol==='data:'&&!/^data:image\/(png|jpeg|webp|gif|bmp);base64,/i.test(dataUrl))throw Error('Unsupported image URL.');}
+  catch(e){showToast(e.message,'error');return;}
+  fabric.Image.fromURL(parsed.href,(img,isError)=>{
+    if(canvas!==canvaCanvas||doc!==canvas._activeDocId)return showToast('Source page changed; image was not added.','info');
+    if(isError||!img||!img.width||!img.height)return showToast('Image could not be loaded. Original artwork is unchanged.','error');
+    const w=canvas._logicalWidth||1536,h=canvas._logicalHeight||512;
+    const scale=Math.min(1,w*.7/img.width,h*.7/img.height);
+    img.set({left:w/2,top:h/2,originX:'center',originY:'center',scaleX:scale,scaleY:scale,assetType:'sticker',name:fileName});
+    canvas.add(img);canvas.setActiveObject(img);canvas.requestRenderAll();addAssetToGallery(parsed.href,fileName);showToast('Added "'+fileName+'" as layer','success');
+  },{crossOrigin:'anonymous'});
 }
 
 function addAssetToGallery(dataUrl, name) {
@@ -1722,7 +1677,7 @@ function addAssetToGallery(dataUrl, name) {
   card.style.cssText = 'border:1px solid #E0E5E7;border-radius:8px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:6px;';
   card.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;">
-      <img src="${dataUrl}" style="width:52px;height:40px;object-fit:contain;background:#F5F6F8;border-radius:4px;border:1px solid #E0E5E7;" />
+      <img style="width:52px;height:40px;object-fit:contain;background:#F5F6F8;border-radius:4px;border:1px solid #E0E5E7;" />
       <div style="flex:1;overflow:hidden;">
         <div style="font-size:11px;font-weight:700;color:#202820;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
       </div>
@@ -1732,6 +1687,7 @@ function addAssetToGallery(dataUrl, name) {
       <button type="button" class="btn-outline-clean sticker-btn" style="padding:4px 6px;font-size:10.5px;">Add Layer</button>
     </div>
   `;
+  card.querySelector('img').src = dataUrl;
   card.querySelector('img + div > div').textContent = name;
   card.querySelector('.full-btn').onclick = () => openImageAsFullLabel(dataUrl, name);
   card.querySelector('.sticker-btn').onclick = () => addStickerToCanvas(dataUrl, name);
@@ -2056,6 +2012,7 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
     if(title)title.value=staged.filename.replace(/\.[^.]+$/,'');
   } finally { isHistoryLocked=oldLock; }
   canvaCanvas.requestRenderAll();pushCanvasHistory();refreshLayersList();
+  window.gomziProV2?.resetPages();
   fitCanvasToStage();setSaveStatus('unsaved');
   window.gomziProV2?.refreshAll();
   if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
@@ -2074,8 +2031,10 @@ async function openNativeVectorFile(file) {
     commitNativeVectorDocument(staged,'Native SVG');
   } catch(e){showToast('SVG import: '+e.message,'error',6000);}
 }
-async function hydrateReconstructedScene(data, onComplete) {
+async function hydrateReconstructedScene(data, onComplete, options = {}) {
   if (!canvaCanvas || !data) return;
+  const sourceCanvas=canvaCanvas,sourceDoc=sourceCanvas._activeDocId,sourceRevision=historyIndex;
+  const relevant=()=>canvaCanvas===sourceCanvas&&sourceCanvas._activeDocId===sourceDoc&&historyIndex===sourceRevision;
   const rawObjs = data.raw_objects || data.fabric_json?.objects || [];
   if (!rawObjs.length) {
     showToast('No editable objects were returned. Current artwork was preserved.', 'error');
@@ -2090,7 +2049,7 @@ async function hydrateReconstructedScene(data, onComplete) {
   const stagedObjects = [];
   let skippedObjectCount = 0;
   const BATCH = 120;
-  isHistoryLocked = true;
+  let locked=false,previousLock=isHistoryLocked;
   try {
     for (let i = 0; i < rawObjs.length; i += BATCH) {
       const chunk = rawObjs.slice(i, i + BATCH);
@@ -2104,6 +2063,8 @@ async function hydrateReconstructedScene(data, onComplete) {
       }
     }
 
+    if (!relevant()) {showToast("Page changed while hydrating; artwork unchanged.","error");return false;}
+    if(options.strict && skippedObjectCount){showToast("Some reconstruction objects failed; original kept.","error");return false;}
     if (rawObjs.length > 0 && stagedObjects.length === 0) {
       const abortMsg = `Import aborted: all ${rawObjs.length} objects failed to hydrate; existing canvas preserved.`;
       console.warn('[STUDIO-01]', abortMsg);
@@ -2122,6 +2083,14 @@ async function hydrateReconstructedScene(data, onComplete) {
       warnings.push(`Skipped ${skippedObjectCount} of ${rawObjs.length} objects during hydration.`);
     }
 
+    if(options.strict){
+      if(!(logW>0&&logH>0&&logW<=8192&&logH<=8192&&logW*logH<=16000000)){showToast('Reconstructed page exceeds safe bounds.','error');return false;}
+      commitNativeVectorDocument({objects:stagedObjects,width:logW,height:logH,dimensions:dimsMm,
+        filename:data.filename||'Reconstructed artwork',warnings:['Approximate reconstruction; inspect before print.',...warnings]},'Reconstructed vectors',data);
+      if(typeof onComplete==='function')onComplete();
+      return true;
+    }
+    previousLock=isHistoryLocked;isHistoryLocked=true;locked=true;
     canvaCanvas.clear();
     canvaCanvas.backgroundColor = data.background_color || '#FFFFFF';
     canvaCanvas._physicalWidthMm = dimsMm.width;
@@ -2146,14 +2115,14 @@ async function hydrateReconstructedScene(data, onComplete) {
 
     stagedObjects.forEach((fObj) => canvaCanvas.add(fObj));
   } finally {
-    isHistoryLocked = false;
+    if(locked)isHistoryLocked=previousLock;
   }
 
   // Preserve non-destructive hidden & locked Original Reference layer
   if (data.original_url && !canvaCanvas.getObjects().some(o => o.assetType === 'original_reference')) {
     await new Promise((resRef) => {
       fabric.Image.fromURL(data.original_url, (refImg) => {
-        if (refImg) {
+        if (refImg && canvaCanvas===sourceCanvas && sourceCanvas._activeDocId===sourceDoc) {
           refImg.set({
             left: 0, top: 0,
             scaleX: logW / (refImg.width || logW),
@@ -2174,6 +2143,7 @@ async function hydrateReconstructedScene(data, onComplete) {
     });
   }
 
+  if(canvaCanvas!==sourceCanvas||sourceCanvas._activeDocId!==sourceDoc)return false;
   brandLogoObject = canvaCanvas.getObjects().find(o => o.isBrandLogo || o.assetType === 'brand_logo') || null;
   const cleanTitle = (data.filename || 'Reconstructed Label').replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
   const titleInput = document.getElementById('canvaDocTitleInput');
@@ -2200,7 +2170,7 @@ async function hydrateReconstructedScene(data, onComplete) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ artifact_id: data.artifact_id, rendered_data_url: renderedUrl, stats: data.stats }),
       }).then(r => r.json()).then(fid => {
-        if (fid?.fidelity) canvaCanvas._lastFidelity = fid.fidelity;
+        if (fid?.fidelity && canvaCanvas===sourceCanvas && sourceCanvas._activeDocId===sourceDoc) canvaCanvas._lastFidelity = fid.fidelity;
       }).catch(() => { });
     } catch (_) { }
   }
@@ -4916,6 +4886,7 @@ async function saveCurrentProject(options = {}) {
           physicalHeightMm: canvaCanvas._physicalHeightMm || 65.0,
           artifactId: canvaCanvas._artifactId || null,
           vectorSource: canvaCanvas._vectorSource || null,
+          studioPages: window.gomziProV2?.serializePages() || null,
           originalReferenceUrl: canvaCanvas._originalReferenceUrl || null,
           docRevision: window._activeLabelDocRev || 0,
         },
@@ -5035,6 +5006,7 @@ function initExportControls() {
     if (fmt === 'json') {
       const fullJson = {
         ...window.serializeCanvasCanonical(canvaCanvas, { stripOverlays: true }),
+        studioPages: window.gomziProV2?.serializePages() || null,
         width: canvaCanvas._logicalWidth || 1536,
         height: canvaCanvas._logicalHeight || 512,
         physicalWidthMm: canvaCanvas._physicalWidthMm || 160.0,
@@ -5046,6 +5018,10 @@ function initExportControls() {
     }
     // Export native Fabric geometry rather than approximating paths/gradients
     // through the legacy reconstruction exporter. Zoom must not affect output.
+    const hasPathText = objects => objects.some(o => (o.path && ['text','i-text','textbox'].includes(o.type)) || (o.type==='group' && hasPathText(o.getObjects())));
+    if (['svg','svg_outlined','pdf','cdr','native_cdr','open_coreldraw'].includes(fmt) && hasPathText(canvaCanvas.getObjects())) {
+      return showToast('Text-on-path is retained in editable project JSON. Vector export of this effect is not verified; save the project or use a raster export.','warn',6500);
+    }
     if (fmt === 'svg' && canvaCanvas._vectorSource) {
       const oldViewport = canvaCanvas.svgViewportTransformation;
       try {

@@ -433,6 +433,25 @@
             </div>
           </div>
 
+          <div class="pro-menu-wrap" data-menu="vector"><button type="button" class="pro-menu-trigger">Vector</button><div class="pro-menu-dropdown" style="max-height:65vh;overflow-y:auto;min-width:245px">
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_union"><span>Weld / Union</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_difference"><span>Trim (top from bottom)</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_intersection"><span>Intersect</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_xor"><span>Exclude overlap</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_regionfill"><span>Fill closed region</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_contour"><span>Contour offset</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_blend"><span>Blend polygons</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_clip"><span>Clip artwork into top shape</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_release"><span>Release clip</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_envelope"><span>Polygon envelope / shear</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_extrude"><span>Polygon extrusion</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_textpath"><span>Fit text to path</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_distx"><span>Distribute centers horizontally</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_disty"><span>Distribute centers vertically</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_polygon"><span>Regular polygon</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_star"><span>Custom star</span></button>
+              <button type="button" class="pro-menu-action" data-pro-cmd="vec_preflight"><span>Print preflight</span></button>
+            </div></div>
           <div class="pro-menu-wrap" data-menu="effects">
             <button type="button" class="pro-menu-trigger">Effects</button>
             <div class="pro-menu-dropdown">
@@ -2494,8 +2513,7 @@ Total Fat: -- g</textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="aiResultAddLayerBtn" class="btn-outline-clean">Add image layer</button>
         <button type="button" id="aiResultDownloadBtn" class="btn-outline-clean">Download PNG</button>
-        <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as Full Artwork in
-          Studio</button>
+        <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as new design</button>
       </div>
     </div>
   </div>
@@ -2518,7 +2536,8 @@ Total Fat: -- g</textarea>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="btnRejectAiEdit" class="btn-outline-clean">Reject &amp; Keep Original</button>
-        <button type="button" id="btnAcceptAiEdit" class="btn-olive-primary">Apply Edited Artwork</button>
+        <button type="button" id="btnAiEditAddLayer" class="btn-outline-clean">Add as layer</button>
+        <button type="button" id="btnAcceptAiEdit" class="btn-olive-primary">Open as new design</button>
       </div>
     </div>
   </div>
@@ -2884,6 +2903,18 @@ Total Fat: -- g</textarea>
     </div>
   </div>
 
+  <dialog id="gomziVectorDialog" style="border:1px solid #ccd5c5;border-radius:12px;padding:22px;max-width:min(460px,90vw);width:420px;box-shadow:0 16px 64px #17251844;color:#223320;background:#fff">
+    <form id="gomziVectorDialogForm" method="dialog" style="display:grid;gap:12px">
+      <h3 id="gomziVectorDialogTitle" style="margin:0;font-size:17px">Vector effect</h3>
+      <p id="gomziVectorDialogHelp" style="margin:0;font-size:12px;color:#546451"></p>
+      <div id="gomziVectorDialogFields" style="display:grid;gap:10px"></div>
+      <div role="status" id="gomziVectorDialogError" style="font-size:12px;color:#ad3030"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" id="gomziVectorDialogCancel" class="btn-outline-clean">Cancel</button>
+        <button type="submit" id="gomziVectorDialogApply" class="btn-olive-primary">Apply</button>
+      </div>
+    </form>
+  </dialog>
   <!-- Application Modules -->
   <script src="/static/js/auth_profile.js?v=1.0"></script>
   <script src="/static/js/production_export.js?v=1.0"></script>
@@ -2922,16 +2953,17 @@ Total Fat: -- g</textarea>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
   <script src="/static/js/studio_vector.js?v=vector-1"></script>
-  <script src="/static/js/studio_core.js?v=vector-1"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-2"></script>
+  <script src="/static/js/studio_core.js?v=vector-2"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-1"></script>
-  <script src="/static/js/studio_modules.js?v=vector-1"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-1"></script>
+  <script src="/static/js/studio_ai.js?v=vector-2"></script>
+  <script src="/static/js/studio_modules.js?v=vector-2"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-2"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
