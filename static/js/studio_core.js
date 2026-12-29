@@ -1270,7 +1270,13 @@ if (typeof window !== 'undefined') {
 
 function pushCanvasHistory() {
   if (isHistoryLocked || !canvaCanvas) return;
-  const jsonStr = JSON.stringify(canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS));
+  const jsonStr = JSON.stringify({
+    ...canvaCanvas.toDatalessJSON(CANONICAL_CANVAS_PROPS),
+    _documentGeometry: { width: canvaCanvas._logicalWidth, height: canvaCanvas._logicalHeight,
+      physicalWidthMm: canvaCanvas._physicalWidthMm, physicalHeightMm: canvaCanvas._physicalHeightMm,
+      artifactId: canvaCanvas._artifactId || null, referenceUrl: canvaCanvas._originalReferenceUrl || null,
+      vectorSource: canvaCanvas._vectorSource || null }
+  });
   if (canvasHistory[historyIndex] === jsonStr) return;
   if (historyIndex < canvasHistory.length - 1) {
     canvasHistory = canvasHistory.slice(0, historyIndex + 1);
@@ -1298,7 +1304,18 @@ function redoCanvas() {
 function loadHistoryIndex(idx) {
   if (!canvaCanvas || !canvasHistory[idx]) return;
   isHistoryLocked = true;
-  canvaCanvas.loadFromJSON(canvasHistory[idx], () => {
+  const snapshot = JSON.parse(canvasHistory[idx]);
+  const geometry = snapshot._documentGeometry;
+  delete snapshot._documentGeometry;
+  canvaCanvas.loadFromJSON(snapshot, () => {
+    if (geometry && geometry.width && geometry.height) {
+      canvaCanvas._physicalWidthMm = geometry.physicalWidthMm;
+      canvaCanvas._physicalHeightMm = geometry.physicalHeightMm;
+      canvaCanvas._artifactId = geometry.artifactId;
+      canvaCanvas._originalReferenceUrl = geometry.referenceUrl;
+      canvaCanvas._vectorSource = geometry.vectorSource;
+      resizeLogicalArtboard(geometry.width, geometry.height);
+    }
     // Strip any transient draft objects if captured
     canvaCanvas.getObjects().filter(o => o.isTempInlineEdit || o.isTempInlineMask).forEach(o => canvaCanvas.remove(o));
     isHistoryLocked = false;
@@ -1761,13 +1778,13 @@ function initUniversalImportEngine() {
           : (st?.message || 'Requires licensed Windows CorelDRAW + Desktop Bridge');
       }
       if (cdrVectorBtn) {
-        cdrVectorBtn.disabled = !vecAvail;
+        cdrVectorBtn.disabled = false; // embedded SVG may work even without a host converter
         cdrVectorBtn.style.opacity = vecAvail ? '1' : '0.55';
       }
       if (cdrVectorSub) {
         cdrVectorSub.textContent = vecAvail
           ? `Ready (${st.inkscape_installed ? 'Inkscape/libcdr' : 'LibreOffice'}) — extracts editable vectors without CorelDRAW`
-          : 'Requires Inkscape/libcdr or LibreOffice Draw on host';
+          : 'No host converter detected; embedded vector SVG can still be attempted';
       }
     } catch (_) { }
     if (cdrModal) cdrModal.style.display = 'flex';
@@ -1781,6 +1798,7 @@ function initUniversalImportEngine() {
   async function _runCdrModeImport(mode) {
     if (!_pendingCdrFile) return;
     const f = _pendingCdrFile;
+    const sourceCanvas = canvaCanvas, sourceDoc = canvaCanvas?._activeDocId, sourceHistory = historyIndex;
     if (cdrModal) cdrModal.style.display = 'none';
     const labelMap = { native: 'Native CDR', vector: 'Advanced Vector (libcdr)', protected: 'Protected Mode' };
     showToast(`Importing ${f.name} (${labelMap[mode] || mode})...`, 'info', 8000);
@@ -1792,6 +1810,19 @@ function initUniversalImportEngine() {
       const data = await _safeJsonResponse(res);
       if (!data.success) {
         return showToast(`CDR Import: ${data.error || 'Failed'}`, 'error', 6000);
+      }
+      if (data.optimized_svg_url && window.GomziVectorStudio) {
+        if (!/^\/static\/cdr_assets\/[a-zA-Z0-9_-]+\/optimized\.svg$/.test(data.optimized_svg_url)) throw Error('Invalid converted SVG location.');
+        const svgResponse = await fetch(data.optimized_svg_url, {credentials:'same-origin'});
+        if (!svgResponse.ok) throw Error('Converted vector could not be retrieved.');
+        const staged = await window.GomziVectorStudio.stageSvg(await svgResponse.text(), f.name);
+        if (canvaCanvas !== sourceCanvas || sourceCanvas._activeDocId !== sourceDoc || historyIndex!==sourceHistory) throw Error('Document changed while importing; try again.');
+        if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open CDR as a new vector document? Save current work first.'))return;
+        commitNativeVectorDocument(staged, 'CDR vector conversion', data);
+        return;
+      }
+      if (mode === 'native' && !data.raw_objects?.length && !data.fabric_json?.objects?.length) {
+        throw Error('Native inventory is available but no editable scene was returned. Use Advanced Vector mode to open the converted SVG.');
       }
       await hydrateReconstructedScene(data, () => {
         if (data.doc_id) canvaCanvas._activeCdrDocId = data.doc_id;
@@ -1811,6 +1842,7 @@ function initUniversalImportEngine() {
       const file = e.target.files?.[0];
       if (file) {
         if (/\.cdr$/i.test(file.name)) _openCdrModeDialog(file);
+        else if (/\.svg$/i.test(file.name) && window.GomziVectorStudio) openNativeVectorFile(file);
         else processUniversalDesignFile(file);
       }
       fileInput.value = '';
@@ -1917,6 +1949,13 @@ function _hydrateSingleObjectAsync(spec) {
       return;
     }
 
+    if (t === 'path' && Array.isArray(spec.path)) {
+      return resolve(new fabric.Path(spec.path, {
+        ...commonProps, ...(spec.left == null ? {left:undefined} : {}), ...(spec.top == null ? {top:undefined} : {}),
+        fill: _buildFabricFill(spec.fill, spec.width, spec.height), stroke: spec.stroke || null,
+        strokeWidth: spec.strokeWidth ?? 1, angle: spec.angle || 0, scaleX: spec.scaleX ?? 1, scaleY: spec.scaleY ?? 1,
+      }));
+    }
     if (t === 'rect') {
       return resolve(new fabric.Rect({
         ...commonProps,
@@ -1988,9 +2027,60 @@ function _hydrateSingleObjectAsync(spec) {
   });
 }
 
+function commitNativeVectorDocument(staged, kind, data = {}) {
+  if (!canvaCanvas || !staged.objects.length) throw Error('No editable artwork.');
+  pushCanvasHistory();
+  const oldLock = isHistoryLocked;
+  isHistoryLocked = true;
+  try {
+    canvaCanvas.discardActiveObject();
+    canvaCanvas.clear();
+    canvaCanvas.backgroundColor = '#ffffff';
+    canvaCanvas._physicalWidthMm = staged.dimensions.width;
+    canvaCanvas._physicalHeightMm = staged.dimensions.height;
+    canvaCanvas._artifactId = data.artifact_id || null;
+    canvaCanvas._activeCdrDocId = data.doc_id || null;
+    canvaCanvas._originalReferenceUrl = data.original_url || null;
+    canvaCanvas._vectorSource = {filename:staged.filename,kind,warnings:[...staged.warnings,...(data.warnings||[])]};
+    canvaCanvas._ocrRegions=[];canvaCanvas._ocrLogInfo=null;canvaCanvas._lastFidelity=null;
+    canvaCanvas._lastHydrationStats = {requested:staged.objects.length,hydrated:staged.objects.length,skipped:0,aborted:false};
+    canvaCanvas._activeDocId = 'vector_'+Date.now();
+    window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
+    // Opening a source creates an unsaved new document; don't overwrite a loaded project.
+    activeProjectId=null;window.activeProjectId=null;window.INITIAL_PROJECT_ID=null;
+    resizeLogicalArtboard(staged.width,staged.height);
+    staged.objects.forEach(obj=>canvaCanvas.add(obj));
+    brandLogoObject=null;
+    if(typeof updateOcrStatusStrip==='function')updateOcrStatusStrip();
+    const title=document.getElementById('canvaDocTitleInput');
+    if(title)title.value=staged.filename.replace(/\.[^.]+$/,'');
+  } finally { isHistoryLocked=oldLock; }
+  canvaCanvas.requestRenderAll();pushCanvasHistory();refreshLayersList();
+  fitCanvasToStage();setSaveStatus('unsaved');
+  window.gomziProV2?.refreshAll();
+  if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
+  const warnings=canvaCanvas._vectorSource.warnings;
+  showToast(kind+': '+staged.objects.length+' editable objects'+(warnings.length?' · '+warnings.join(' · '):''),warnings.length?'info':'success',6500);
+}
+async function openNativeVectorFile(file) {
+  if (!canvaCanvas) return;
+  const sourceCanvas=canvaCanvas, sourceDoc=sourceCanvas._activeDocId, revision=historyIndex;
+  try {
+    if (file.size > 12*1024*1024) throw Error('SVG exceeds 12 MiB.');
+    showToast('Reading vector shapes and text…','info');
+    const staged=await window.GomziVectorStudio.stageSvg(await file.text(),file.name);
+    if(sourceCanvas!==canvaCanvas||sourceDoc!==canvaCanvas._activeDocId||revision!==historyIndex) throw Error('Document changed during import; try again.');
+    if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open as a new vector document? Save your current work first.'))return;
+    commitNativeVectorDocument(staged,'Native SVG');
+  } catch(e){showToast('SVG import: '+e.message,'error',6000);}
+}
 async function hydrateReconstructedScene(data, onComplete) {
   if (!canvaCanvas || !data) return;
   const rawObjs = data.raw_objects || data.fabric_json?.objects || [];
+  if (!rawObjs.length) {
+    showToast('No editable objects were returned. Current artwork was preserved.', 'error');
+    return;
+  }
   const logW = data.canvas_width || data.fabric_json?.width || 1536;
   const logH = data.canvas_height || data.fabric_json?.height || 512;
   const dimsMm = data.dimensions_mm || { width: 160.0, height: Math.round(160.0 * (logH / logW)) };
@@ -4825,6 +4915,7 @@ async function saveCurrentProject(options = {}) {
           physicalWidthMm: canvaCanvas._physicalWidthMm || 160.0,
           physicalHeightMm: canvaCanvas._physicalHeightMm || 65.0,
           artifactId: canvaCanvas._artifactId || null,
+          vectorSource: canvaCanvas._vectorSource || null,
           originalReferenceUrl: canvaCanvas._originalReferenceUrl || null,
           docRevision: window._activeLabelDocRev || 0,
         },
@@ -4952,6 +5043,27 @@ function initExportControls() {
       const jsonBlob = new Blob([JSON.stringify(fullJson, null, 2)], { type: 'application/json' });
       dlBlob(jsonBlob, `${docTitle}_project.json`);
       return showToast('Exported editable project JSON', 'success');
+    }
+    // Export native Fabric geometry rather than approximating paths/gradients
+    // through the legacy reconstruction exporter. Zoom must not affect output.
+    if (fmt === 'svg' && canvaCanvas._vectorSource) {
+      const oldViewport = canvaCanvas.svgViewportTransformation;
+      try {
+        canvaCanvas.svgViewportTransformation = false;
+        const w = canvaCanvas._logicalWidth || canvaCanvas.getWidth();
+        const h = canvaCanvas._logicalHeight || canvaCanvas.getHeight();
+        const svg = canvaCanvas.toSVG({
+          suppressPreamble: true,
+          width: (canvaCanvas._physicalWidthMm || w * 25.4 / 96) + 'mm',
+          height: (canvaCanvas._physicalHeightMm || h * 25.4 / 96) + 'mm',
+          viewBox: {x:0,y:0,width:w,height:h}
+        });
+        dlBlob(new Blob([svg], {type:'image/svg+xml'}), docTitle + '.svg');
+        showToast('Editable SVG downloaded; fonts must be installed on the destination.', 'success');
+      } catch (e) {
+        showToast('SVG export error: ' + e.message, 'error');
+      } finally { canvaCanvas.svgViewportTransformation = oldViewport; }
+      return;
     }
     if (fmt === 'svg' || fmt === 'svg_outlined' || fmt === 'pdf' || fmt === 'cdr') {
       const vecFmtMap = {

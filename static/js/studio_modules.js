@@ -165,6 +165,7 @@ async function openProjectById(projId) {
       canvaCanvas._ocrRegions = [];
       canvaCanvas._ocrLogInfo = null;
       canvaCanvas._originalReferenceUrl = null;
+      canvaCanvas._vectorSource = null;
       canvaCanvas._activeDocSha256 = null;
       canvaCanvas.discardActiveObject();
       canvaCanvas.clear();
@@ -183,6 +184,7 @@ async function openProjectById(projId) {
       canvaCanvas._physicalWidthMm = cj.physicalWidthMm || 160.0;
       canvaCanvas._physicalHeightMm = cj.physicalHeightMm || 65.0;
       canvaCanvas._artifactId = cj.artifactId || null;
+      canvaCanvas._vectorSource = cj.vectorSource || null;
       canvaCanvas._originalReferenceUrl = cj.originalReferenceUrl || cj.backgroundImageUrl || data.thumbnail || null;
       window._activeLabelDocRev = cj.docRevision || 0;
       canvaCanvas.loadFromJSON(cj, () => {

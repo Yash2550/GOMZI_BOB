@@ -20,7 +20,11 @@
       if (r.ok && (await r.json()).available) el('psLocal').hidden = el('psDesktop').hidden = false;
     } catch { /* The file exchange works independently of the desktop bridge. */ }
   }
-  el('psExportMenu').onclick = el('psImportMenu').onclick = show;
+  el('psExportMenu').onclick = show;
+  el('psImportMenu').onclick = () => {
+    if(typeof switchMainView==='function') switchMainView('photo-studio');
+    else show();
+  };
   el('psClose').onclick = () => panel.close();
   panel.onclose = () => { job++; worker?.terminate(); worker = null; busy(false); };
   el('psChoose').onclick = async () => {

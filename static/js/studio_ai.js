@@ -557,6 +557,11 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model) {
       },
     });
   };
+  const addLayerBtn=document.getElementById('aiResultAddLayerBtn');
+  if(addLayerBtn)addLayerBtn.onclick=()=>{
+    modal.style.display='none';
+    addStickerToCanvas(imgUrl, 'AI-generated raster artwork ('+provider+')');
+  };
   document.getElementById('aiResultDownloadBtn').onclick = () => {
     const a = document.createElement('a');
     a.href = imgUrl;
@@ -614,7 +619,9 @@ async function executeNonDestructiveAiEdit(mode, provider) {
 
 async function runConvertToVector() {
   if (!canvaCanvas) return;
-  showToast('Vectorizing artwork into editable shapes, clean plate & text...', 'info', 8000);
+  if(!confirm('Trace the current page into a NEW reconstructed design? Existing vector objects will be rasterized for analysis; the original project will not be overwritten.'))return;
+  const origin=canvaCanvas, doc=origin._activeDocId, revision=historyIndex;
+  showToast('Vectorizing a copy into editable shapes, clean plate & text...', 'info', 8000);
   const dataUrl = getCleanCanvasDataURL(1);
   try {
     const res = await fetch('/api/canva/convert-to-vector', {
@@ -632,7 +639,12 @@ async function runConvertToVector() {
       return showToast(`Vectorization failed: ${d.error || 'Unknown error'}`, 'error', 5000);
     }
     if (typeof hydrateReconstructedScene === 'function') {
-      hydrateReconstructedScene(d, () => {
+      if(origin!==canvaCanvas||origin._activeDocId!==doc||revision!==historyIndex)return showToast('Page changed while tracing. Original artwork is unchanged.','error');
+      await hydrateReconstructedScene(d, () => {
+        activeProjectId=null;window.activeProjectId=null;
+        canvaCanvas._activeDocId='trace_'+Date.now();
+        canvaCanvas._vectorSource={kind:'Reconstructed vectors',filename:'Traced artwork',warnings:['Approximate reconstruction; inspect before print.']};
+        window.gomziProV2?.refreshAll();
         const st = d.stats || {};
         showToast(
           `Converted to ${st.vector_objects || 0} vector & ${st.text_objects || 0} text layers`,

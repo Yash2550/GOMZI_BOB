@@ -138,10 +138,23 @@
     switch (cmd) {
       case 'new_doc':
         if (canvas) {
-          canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
-          canvas.backgroundColor = '#FFFFFF';
+          if (canvas.getObjects().some(o=>!isInternalOverlay(o)) &&
+              !window.confirm('Start a new design? Save your current design first if you need it.')) break;
+          const was = isHistoryLocked; isHistoryLocked = true;
+          try {
+            canvas.discardActiveObject();
+            canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
+            canvas.backgroundColor = '#FFFFFF';
+            canvas._vectorSource = null; canvas._artifactId=null; canvas._activeCdrDocId=null;
+            canvas._originalReferenceUrl=null; canvas._ocrRegions=[]; canvas._ocrLogInfo=null;
+            canvas._activeDocId='design_'+Date.now();
+            activeProjectId=window.activeProjectId=window.INITIAL_PROJECT_ID=null;
+            window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
+            canvasHistory=[];historyIndex=-1;
+          } finally {isHistoryLocked=was;}
           canvas.renderAll();
           if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          if (typeof setSaveStatus === 'function') setSaveStatus('unsaved');
           refreshAllProUI();
           notify('New document created');
         }
@@ -604,7 +617,10 @@
     }
 
     if (isText) {
-      setVal('proTextFontSelect', active.fontFamily || 'Montserrat');
+      const fontSelect=document.getElementById('proTextFontSelect');
+      const family=active.fontFamily||'Montserrat';
+      if(fontSelect&&![...fontSelect.options].some(o=>o.value===family)){const opt=document.createElement('option');opt.value=family;opt.textContent=family;fontSelect.add(opt);}
+      setVal('proTextFontSelect', family);
       setVal('proTextSizeInput', Math.round(active.fontSize || 24));
       document.getElementById('proTextBoldBtn')?.classList.toggle('active', active.fontWeight === 'bold' || Number(active.fontWeight) >= 700);
       document.getElementById('proTextItalicBtn')?.classList.toggle('active', active.fontStyle === 'italic');
@@ -634,7 +650,11 @@
     const applyPageSizeFromInputs = () => {
       const wPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageWInput')?.value || 1536, state.unit)));
       const hPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageHInput')?.value || 512, state.unit)));
+      const c=getCanvas(),old=getLogicalDims(c);
+      if(wPx>8192||hPx>8192||wPx*hPx>16000000){notify('Page dimensions exceed editor bounds');return;}
+      if(c){pushCanvasHistory();c._physicalWidthMm=(c._physicalWidthMm||old.w*25.4/96)*wPx/old.w;c._physicalHeightMm=(c._physicalHeightMm||old.h*25.4/96)*hPx/old.h;}
       if (typeof resizeLogicalArtboard === 'function') resizeLogicalArtboard(wPx, hPx);
+      if(c){pushCanvasHistory();setSaveStatus('unsaved');}
       refreshStatusBar();
     };
     document.getElementById('proPageWInput')?.addEventListener('change', applyPageSizeFromInputs);
@@ -705,7 +725,82 @@
   // --------------------------------------------------------------------------
   // 4. LEFT GRAPHIC DESIGN TOOLBOX
   // --------------------------------------------------------------------------
+  let nodeTarget=null, savedControls=null, draft=null, anchors=[], anchorDrag=false;
+  function restoreNodes() {
+    if(nodeTarget&&savedControls){nodeTarget.controls=savedControls.controls;nodeTarget.hasBorders=savedControls.borders;nodeTarget.cornerColor=savedControls.color;nodeTarget.setCoords();}
+    nodeTarget=null;savedControls=null;
+  }
+  function activateNodes() {
+    const canvas=getCanvas(), target=canvas?.getActiveObject();
+    if(state.activeTool!=='shape'||target===nodeTarget)return;
+    restoreNodes();
+    if(!target||target.lockMovementX||target.isLockedArtwork)return;
+    try {
+      const controls=window.GomziVectorStudio.nodeControls(target);
+      savedControls={controls:target.controls,borders:target.hasBorders,color:target.cornerColor};
+      nodeTarget=target;target.controls=controls;target.hasBorders=false;target.cornerColor='#97c448';target.setCoords();
+      canvas.requestRenderAll();
+    }catch(e){notify(e.message)}
+  }
+  function removeDraft() {
+    const c=getCanvas();if(!draft||!c)return;
+    const was=isHistoryLocked;isHistoryLocked=true;
+    try{c.remove(draft);}finally{isHistoryLocked=was;}
+    draft=null;
+  }
+  function addDraft(obj) {
+    removeDraft();
+    const c=getCanvas(),was=isHistoryLocked;isHistoryLocked=true;
+    try{draft=obj;obj.set({selectable:false,evented:false,excludeFromExport:true,isTempSelectionRect:true});c.add(obj);}finally{isHistoryLocked=was;}
+    c.requestRenderAll();
+  }
+  const pathCommands=points=>{
+    if(!points.length)return [];
+    const commands=[['M',points[0].x,points[0].y]];
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      if(a.dx||a.dy||b.dx||b.dy)commands.push(['C',a.x+a.dx,a.y+a.dy,b.x-b.dx,b.y-b.dy,b.x,b.y]);
+      else commands.push(['L',b.x,b.y]);
+    }
+    return commands;
+  };
+  function updateBezierDraft() {
+    if(anchors.length<2)return;
+    addDraft(new fabric.Path(pathCommands(anchors),{fill:null,stroke:'#78a741',strokeWidth:2,strokeUniform:true}));
+  }
+  function finishBezier(close=false) {
+    if(anchors.length<2){notify('Add at least two nodes.');return;}
+    const canvas=getCanvas(),path=pathCommands(anchors);
+    if(close)path.push(['Z']);
+    removeDraft();anchors=[];anchorDrag=false;
+    const obj=new fabric.Path(path,{fill:close?state.activeFill:null,stroke:state.activeStroke,strokeWidth:2,strokeUniform:true,name:'Vector curve',assetType:'native_vector'});
+    canvas.add(obj);canvas.setActiveObject(obj);setActiveTool('pick');canvas.requestRenderAll();refreshAllProUI();
+  }
+  function cropArtboard(a,b) {
+    const canvas=getCanvas(),{w,h}=getLogicalDims(canvas);
+    const x=Math.max(0,Math.floor(Math.min(a.x,b.x))),y=Math.max(0,Math.floor(Math.min(a.y,b.y)));
+    const right=Math.min(w,Math.ceil(Math.max(a.x,b.x))),bottom=Math.min(h,Math.ceil(Math.max(a.y,b.y)));
+    const cw=right-x,ch=bottom-y;
+    if(cw<100||ch<100){notify('Crop must be at least 100 × 100 px.');return;}
+    if(canvas.clipPath){notify('Remove the existing page mask before cropping.');return;}
+    pushCanvasHistory();
+    const was=isHistoryLocked;isHistoryLocked=true;
+    try{
+      canvas.discardActiveObject();
+      for(const o of [...canvas.getObjects(),canvas.backgroundImage,canvas.overlayImage].filter(Boolean)){
+        o.set({left:(o.left||0)-x,top:(o.top||0)-y});o.setCoords();
+      }
+      canvas._physicalWidthMm=(canvas._physicalWidthMm||w*25.4/96)*cw/w;
+      canvas._physicalHeightMm=(canvas._physicalHeightMm||h*25.4/96)*ch/h;
+      resizeLogicalArtboard(cw,ch);
+    }finally{isHistoryLocked=was;}
+    pushCanvasHistory();canvas.requestRenderAll();setSaveStatus('unsaved');
+    notify('Artboard cropped; original objects remain editable. Undo restores page size.');
+  }
   function setActiveTool(toolName) {
+    if(toolName!=='shape')restoreNodes();
+    if(toolName!=='bezier'){anchors=[];anchorDrag=false;}
+    if(toolName!=='crop'&&toolName!=='bezier')removeDraft();
     state.activeTool = toolName;
     document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
@@ -722,6 +817,10 @@
 
     const selectable = toolName === 'pick' || toolName === 'shape';
     canvas.selection = selectable;
+    canvas.skipTargetFind=['crop','bezier','rect','ellipse','polygon','star','hand','zoom'].includes(toolName);
+    if(toolName==='shape')activateNodes();
+    if(toolName==='bezier')notify('Click nodes; drag for curve handles. Enter or double-click finishes; Shift+Enter closes.');
+    if(toolName==='crop')notify('Drag a page rectangle to crop non-destructively.');
     canvas.defaultCursor = toolName === 'hand' ? 'grab' : (toolName === 'zoom' ? 'zoom-in' : (selectable ? 'default' : 'crosshair'));
 
     if (toolName === 'smart_ai') {
@@ -789,6 +888,12 @@
       const tool = state.activeTool;
       const p = canvas.getPointer(opt.e);
 
+      if(tool==='bezier'){
+        const last=anchors.at(-1);
+        if(last && Math.hypot(last.x-p.x,last.y-p.y)<2){finishBezier();return;}
+        anchors.push({x:p.x,y:p.y,dx:0,dy:0});anchorDrag=true;updateBezierDraft();return;
+      }
+      if(tool==='crop'){state.drawStart=p;addDraft(new fabric.Rect({left:p.x,top:p.y,width:1,height:1,fill:'rgba(120,170,64,0.15)',stroke:'#78a741',strokeDashArray:[6,4],strokeWidth:1,strokeUniform:true}));return;}
       if (tool === 'hand') {
         state.isPanning = true;
         state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
@@ -879,6 +984,14 @@
     });
 
     canvas.on('mouse:move', (opt) => {
+      if(state.activeTool==='bezier'&&anchorDrag&&anchors.length){
+        const p=canvas.getPointer(opt.e),a=anchors.at(-1);
+        a.dx=p.x-a.x;a.dy=p.y-a.y;updateBezierDraft();return;
+      }
+      if(state.activeTool==='crop'&&draft&&state.drawStart){
+        const p=canvas.getPointer(opt.e),a=state.drawStart;
+        draft.set({left:Math.min(a.x,p.x),top:Math.min(a.y,p.y),width:Math.abs(p.x-a.x),height:Math.abs(p.y-a.y)});draft.setCoords();canvas.requestRenderAll();return;
+      }
       if (state.isPanning && state.panStart) {
         const stage = document.getElementById('canvaStageWrapper');
         if (stage) {
@@ -906,7 +1019,12 @@
       canvas.requestRenderAll();
     });
 
-    canvas.on('mouse:up', () => {
+    canvas.on('mouse:dblclick',()=>{if(state.activeTool==='bezier'&&anchors.length>=2)finishBezier();});
+    canvas.on('mouse:up', (opt) => {
+      if(state.activeTool==='bezier'){anchorDrag=false;return;}
+      if(state.activeTool==='crop'&&draft&&state.drawStart){
+        const a=state.drawStart,b=canvas.getPointer(opt.e);removeDraft();state.drawStart=null;setActiveTool('pick');cropArtboard(a,b);return;
+      }
       state.isPanning = false;
       if (!state.isDrawingShape) return;
       state.isDrawingShape = false;
@@ -1238,6 +1356,7 @@
       else if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(o.type)) curves++;
     });
 
+    setText('proStatVectorSource',canvas._vectorSource?.kind||'Design');
     setText('proStatObjects', String(objs.length));
     setText('proStatTexts', String(texts));
     setText('proStatCurves', String(curves));
@@ -1294,6 +1413,7 @@
       else if (ctrl && key === 'g') { e.preventDefault(); executeProCommand('group'); }
       else if (ctrl && key === 'u') { e.preventDefault(); executeProCommand('ungroup'); }
       else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
+      else if (state.activeTool==='bezier'&&e.key==='Enter'){e.preventDefault();finishBezier(e.shiftKey);}
       else if (e.key === 'Escape') {
         setActiveTool('pick');
         if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }
@@ -1327,6 +1447,7 @@
       return;
     }
     bindToolboxCanvasEvents();
+    ['selection:created','selection:updated','selection:cleared'].forEach(ev=>canvas.on(ev,activateNodes));
     ['selection:created', 'selection:updated', 'selection:cleared', 'object:added', 'object:removed', 'object:modified'].forEach(ev => {
       canvas.on(ev, refreshAllProUI);
     });

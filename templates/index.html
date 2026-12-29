@@ -244,7 +244,7 @@
                 style="border:none;justify-content:flex-start;background:#E7EFCF;color:#20251F;font-weight:600;">Export
                 for CorelDRAW Designer (ZIP)</button>
               <button type="button" id="psExportMenu" class="btn-outline-clean"
-                style="border:none;justify-content:flex-start;">Photoshop (PSD / PSB)</button>
+                style="border:none;justify-content:flex-start;">Open PSD in Photo Studio</button>
               <button type="button" id="canvaOpenCorelBtn" class="btn-outline-clean"
                 style="border:none;justify-content:flex-start;" disabled
                 title="Requires Windows CorelDRAW Desktop Bridge">Open in CorelDRAW (Bridge)</button>
@@ -976,7 +976,7 @@
                 <button type="button" id="psImportMenu" class="btn-outline-clean"
                   style="width:100%;padding:10px;justify-content:flex-start;">
                   <i data-lucide="layers" style="width:16px;height:16px;color:#74883D;"></i>
-                  Photoshop (PSD / PSB)
+                  Open PSD in Photo Studio
                 </button>
                 <button type="button" id="btnDrawerImportVector" class="btn-outline-clean"
                   style="width:100%;padding:10px;justify-content:flex-start;">
@@ -988,7 +988,7 @@
                   </div>
                 </button>
                 <input type="file" id="universalDesignFileInput"
-                  accept=".cdr,.svg,.pdf,.ai,.eps,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.json" style="display:none;" />
+                  accept=".cdr,.svg,.pdf,.ai,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" style="display:none;" />
 
                 <button type="button" id="btnAddSticker" class="btn-outline-clean"
                   style="width:100%;padding:10px;justify-content:flex-start;">
@@ -1242,9 +1242,9 @@ Total Fat: -- g</textarea>
             <div class="pro-toolbox" id="proToolbox" aria-label="Graphic Design Toolbox">
               <button type="button" class="pro-tool-btn active" data-pro-tool="pick" title="Pick Tool (Space)"><i
                   data-lucide="mouse-pointer-2"></i></button>
-              <button type="button" class="pro-tool-btn" data-pro-tool="shape" title="Shape / Node Edit"><i
+              <button type="button" class="pro-tool-btn" data-pro-tool="shape" title="Edit path & polygon nodes"><i
                   data-lucide="spline"></i></button>
-              <button type="button" class="pro-tool-btn" data-pro-tool="crop" title="Crop Artwork"><i
+              <button type="button" class="pro-tool-btn" data-pro-tool="crop" title="Crop artboard (drag)"><i
                   data-lucide="crop"></i></button>
               <button type="button" class="pro-tool-btn" data-pro-tool="eraser" title="Delete / Eraser"><i
                   data-lucide="eraser"></i></button>
@@ -1253,6 +1253,7 @@ Total Fat: -- g</textarea>
                   data-lucide="search"></i></button>
               <button type="button" class="pro-tool-btn" data-pro-tool="hand" title="Pan / Hand Tool"><i
                   data-lucide="hand"></i></button>
+              <button type="button" class="pro-tool-btn" data-pro-tool="bezier" title="Draw vector path: click nodes, double-click to finish"><i data-lucide="spline"></i></button>
               <button type="button" class="pro-tool-btn" data-pro-tool="pen" title="Freehand / Pen Draw"><i
                   data-lucide="pen-tool"></i></button>
               <div class="pro-tool-sep"></div>
@@ -1557,6 +1558,7 @@ Total Fat: -- g</textarea>
                   <span class="pro-status-chip">Document: <strong id="proStatDoc">Whey Protein 1kg</strong></span>
                   <span class="pro-status-chip">Size: <strong id="proStatSize">1536 x 512 px</strong></span>
                   <span class="pro-status-chip">Color: <strong id="proStatColorMode">RGB / Print</strong></span>
+                  <span class="pro-status-chip">Source: <strong id="proStatVectorSource">Design</strong></span>
                   <span class="pro-status-chip">Objects: <strong id="proStatObjects">0</strong></span>
                   <span class="pro-status-chip">Text: <strong id="proStatTexts">0</strong></span>
                   <span class="pro-status-chip">Regions: <strong id="proStatRegions">0</strong></span>
@@ -2490,6 +2492,7 @@ Total Fat: -- g</textarea>
       <img id="aiResultPreviewImg" src=""
         style="width:100%;max-height:260px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
       <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" id="aiResultAddLayerBtn" class="btn-outline-clean">Add image layer</button>
         <button type="button" id="aiResultDownloadBtn" class="btn-outline-clean">Download PNG</button>
         <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as Full Artwork in
           Studio</button>
@@ -2918,16 +2921,17 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_core.js?v=photo-2"></script>
+  <script src="/static/js/studio_vector.js?v=vector-1"></script>
+  <script src="/static/js/studio_core.js?v=vector-1"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=photo-1"></script>
-  <script src="/static/js/studio_modules.js?v=3.0"></script>
-  <script src="/static/js/studio_pro_v2.js?v=photo-1"></script>
+  <script src="/static/js/studio_ai.js?v=vector-1"></script>
+  <script src="/static/js/studio_modules.js?v=vector-1"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-1"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
