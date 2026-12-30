@@ -222,74 +222,6 @@
     }
     commit(c,[o],items,[],()=>{},c.getObjects().indexOf(o));return items;
   }
-  // Local-coordinate cubic geometry; ellipses use the standard four-cubic approximation.
-  function primitiveCommands(o) {
-    const x=o.width/2,y=o.height/2,k=.5522847498307936;
-    if(o.type==='circle'||o.type==='ellipse')return [['M',x,0],['C',x,k*y,k*x,y,0,y],['C',-k*x,y,-x,k*y,-x,0],['C',-x,-k*y,-k*x,-y,0,-y],['C',k*x,-y,x,-k*y,x,0],['Z']];
-    if(o.type==='rect'){
-      const rx=Math.min(x,o.rx||0),ry=Math.min(y,o.ry||0);
-      if(!rx||!ry)return [['M',-x,-y],['L',x,-y],['L',x,y],['L',-x,y],['Z']];
-      return [['M',-x+rx,-y],['L',x-rx,-y],['C',x-rx+k*rx,-y,x,-y+ry-k*ry,x,-y+ry],['L',x,y-ry],['C',x,y-ry+k*ry,x-rx+k*rx,y,x-rx,y],['L',-x+rx,y],['C',-x+rx-k*rx,y,-x,y-ry+k*ry,-x,y-ry],['L',-x,-y+ry],['C',-x,-y+ry-k*ry,-x+rx-k*rx,-y,-x+rx,-y],['Z']];
-    }
-    if(['polygon','polyline'].includes(o.type)){
-      const d=o.points.map((p,i)=>[i?'L':'M',p.x-o.pathOffset.x,p.y-o.pathOffset.y]);if(o.type==='polygon')d.push(['Z']);return d;
-    }
-    if(o.type==='path')return o.path.map(row=>row.map((n,i)=>i===0?n:n-(i%2?o.pathOffset.x:o.pathOffset.y)));
-    fail('Select a rectangle, ellipse, polygon, polyline or path.');
-  }
-  function toCurves(c) {
-    const [o]=requireCount(c,1);
-    if(o.type==='path')fail('This object is already an editable path.');
-    if(o.clipPath||o.shadow||typeof o.fill==='object'&&o.fill!==null||typeof o.stroke==='object'&&o.stroke!==null)fail('Convert a plain shape without clip, shadow or gradient. Original kept.');
-    const p=new fabric.Path(primitiveCommands(o),{originX:'center',originY:'center',fill:o.fill,stroke:o.stroke,strokeWidth:o.strokeWidth,strokeUniform:o.strokeUniform,strokeLineCap:o.strokeLineCap,strokeLineJoin:o.strokeLineJoin,strokeMiterLimit:o.strokeMiterLimit,strokeDashArray:o.strokeDashArray,strokeDashOffset:o.strokeDashOffset,fillRule:o.fillRule,paintFirst:o.paintFirst,opacity:o.opacity,name:(o.name||o.type)+' curves',assetType:'native_vector'});
-    const matrix=o.calcTransformMatrix().slice();
-    const offset=fabric.util.transformPoint(p.pathOffset,matrix,true);matrix[4]+=offset.x;matrix[5]+=offset.y;
-    fabric.util.applyTransformToObject(p,matrix);p.setCoords();
-    commit(c,[o],[p],[o]);return p;
-  }
-  function approximateRing(o,tolerance=.5){
-    if(o.clipPath||o.shadow||o.stroke&&o.strokeWidth>0||typeof o.fill!=='string'||!o.fill||o.fill==='transparent')fail('Use solid filled, unclipped shapes without outlines.');
-    const path=primitiveCommands(o);
-    if(path.filter(r=>r[0]==='M').length!==1||path.at(-1)[0]!=='Z')fail('Select a single closed shape.');
-    const m=o.calcTransformMatrix(),point=(x,y)=>fabric.util.transformPoint(new fabric.Point(x,y),m),out=[];
-    const add=p=>{out.push(p);if(out.length>250)fail('Curve too complex; simplify or increase tolerance.');};
-    const error=(p,a,b)=>{const d=sub(b,a),n=dot(d,d);return dist(p,lerp(a,b,n?Math.max(0,Math.min(1,dot(sub(p,a),d)/n)):0));};
-    const cubic=(a,b,c,d,depth=0)=>{
-      if(Math.max(error(b,a,d),error(c,a,d))<=tolerance){add(d);return;}
-      if(depth>=14)fail('Cannot approximate this curve at the chosen tolerance.');
-      const ab=lerp(a,b,.5),bc=lerp(b,c,.5),cd=lerp(c,d,.5),abc=lerp(ab,bc,.5),bcd=lerp(bc,cd,.5),mid=lerp(abc,bcd,.5);
-      cubic(a,ab,abc,mid,depth+1);cubic(mid,bcd,cd,d,depth+1);
-    };
-    for(const r of path){
-      if(r[0]==='M'||r[0]==='L')add(point(r[1],r[2]));
-      else if(r[0]==='C')cubic(out.at(-1),point(r[1],r[2]),point(r[3],r[4]),point(r[5],r[6]));
-      else if(r[0]==='Q'){const a=out.at(-1),q=point(r[1],r[2]),b=point(r[3],r[4]);cubic(a,lerp(a,q,2/3),lerp(b,q,2/3),b);}
-      else if(r[0]!=='Z')fail('Unsupported path segment.');
-    }
-    return cleanRing(out);
-  }
-  function curveBoolean(c,mode,tolerance=.5){
-    if(!Number.isFinite(tolerance)||tolerance<.1||tolerance>5)fail('Tolerance must be 0.1–5 document pixels.');
-    const [a,b]=requireCount(c,2),rings=booleanRings(approximateRing(a,tolerance),approximateRing(b,tolerance),mode);
-    if(!rings.length)fail('Result empty; originals kept.');
-    const p=pathFromRings(rings,{fill:a.fill,name:'Approximate curve '+mode,layerCategory:'Vector effects'});
-    commit(c,[a,b],[p],[],()=>{},c.getObjects().indexOf(b)+1);return p;
-  }
-  function compound(c){
-    const [a,b]=requireCount(c,2);
-    const rings=[worldRing(a),worldRing(b)],p=pathFromRings(rings,{fill:a.fill,name:'Compound path (even-odd)',layerCategory:'Vector effects'});
-    commit(c,[a,b],[p],[a,b]);return p;
-  }
-  async function repeat(c,count,dx,dy){
-    const [o]=requireCount(c,1);
-    if(!Number.isInteger(count)||count<1||count>20||![dx,dy].every(v=>Number.isFinite(v)&&Math.abs(v)<=5000))fail('Use 1–20 copies and finite offsets.');
-    if(o.clipPath?.absolutePositioned||o.type==='group')fail('Repeat currently supports individual artwork without absolute clips.');
-    const doc=c._activeDocId,rev=typeof historyIndex==='undefined'?0:historyIndex,base=o.calcTransformMatrix().slice();
-    const items=await Promise.all(Array.from({length:count},()=>clone(o)));
-    if(doc!==c._activeDocId||(typeof historyIndex!=='undefined'&&rev!==historyIndex)||!c.getObjects().includes(o))fail('Document changed; retry.');
-    items.forEach((p,i)=>{const m=base.slice();m[4]+=dx*(i+1);m[5]+=dy*(i+1);fabric.util.applyTransformToObject(p,m);p.set({id:undefined,layerId:undefined,name:(o.name||o.type)+' copy '+(i+1)});p.setCoords();});
-    commit(c,[o],items,[],()=>{},c.getObjects().indexOf(o)+1);return items;
-  }
   function preflight(c) {
     const w=c._logicalWidth||c.getWidth(),h=c._logicalHeight||c.getHeight();
     const issues=[];let raster=0,text=0,vector=0;
@@ -312,5 +244,5 @@
     if(c._vectorSource?.warnings?.length)issues.push(...c._vectorSource.warnings);
     return {raster,text,vector,issues,widthMm:c._physicalWidthMm,heightMm:c._physicalHeightMm};
   }
-  window.GomziVectorOps={toCurves,approximateRing,curveBoolean,compound,repeat,regionFill,envelope,extrude,preflight,area,booleanRings,offsetRing,worldRing,pathFromRings,boolean,contour,clip,releaseClip,blend,distribute,regular,textPath};
+  window.GomziVectorOps={regionFill,envelope,extrude,preflight,area,booleanRings,offsetRing,worldRing,pathFromRings,boolean,contour,clip,releaseClip,blend,distribute,regular,textPath};
 })();

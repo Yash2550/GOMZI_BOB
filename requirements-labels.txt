@@ -2,6 +2,3 @@
 rapidocr-onnxruntime==1.4.4
 opencv-python>=4.9,<6
 numpy>=1.26,<3
-
-# Visual fidelity evaluation uses actual SSIM, not a zero-score fallback.
-scikit-image>=0.22,<1

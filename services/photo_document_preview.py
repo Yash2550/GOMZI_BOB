@@ -14,7 +14,7 @@ MAX_PIXELS = 16_000_000
 MAX_SIDE = 8192
 
 
-def render_photo_document(data, filename, dpi=300, *, page_index=0):
+def render_photo_document(data, filename, dpi=300):
     if not data or len(data) > MAX_BYTES:
         raise ValueError("Choose a non-empty document up to 35 MiB.")
     if dpi not in (150, 300, 450, 600):
@@ -25,9 +25,7 @@ def render_photo_document(data, filename, dpi=300, *, page_index=0):
         with fitz.open(stream=data, filetype="pdf") as doc:
             if doc.needs_pass or not doc.page_count:
                 raise ValueError("Encrypted or empty PDF/AI document.")
-            if not isinstance(page_index, int) or not 0 <= page_index < doc.page_count:
-                raise ValueError("PDF page number is outside the document.")
-            page = doc[page_index]
+            page = doc[0]
             w, h = page.rect.width, page.rect.height
             if not all(math.isfinite(v) and v > 0 for v in (w, h)):
                 raise ValueError("Invalid page dimensions.")

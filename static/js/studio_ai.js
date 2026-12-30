@@ -483,7 +483,6 @@ function initAiComposerAndToolActions() {
     window.aiPromptHistory.unshift({ prompt, provider, model, at: new Date().toLocaleTimeString() });
     if (window.aiPromptHistory.length > 20) window.aiPromptHistory.pop();
 
-    const guard=aiSourceGuard();
     btnGenerate.disabled = true;
     showToast(`Generating artwork via ${provider} (${model || 'default'})...`, 'info', 15000);
 
@@ -506,7 +505,7 @@ function initAiComposerAndToolActions() {
 
       if (d.success && (d.image_url || d.saved_asset?.url)) {
         const finalUrl = d.saved_asset?.url || d.image_url;
-        showGeneratedResultModal(finalUrl, prompt, d.provider, d.model, guard);
+        showGeneratedResultModal(finalUrl, prompt, d.provider, d.model);
       } else {
         showToast(`Generation failed: ${d.error || 'Provider returned an error'}`, 'error', 6000);
       }
@@ -530,7 +529,7 @@ function initAiComposerAndToolActions() {
 }
 
 /* Result Workflow Modal (Open in Editor, Regenerate, View in 3D, Download) */
-function showGeneratedResultModal(imgUrl, prompt, provider, model, guard=aiSourceGuard()) {
+function showGeneratedResultModal(imgUrl, prompt, provider, model) {
   const modal = document.getElementById('aiResultWorkflowModal');
   if (!modal) return showToast('AI result dialog unavailable. The current artwork was not changed.', 'error');
   document.getElementById('aiResultPreviewImg').src = imgUrl;
@@ -538,7 +537,6 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model, guard=aiSourc
   modal.style.display = 'flex';
 
   document.getElementById('aiResultOpenEditorBtn').onclick = () => {
-    if(!guard.relevant())return showToast('Source page changed; download the result or regenerate.','error');
     if (!confirm('Open AI artwork as a new unsaved design? Save your current project first if needed.')) return;
     modal.style.display = 'none';
     openImageAsFullLabel(imgUrl, `AI Generated ${provider}`, {
@@ -552,12 +550,9 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model, guard=aiSourc
   };
   const addLayerBtn=document.getElementById('aiResultAddLayerBtn');
   if(addLayerBtn)addLayerBtn.onclick=()=>{
-    if(!guard.relevant())return showToast('Source page changed; regenerate before adding.','error');
     modal.style.display='none';
-    addStickerToCanvas(imgUrl, 'AI-generated raster artwork ('+provider+')',guard.relevant);
+    addStickerToCanvas(imgUrl, 'AI-generated raster artwork ('+provider+')');
   };
-  const traceBtn=document.getElementById('aiResultTraceBtn');
-  if(traceBtn)traceBtn.onclick=()=>aiTraceIntoCurrent(guard,imgUrl,null,traceBtn,modal);
   document.getElementById('aiResultDownloadBtn').onclick = () => {
     const a = document.createElement('a');
     a.href = imgUrl;
@@ -570,7 +565,8 @@ function showGeneratedResultModal(imgUrl, prompt, provider, model, guard=aiSourc
 /* Non-Destructive Before/After AI Edit Workflow */
 async function executeNonDestructiveAiEdit(mode, provider) {
   if(!canvaCanvas)return;
-  const guard=aiSourceGuard(),origin=guard.c,relevant=guard.relevant;
+  const origin=canvaCanvas,doc=origin._activeDocId,revision=historyIndex;
+  const relevant=()=>origin===canvaCanvas&&doc===origin._activeDocId&&revision===historyIndex;
   const target=document.getElementById('aiEditTargetInput')?.value||'';
   const replacement=document.getElementById('aiEditReplaceInput')?.value||'';
   const prompt=document.getElementById('aiPromptInput')?.value||'';
@@ -617,10 +613,8 @@ async function executeNonDestructiveAiEdit(mode, provider) {
     document.getElementById('btnAiEditAddLayer').onclick=()=>{
       if(!relevant())return showToast('Source page changed. Close this preview and retry.','error');
       document.getElementById('aiBeforeAfterModal').style.display='none';
-      addStickerToCanvas(d.edited_image_url,'AI edit ('+mode+')',relevant);
+      addStickerToCanvas(d.edited_image_url,'AI edit ('+mode+')');
     };
-    const traceBtn=document.getElementById('btnAiEditTrace');
-    if(traceBtn)traceBtn.onclick=()=>aiTraceIntoCurrent(guard,d.edited_image_url,null,traceBtn,document.getElementById('aiBeforeAfterModal'));
     document.getElementById('btnRejectAiEdit').onclick=()=>{
       document.getElementById('aiBeforeAfterModal').style.display='none';showToast('Kept original artwork unchanged','info');
     };
@@ -692,10 +686,7 @@ async function runGrabTextOcr() {
    flatten or delete the source vector document. */
 function aiSourceGuard(){
   const c=canvaCanvas,doc=c?._activeDocId,rev=historyIndex;
-  const snapshot=typeof canvasHistory==='undefined'?null:canvasHistory[rev];
-  return {c,relevant:()=>c&&c===canvaCanvas&&doc===c._activeDocId&&rev===historyIndex&&
-    (typeof canvasHistory==='undefined'||snapshot===canvasHistory[historyIndex])&&
-    (typeof isHistoryLocked==='undefined'||!isHistoryLocked)};
+  return {c,relevant:()=>c&&c===canvaCanvas&&doc===c._activeDocId&&rev===historyIndex};
 }
 function aiLoadImage(url){
   return new Promise((resolve,reject)=>{
@@ -710,57 +701,6 @@ function aiImageSource(o){
   if(!w||!h||w*h>32000000)throw Error('Image exceeds safe AI processing bounds.');
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(el,0,0);
   return canvas.toDataURL('image/png');
-}
-// Trace only the chosen raster, with a staged, editable group and a single
-// history transaction. Keep the original page and image untouched.
-async function aiTraceIntoCurrent(g,url,source=null,button=null,modal=null){
-  if(button)button.disabled=true;
-  try{
-    if(!g.relevant())throw Error('Source page changed; retry.');
-    const image=source||await aiLoadImage(url);
-    const data=aiImageSource(image),c=g.c;
-    const res=await fetch('/api/canva/convert-to-vector',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({image_data:data,width_mm:image.width*25.4/96,height_mm:image.height*25.4/96,use_vision:false})});
-    const d=await res.json(),j=d.fabric_json;
-    if(!res.ok||!d.success||!j)throw Error(d.error||'Vector reconstruction failed.');
-    const w=Number(j.width),h=Number(j.height);
-    if(!(w>0&&h>0&&w*h<=32000000)||!Array.isArray(j.objects)||!j.objects.length||j.objects.length>2000)throw Error('Invalid or oversized reconstruction.');
-    const specs=j.objects.filter(o=>!o.excludeFromExport&&o.assetType!=='original_reference');
-    let timer;
-    let objects;
-    try{objects=await Promise.race([Promise.all(specs.map(o=>_hydrateSingleObjectAsync(o))),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Reconstruction loading timed out.')),25000);})]);}
-    finally{clearTimeout(timer);}
-    if(objects.some(o=>!o)||!objects.some(o=>['path','polygon','rect','ellipse','circle','textbox','i-text','text'].includes(o.type)))throw Error('No complete editable scene returned; original kept.');
-    if(!g.relevant()||(source&&!c.getObjects().includes(source)))throw Error('Source page changed; original kept.');
-    for(const o of objects){if(['textbox','i-text','text'].includes(o.type))o.set({isNativeVectorText:true,needsReview:true});}
-    // An invisible page-sized anchor keeps reconstruction coordinates aligned.
-    const anchor=new fabric.Rect({left:0,top:0,width:w,height:h,fill:'rgba(0,0,0,0)',strokeWidth:0,selectable:false,evented:false,excludeFromExport:true,name:'Trace bounds'});
-    const group=new fabric.Group([anchor,...objects],{originX:'center',originY:'center',name:'AI reconstruction — review',assetType:'ai_reconstruction',layerCategory:'AI editable reconstruction',needsReview:true});
-    // Remove the temporary anchor without recomputing the group's coordinate system.
-    group.remove(anchor);
-    if(source){
-      const matrix=fabric.util.multiplyTransformMatrices(source.calcTransformMatrix(),[source.width/w,0,0,source.height/h,0,0]);
-      // Correct the center if the actual reconstruction extends beyond the source page.
-      const center=group.getCenterPoint(),offset=fabric.util.transformPoint(new fabric.Point(center.x-w/2,center.y-h/2),matrix,true);
-      matrix[4]+=offset.x;matrix[5]+=offset.y;fabric.util.applyTransformToObject(group,matrix);
-    }else{
-      const pw=c._logicalWidth||c.getWidth(),ph=c._logicalHeight||c.getHeight(),scale=Math.min(pw*.8/w,ph*.8/h,1);
-      group.set({left:pw/2,top:ph/2,scaleX:scale,scaleY:scale});
-    }
-    pushCanvasHistory();const was=isHistoryLocked;isHistoryLocked=true;
-    try{c.discardActiveObject();c.insertAt(group,source?c.getObjects().indexOf(source)+1:c.getObjects().length,false);c.setActiveObject(group);group.setCoords();}
-    finally{isHistoryLocked=was;}
-    c.requestRenderAll();pushCanvasHistory();refreshLayersList();setSaveStatus('unsaved');window.gomziProV2?.refreshAll();
-    if(modal)modal.style.display='none';
-    showToast('Added editable reconstruction; ungroup to edit. Review OCR, fonts and raster regions. Original retained.','success',7000);
-    return group;
-  }catch(e){showToast('Trace: '+e.message,'error');}
-  finally{if(button)button.disabled=false;}
-}
-function runTraceSelectedImage(){
-  const g=aiSourceGuard(),o=g.c?.getActiveObject();
-  if(!o||o.type!=='image')return showToast('Select a single raster image layer to trace.','warn');
-  return aiTraceIntoCurrent(g,null,o);
 }
 function aiCommitImageVariant(g,source,image,label){
   if(!g.relevant()||!g.c.getObjects().includes(source))throw Error('Page changed. Original image kept.');

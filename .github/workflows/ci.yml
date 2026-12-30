@@ -2,7 +2,7 @@ name: GOMZI BOB PRO CI
 
 on:
   push:
-    branches: [ main, develop, recovery/design-studio-vector ]
+    branches: [ main, develop ]
   pull_request:
     branches: [ main, develop ]
 
@@ -17,60 +17,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless scikit-image lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests argon2-cffi Flask-Limiter Authlib email-validator gunicorn
+          pip install pytest flask flask-sqlalchemy flask-wtf flask-login pillow numpy opencv-python-headless lxml pymupdf reportlab fonttools psd-tools openai python-dotenv requests argon2-cffi Flask-Limiter Authlib email-validator gunicorn
       - name: Run unit & integration regression suite (no paid external API calls)
         env:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
         run: |
-          pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py tests/test_photo_editable_document.py tests/test_photo_document_preview.py -v
-
-  vector-browser:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install vector test dependencies
-        run: npm install --no-save --no-package-lock playwright@1.51.1 @napi-rs/canvas@0.1.100
-      - name: Run vector geometry and release checks
-        run: |
-          node tests/vector_workspace_geometry.cjs
-          node tests/vector_ops_geometry.cjs
-          node tests/vector_geometry.cjs
-          node tests/vector_ai_safety.cjs
-          python3 tests/vector_workspace_release.py
-          python3 verify_studio_release.py
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install template test dependency
-        run: python3 -m pip install Jinja2
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Run vector editor in Chromium
-        env:
-          GOMZI_SCREENSHOT: vector-browser-fixture.png
-        run: node tests/vector_ops_playwright.cjs
-      - name: Run full workspace template in Chromium
-        env:
-          GOMZI_FULL_SCREENSHOT: design-studio-full.png
-          GOMZI_PHOTO_SCREENSHOT: photo-studio-full.png
-          GOMZI_AI_SCREENSHOT: design-studio-ai.png
-          GOMZI_SVG_SCREENSHOT: design-studio-svg.png
-          GOMZI_REVIEW_SCREENSHOT: design-studio-svg-review.png
-          GOMZI_PDF_SCREENSHOT: design-studio-pdf.png
-        run: node tests/vector_full_workspace_playwright.cjs
-      - name: Save browser screenshot
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: vector-browser-fixture
-          path: |
-            vector-browser-fixture.png
-            design-studio-full.png
-            photo-studio-full.png
-            design-studio-ai.png
-            design-studio-svg.png
-            design-studio-svg-review.png
-            design-studio-pdf.png
+          pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v

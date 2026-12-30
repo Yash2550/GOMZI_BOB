@@ -23,23 +23,6 @@ let studioArtboards = [
 ];
 let activeArtboardIdx = 0;
 
-function initStudioTheme(){
-  // Admin template starts directly in Design Studio, before any navigation
-  // event. Initialize the same lifecycle flags that switchMainView sets.
-  if(!document.body.dataset.activeView&&document.getElementById('viewDesignStudio')?.classList.contains('active')){
-    if(window.GomziWorkspaceManager?.activate)window.GomziWorkspaceManager.activate('studio');
-    else{document.body.dataset.activeView='studio';document.body.dataset.studioActive='true';}
-  }
-  const button=document.getElementById('studioThemeToggle');
-  const apply=theme=>{
-    document.body.dataset.studioTheme=theme;
-    if(button){button.setAttribute('aria-pressed',String(theme==='dark'));button.title=theme==='dark'?'Switch to light workspace':'Switch to charcoal workspace';button.querySelector('span').textContent=theme==='dark'?'Light':'Dark';}
-    if(canvaCanvas){canvaCanvas.requestRenderAll();drawRulers();}
-  };
-  let theme='dark';try{theme=localStorage.getItem('gomzi-studio-theme')==='light'?'light':'dark';}catch(_){}
-  apply(theme);
-  if(button)button.onclick=()=>{theme=theme==='dark'?'light':'dark';try{localStorage.setItem('gomzi-studio-theme',theme);}catch(_){}apply(theme);};
-}
 function refreshLucideIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -128,8 +111,6 @@ function switchMainView(viewName) {
     showToast('This workspace could not load. Reload Studio to try again.', 'error');
     return;
   }
-  clearTimeout(window.__toastTimer);
-  const previousToast=document.getElementById('canvaStudioToast');if(previousToast)previousToast.style.display='none';
   const isStudioView = (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio');
   if (window.GomziWorkspaceManager && typeof window.GomziWorkspaceManager.activate === 'function') {
     window.GomziWorkspaceManager.activate(viewName);
@@ -180,15 +161,12 @@ function switchMainView(viewName) {
 
   if (isStudioView) {
     document.getElementById('viewDesignStudio')?.classList.add('active');
-    if (viewName === 'studio') {
-      closeStudioDrawer();
-      switchVectorDock('objects');
-    } else if (viewName === 'ai-generator') {
+    if (viewName === 'ai-generator') {
       switchStudioDrawer('aitools');
-      switchVectorDock('objects');
     } else if (viewName === '3d-studio') {
-      closeStudioDrawer();
-      switchVectorDock('preview');
+      const p = document.getElementById('canvaLiveJarPanel');
+      if (p) p.classList.remove('collapsed');
+      document.getElementById('studio3dToggleBtn')?.classList.add('active');
     }
     setTimeout(() => {
       fitCanvasToStage();
@@ -203,13 +181,7 @@ function switchMainView(viewName) {
     document.getElementById(elId).classList.add('active');
     if (viewName === 'photo-studio') {
       if (window.openPhotoWorkspace) window.openPhotoWorkspace();
-      else {
-        const status=document.getElementById('photoNativeStatus');
-        if(status){status.textContent='Photo controller unavailable. Open the standalone editor or refresh the verified release.';status.dataset.error='true';}
-        const frame=document.getElementById('photoNativeFrame');
-        if(frame&&!frame.getAttribute('src'))frame.src=frame.dataset.src;
-        document.getElementById('photoStandaloneLink')?.removeAttribute('hidden');
-      }
+      else document.getElementById('photoStatus').textContent = 'Photo tools failed to load. Reload this page.';
     }
   }
 
@@ -228,39 +200,14 @@ function switchMainView(viewName) {
 /* ============================================================================
    VERTICAL EDITING TOOL RAIL & CONTEXTUAL DRAWERS
    ============================================================================ */
-function closeStudioDrawer() {
-  document.getElementById('studioLeftPanel')?.classList.add('collapsed');
-  document.querySelectorAll('#studioToolRail [data-drawer]').forEach(b => {
-    b.classList.remove('active');b.setAttribute('aria-expanded','false');
-  });
-  setTimeout(fitCanvasToStage, 220);
-}
-function switchVectorDock(mode) {
-  if(mode==='preview')window.setVectorFocusMode?.(false);
-  const objects = document.getElementById('vectorObjectsDock');
-  const preview = document.getElementById('canvaLiveJarPanel');
-  if(!objects||!preview)return;
-  const isPreview=mode==='preview';
-  objects.hidden=isPreview;preview.hidden=!isPreview;
-  document.getElementById('vectorObjectsDockBtn')?.setAttribute('aria-selected',String(!isPreview));
-  document.getElementById('vectorPreviewDockBtn')?.setAttribute('aria-selected',String(isPreview));
-  const toggle=document.getElementById('studio3dToggleBtn');
-  toggle?.classList.toggle('active',isPreview);toggle?.setAttribute('aria-pressed',String(isPreview));
-  if(isPreview)requestAnimationFrame(()=>{
-    if(typeof resizeThreeViewport==='function')resizeThreeViewport();
-    if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
-  });
-}
 function switchStudioDrawer(drawerKey) {
-  window.setVectorFocusMode?.(false);
   const leftCol = document.getElementById('studioLeftPanel');
   if (leftCol && leftCol.classList.contains('collapsed')) {
     leftCol.classList.remove('collapsed');
   }
 
   document.querySelectorAll('.rail-btn').forEach(b => {
-    const active=b.getAttribute('data-drawer')===drawerKey;
-    b.classList.toggle('active',active);b.setAttribute('aria-expanded',String(active));
+    b.classList.toggle('active', b.getAttribute('data-drawer') === drawerKey);
   });
   document.querySelectorAll('.drawer-view').forEach(v => {
     v.classList.remove('active');
@@ -297,9 +244,9 @@ function drawRulers() {
   rTop.height = 22;
   const ctxX = rTop.getContext('2d');
   ctxX.clearRect(0, 0, rTop.width, 22);
-  ctxX.fillStyle = document.body.dataset.studioTheme==='dark'?'#c2c7ce':'#68736D';
+  ctxX.fillStyle = '#68736D';
   ctxX.font = '600 9.5px Inter, sans-serif';
-  ctxX.strokeStyle = document.body.dataset.studioTheme==='dark'?'#666970':'#CBD3D6';
+  ctxX.strokeStyle = '#CBD3D6';
   ctxX.lineWidth = 1;
 
   const step = zoom >= 4 ? 10 : zoom >= 1.8 ? 25 : zoom < 0.2 ? 500 : zoom < 0.45 ? 250 : zoom < 0.9 ? 100 : 50;
@@ -318,9 +265,9 @@ function drawRulers() {
   rLeft.height = Math.max(200, stage.clientHeight);
   const ctxY = rLeft.getContext('2d');
   ctxY.clearRect(0, 0, 22, rLeft.height);
-  ctxY.fillStyle = document.body.dataset.studioTheme==='dark'?'#c2c7ce':'#68736D';
+  ctxY.fillStyle = '#68736D';
   ctxY.font = '600 9.5px Inter, sans-serif';
-  ctxY.strokeStyle = document.body.dataset.studioTheme==='dark'?'#666970':'#CBD3D6';
+  ctxY.strokeStyle = '#CBD3D6';
   ctxY.lineWidth = 1;
 
   for (let val = 0; val <= hPx; val += step) {
@@ -352,7 +299,7 @@ function fitCanvasToStage() {
   const vpH = Math.max(220, stageWrapper.clientHeight);
   const availableW = Math.max(200, vpW - 48);
   const availableH = Math.max(150, vpH - 48);
-  const scale = Math.min(32.0, Math.max(0.05, Math.min(availableW / logicalW, availableH / logicalH)));
+  const scale = Math.min(32.0, Math.max(0.05, Math.min(availableW / logicalW, availableH / logicalH, 0.92)));
 
   container.style.width = `${vpW}px`;
   container.style.height = `${vpH}px`;
@@ -362,7 +309,6 @@ function fitCanvasToStage() {
   const offsetY = Math.round((vpH - logicalH * scale) / 2);
   canvaCanvas.setViewportTransform([scale, 0, 0, scale, offsetX, offsetY]);
   canvaCanvas.calcOffset();
-  applyAdaptiveVectorRendering(canvaCanvas, scale);
   canvaCanvas.requestRenderAll();
   updateZoomReadout(scale);
   drawRulers();
@@ -485,7 +431,7 @@ function applyViewportZoomAtPoint(targetZoom, screenPt) {
   const lh = canvaCanvas._logicalHeight || 512;
   const vpW = canvaCanvas.getWidth();
   const vpH = canvaCanvas.getHeight();
-  if (!screenPt && lw * zoom <= vpW - 24 && lh * zoom <= vpH - 24) {
+  if (lw * zoom <= vpW - 24 && lh * zoom <= vpH - 24) {
     const vpt = canvaCanvas.viewportTransform.slice();
     vpt[4] = Math.round((vpW - lw * zoom) / 2);
     vpt[5] = Math.round((vpH - lh * zoom) / 2);
@@ -504,41 +450,6 @@ function applyViewportZoomAtPoint(targetZoom, screenPt) {
   }
 }
 window.applyViewportZoomAtPoint = applyViewportZoomAtPoint;
-function refreshVectorViewport() {
-  if (!canvaCanvas) return;
-  applyAdaptiveVectorRendering(canvaCanvas, canvaCanvas.getZoom());
-  canvaCanvas.requestRenderAll();
-  updateZoomReadout(canvaCanvas.getZoom());
-  drawRulers();
-  window._repositionQuickEditOnViewportChange?.();
-}
-window.fitVectorSelection = function () {
-  const active=canvaCanvas?.getActiveObject();
-  if (!active) return fitCanvasToStage();
-  const bounds=active.getBoundingRect(true,true);
-  const vpt=window.GomziVectorWorkspace.fitBounds(bounds,canvaCanvas.getWidth(),canvaCanvas.getHeight());
-  canvaCanvas.setViewportTransform(vpt);
-  refreshVectorViewport();
-};
-window.panVectorViewport = function (dx,dy) {
-  if (!canvaCanvas || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  const vpt=canvaCanvas.viewportTransform.slice();
-  vpt[4]+=dx;vpt[5]+=dy;
-  canvaCanvas.setViewportTransform(vpt);
-  canvaCanvas.requestRenderAll();
-  drawRulers();
-  window._repositionQuickEditOnViewportChange?.();
-};
-window.setVectorSnap = function (enabled=!isSnapEnabled) {
-  isSnapEnabled=Boolean(enabled);
-  for(const id of ['ctxSnapToggleBtn','proSnapToggleBtn']) {
-    const b=document.getElementById(id);
-    b?.classList.toggle('active',isSnapEnabled);
-    b?.setAttribute('aria-pressed',String(isSnapEnabled));
-  }
-  return isSnapEnabled;
-};
-
 
 function updateZoomReadout(scale) {
   const pct = `${Math.round(scale * 100)}%`;
@@ -654,18 +565,14 @@ function initGomziStudio() {
 
   // Rail clicks
   document.querySelectorAll('.rail-btn[data-drawer]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const panel=document.getElementById('studioLeftPanel');
-      if(btn.classList.contains('active')&&!panel?.classList.contains('collapsed'))closeStudioDrawer();
-      else switchStudioDrawer(btn.getAttribute('data-drawer'));
-    });
+    btn.addEventListener('click', () => switchStudioDrawer(btn.getAttribute('data-drawer')));
   });
 
-  closeStudioDrawer();
   // Drawer collapse buttons
   document.querySelectorAll('.drawer-collapse-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      closeStudioDrawer();
+      document.getElementById('studioLeftPanel')?.classList.toggle('collapsed');
+      setTimeout(fitCanvasToStage, 220);
     });
   });
 
@@ -690,14 +597,6 @@ function initGomziStudio() {
   });
   canvaCanvas._logicalWidth = 1536;
   canvaCanvas._logicalHeight = 512;
-  const renderBaseBackground=canvaCanvas._renderBackground;
-  canvaCanvas._renderBackground=function(ctx){
-    renderBaseBackground.call(this,ctx);
-    if(this._suppressOcrOverlays||document.body.dataset.studioTheme!=='dark')return;
-    const v=this.viewportTransform,w=this._logicalWidth||1536,h=this._logicalHeight||512;
-    ctx.save();ctx.beginPath();ctx.rect(0,0,this.width,this.height);ctx.rect(v[4],v[5],w*v[0],h*v[3]);ctx.clip('evenodd');ctx.fillStyle='#27292d';ctx.fillRect(0,0,this.width,this.height);ctx.restore();
-  };
-  initStudioTheme();
 
   // CorelDRAW-style Cursor-Centered Mouse Wheel Zoom (5% to 6400%)
   canvaCanvas.on('mouse:wheel', (opt) => {
@@ -731,20 +630,15 @@ function initGomziStudio() {
   let isViewportPanning = false;
   let panLastX = 0;
   let panLastY = 0;
-  let panPreviousSelection = true;
-  let previousCursor='default';
 
   window.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
+    if (document.body.dataset.activeView === 'photo-studio') return;
     const tag = (document.activeElement?.tagName || '').toLowerCase();
-    const inText = ['input', 'textarea', 'select', 'button'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
+    const inText = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
     if (inText) return;
     if (e.code === 'Space' && !isSpaceHeld) {
-      e.preventDefault();
       isSpaceHeld = true;
       if (canvaCanvas) {
-        previousCursor=canvaCanvas.defaultCursor;
-        canvaCanvas.__gomziSpacePan=true;
         canvaCanvas.defaultCursor = 'grab';
         canvaCanvas.setCursor('grab');
       }
@@ -755,9 +649,12 @@ function initGomziStudio() {
     }
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space' && isSpaceHeld) {
+    if (e.code === 'Space') {
       isSpaceHeld = false;
-      if(canvaCanvas){canvaCanvas.__gomziSpacePan=false;canvaCanvas.defaultCursor=previousCursor;if(!isViewportPanning)canvaCanvas.setCursor(previousCursor);}
+      if (canvaCanvas && !isViewportPanning) {
+        canvaCanvas.defaultCursor = 'default';
+        canvaCanvas.setCursor('default');
+      }
     }
   });
 
@@ -765,33 +662,32 @@ function initGomziStudio() {
   upperEl?.addEventListener('mousedown', (e) => {
     if (e.button === 1 || (isSpaceHeld && e.button === 0)) {
       e.preventDefault();
-      e.stopImmediatePropagation();
       isViewportPanning = true;
-      panPreviousSelection=canvaCanvas.selection;
       panLastX = e.clientX;
       panLastY = e.clientY;
       canvaCanvas.selection = false;
       canvaCanvas.setCursor('grabbing');
     }
-  },true);
+  });
   window.addEventListener('mousemove', (e) => {
     if (!isViewportPanning || !canvaCanvas) return;
-    window.panVectorViewport(e.clientX-panLastX,e.clientY-panLastY);
-    panLastX=e.clientX;panLastY=e.clientY;
+    const vpt = canvaCanvas.viewportTransform;
+    if (!vpt) return;
+    vpt[4] += e.clientX - panLastX;
+    vpt[5] += e.clientY - panLastY;
+    panLastX = e.clientX;
+    panLastY = e.clientY;
+    canvaCanvas.setViewportTransform(vpt);
+    canvaCanvas.requestRenderAll();
+    drawRulers();
   });
   window.addEventListener('mouseup', () => {
     if (!isViewportPanning) return;
     isViewportPanning = false;
     if (canvaCanvas) {
-      canvaCanvas.selection=panPreviousSelection;
-      canvaCanvas.setCursor(isSpaceHeld?'grab':canvaCanvas.defaultCursor);
+      canvaCanvas.selection = true;
+      canvaCanvas.setCursor(isSpaceHeld ? 'grab' : 'default');
     }
-  });
-
-  window.addEventListener('blur',()=>{
-    if(isViewportPanning)canvaCanvas.selection=panPreviousSelection;
-    if(isSpaceHeld)canvaCanvas.defaultCursor=previousCursor;
-    isSpaceHeld=false;isViewportPanning=false;canvaCanvas.__gomziSpacePan=false;
   });
 
   window.addEventListener('resize', () => {
@@ -826,31 +722,20 @@ function initGomziStudio() {
   canvaCanvas.on('object:removed', onCanvasMutated);
   canvaCanvas.on('text:changed', onCanvasMutated);
 
-  // Page and object edge/center snapping uses screen-pixel tolerance at every zoom.
-  let snapGuide=null;
+  // Center Snapping Guide during move
   canvaCanvas.on('object:moving', (e) => {
-    const obj=e.target;
-    snapGuide=null;
-    if(!isSnapEnabled||!obj||e.e?.altKey||obj.lockMovementX||obj.lockMovementY||!window.GomziVectorWorkspace)return;
-    const selected=new Set(obj.type==='activeSelection'?obj.getObjects():[obj]);
-    const targets=[{left:0,top:0,width:canvaCanvas._logicalWidth,height:canvaCanvas._logicalHeight}];
-    for(const other of canvaCanvas.getObjects()){
-      if(selected.has(other)||other.visible===false||other.isOcrHotspot||other.excludeFromExport||other.isGuideLine||other.isTempOcrBox)continue;
-      targets.push(other.getBoundingRect(true,true));
+    if (!isSnapEnabled || !e.target) return;
+    const obj = e.target;
+    const cw = canvaCanvas._logicalWidth || 1536;
+    const ch = canvaCanvas._logicalHeight || 512;
+    const objCenter = obj.getCenterPoint();
+    if (Math.abs(objCenter.x - cw / 2) < 12) {
+      obj.setPositionByOrigin(new fabric.Point(cw / 2, objCenter.y), 'center', 'center');
     }
-    const snap=window.GomziVectorWorkspace.nearestSnap(obj.getBoundingRect(true,true),targets,canvaCanvas.getZoom());
-    obj.set({left:obj.left+snap.dx,top:obj.top+snap.dy});obj.setCoords();
-    snapGuide=snap;
+    if (Math.abs(objCenter.y - ch / 2) < 12) {
+      obj.setPositionByOrigin(new fabric.Point(obj.getCenterPoint().x, ch / 2), 'center', 'center');
+    }
   });
-  canvaCanvas.on('after:render',()=>{
-    if(!snapGuide||canvaCanvas._suppressOcrOverlays)return;
-    const ctx=canvaCanvas.getContext(),v=canvaCanvas.viewportTransform;
-    ctx.save();ctx.strokeStyle='#799c2b';ctx.lineWidth=1;ctx.setLineDash([5,3]);ctx.beginPath();
-    if(snapGuide.x!==null){const x=snapGuide.x*v[0]+v[4];ctx.moveTo(x,0);ctx.lineTo(x,canvaCanvas.getHeight());}
-    if(snapGuide.y!==null){const y=snapGuide.y*v[3]+v[5];ctx.moveTo(0,y);ctx.lineTo(canvaCanvas.getWidth(),y);}
-    ctx.stroke();ctx.restore();
-  });
-  canvaCanvas.on('mouse:up',()=>{snapGuide=null;canvaCanvas.requestRenderAll();});
 
   // Hand / Pan drag events
   canvaCanvas.on('mouse:down', (opt) => {
@@ -860,7 +745,11 @@ function initGomziStudio() {
   });
   canvaCanvas.on('mouse:move', (opt) => {
     if (!isHandPanMode || !isPanDragging) return;
-    window.panVectorViewport(opt.e.clientX-panLastPos.x,opt.e.clientY-panLastPos.y);
+    const stage = document.getElementById('canvaStageWrapper');
+    if (stage) {
+      stage.scrollLeft -= (opt.e.clientX - panLastPos.x);
+      stage.scrollTop -= (opt.e.clientY - panLastPos.y);
+    }
     panLastPos = { x: opt.e.clientX, y: opt.e.clientY };
   });
   canvaCanvas.on('mouse:up', () => { isPanDragging = false; });
@@ -879,10 +768,8 @@ function initGomziStudio() {
   if (typeof initOcrTextBoxesAndQuickEdit === 'function') initOcrTextBoxesAndQuickEdit();
   initArtboardBar();
 
-  try { if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine(); }
-  catch (e) { console.warn('3D initialization failed; vector workspace remains available', e); }
-  try { if (typeof initAiStudioEngine === 'function') Promise.resolve(initAiStudioEngine()).catch(e => console.warn('AI initialization failed',e)); }
-  catch (e) { console.warn('AI initialization failed',e); }
+  if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine();
+  if (typeof initAiStudioEngine === 'function') initAiStudioEngine();
   if (window.WORKSPACE_MODE !== 'customer' && typeof loadDashboardStats === 'function') loadDashboardStats();
 }
 
@@ -1068,7 +955,6 @@ function initToolbarAndContextControls() {
   const panBtn = document.getElementById('ctxHandToolBtn');
   if (selBtn && panBtn) {
     selBtn.onclick = () => {
-      if(window.gomziProV2){window.gomziProV2.setActiveTool('pick');return;}
       isHandPanMode = false;
       canvaCanvas.selection = true;
       canvaCanvas.defaultCursor = 'default';
@@ -1076,7 +962,6 @@ function initToolbarAndContextControls() {
       panBtn.classList.remove('active');
     };
     panBtn.onclick = () => {
-      if(window.gomziProV2){window.gomziProV2.setActiveTool('hand');return;}
       isHandPanMode = true;
       canvaCanvas.selection = false;
       canvaCanvas.discardActiveObject().renderAll();
@@ -1097,8 +982,9 @@ function initToolbarAndContextControls() {
     togglePrintBleedGuides(isBleedGuideVisible);
   });
   document.getElementById('ctxSnapToggleBtn')?.addEventListener('click', () => {
-    window.setVectorSnap();
-    showToast(isSnapEnabled ? 'Object & Page Snapping enabled' : 'Snapping disabled', 'info');
+    isSnapEnabled = !isSnapEnabled;
+    document.getElementById('ctxSnapToggleBtn')?.classList.toggle('active', isSnapEnabled);
+    showToast(isSnapEnabled ? 'Object & Center Snapping enabled' : 'Snapping disabled', 'info');
   });
 
   // Rotate / Flip
@@ -1119,7 +1005,6 @@ function initToolbarAndContextControls() {
 
   // Object Alignment relative to artboard
   function alignActive(pos) {
-    if(window.gomziProV2?.alignSelection)return window.gomziProV2.alignSelection(pos);
     const act = canvaCanvas?.getActiveObject();
     if (!act) return showToast('Select an object first', 'warn');
     const cw = canvaCanvas._logicalWidth || 1536;
@@ -1283,10 +1168,11 @@ function initToolbarAndContextControls() {
   document.getElementById('bottomFullscreenBtn')?.addEventListener('click', toggleStudioFullscreen);
   document.getElementById('studio3dToggleBtn')?.addEventListener('click', () => {
     const p = document.getElementById('canvaLiveJarPanel');
-    if (p) switchVectorDock(p.hidden ? 'preview' : 'objects');
+    if (!p) return;
+    p.classList.toggle('collapsed');
+    document.getElementById('studio3dToggleBtn')?.classList.toggle('active', !p.classList.contains('collapsed'));
+    setTimeout(() => { fitCanvasToStage(); if (typeof resizeThreeViewport === 'function') resizeThreeViewport(); }, 220);
   });
-  document.getElementById('vectorObjectsDockBtn')?.addEventListener('click',()=>switchVectorDock('objects'));
-  document.getElementById('vectorPreviewDockBtn')?.addEventListener('click',()=>switchVectorDock('preview'));
   document.getElementById('canvaApplyBtn')?.addEventListener('click', saveCurrentProject);
   document.getElementById('topShareBtn')?.addEventListener('click', () => {
     if (!activeProjectId) {
@@ -1304,7 +1190,7 @@ function initToolbarAndContextControls() {
 
   // Single owner for shortcuts shared with the Pro menu.
   window.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
+    if (document.body.dataset.activeView === 'photo-studio') return;
     if (e.defaultPrevented || e.isComposing || !canvaCanvas) return;
     const key = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
@@ -1365,7 +1251,7 @@ const CANONICAL_CANVAS_PROPS = [
   'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview',
   'isImportedText', 'editable', 'isOcrHotspot', 'ocrRegionMeta', 'ocrRegionId',
   'isProtectedBrandLogo', 'fontFaceId', 'fontFileId', 'fontFileUrl', '_wasEdited', 'isNativeVectorText',
-  'pdfSourceText', 'originalText', 'originalReferenceUrl', 'textRuns', 'charStyles', 'baselineOffset',
+  'originalText', 'originalReferenceUrl', 'textRuns', 'charStyles', 'baselineOffset',
   'repairPatchId', 'sourceRegionId', 'clipPathId', 'isLockedArtwork',
 ];
 if (typeof window !== 'undefined') {
@@ -1415,13 +1301,12 @@ function redoCanvas() {
   loadHistoryIndex(historyIndex);
 }
 
-async function loadHistoryIndex(idx) {
+function loadHistoryIndex(idx) {
   if (!canvaCanvas || !canvasHistory[idx]) return;
   isHistoryLocked = true;
   const snapshot = JSON.parse(canvasHistory[idx]);
   const geometry = snapshot._documentGeometry;
   delete snapshot._documentGeometry;
-  await loadPdfSourceFonts(geometry?.vectorSource);
   canvaCanvas.loadFromJSON(snapshot, () => {
     if (geometry && geometry.width && geometry.height) {
       canvaCanvas._physicalWidthMm = geometry.physicalWidthMm;
@@ -1769,14 +1654,14 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   img.src = dataUrl;
 }
 
-function addStickerToCanvas(dataUrl, fileName = 'Graphic Layer', isRelevant = () => true) {
+function addStickerToCanvas(dataUrl, fileName = 'Graphic Layer') {
   if(!canvaCanvas)return;
   const canvas=canvaCanvas,doc=canvas._activeDocId;
   let parsed;
   try{parsed=new URL(dataUrl,location.href);if(!['http:','https:','blob:','data:'].includes(parsed.protocol)||parsed.protocol==='data:'&&!/^data:image\/(png|jpeg|webp|gif|bmp);base64,/i.test(dataUrl))throw Error('Unsupported image URL.');}
   catch(e){showToast(e.message,'error');return;}
   fabric.Image.fromURL(parsed.href,(img,isError)=>{
-    if(canvas!==canvaCanvas||doc!==canvas._activeDocId||!isRelevant())return showToast('Source page changed; image was not added.','info');
+    if(canvas!==canvaCanvas||doc!==canvas._activeDocId)return showToast('Source page changed; image was not added.','info');
     if(isError||!img||!img.width||!img.height)return showToast('Image could not be loaded. Original artwork is unchanged.','error');
     const w=canvas._logicalWidth||1536,h=canvas._logicalHeight||512;
     const scale=Math.min(1,w*.7/img.width,h*.7/img.height);
@@ -1908,12 +1793,13 @@ function initUniversalImportEngine() {
   cdrVectorBtn?.addEventListener('click', () => _runCdrModeImport('vector'));
   cdrProtectedBtn?.addEventListener('click', () => _runCdrModeImport('protected'));
 
-  window.openCdrImportMode=_openCdrModeDialog;
   if (fileInput) {
     fileInput.onchange = (e) => {
       const file = e.target.files?.[0];
       if (file) {
-        processUniversalDesignFile(file);
+        if (/\.cdr$/i.test(file.name)) _openCdrModeDialog(file);
+        else if (/\.svg$/i.test(file.name) && window.GomziVectorStudio) openNativeVectorFile(file);
+        else processUniversalDesignFile(file);
       }
       fileInput.value = '';
     };
@@ -1926,8 +1812,7 @@ function initUniversalImportEngine() {
     document.getElementById('designImportPreviewModal').style.display = 'none';
   });
   document.getElementById('applyImportEditableBtn')?.addEventListener('click', () => {
-    if (!pendingImportData?._relevant?.()) return showToast('Import is no longer current. Please reopen the file.','warn');
-    if(!confirm('Reconstructed layers are approximate and may change source artwork, fonts or paths. Open a new unsaved design?'))return;
+    if (!pendingImportData) return;
     hydrateReconstructedScene(pendingImportData, () => {
       document.getElementById('designImportPreviewModal').style.display = 'none';
       const st = pendingImportData.stats || {};
@@ -1936,10 +1821,10 @@ function initUniversalImportEngine() {
         'success',
         3800
       );
-    },{strict:true});
+    });
   });
   document.getElementById('applyImportImageBtn')?.addEventListener('click', () => {
-    if (pendingImportData?.preview_url && pendingImportData?._relevant?.()) {
+    if (pendingImportData?.preview_url) {
       document.getElementById('designImportPreviewModal').style.display = 'none';
       const {source_render: sourceRender, dimensions_mm: dimensions} = pendingImportData;
       openImageAsFullLabel(pendingImportData.preview_url, pendingImportData.filename || 'Imported Design',
@@ -2106,21 +1991,20 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
   try {
     canvaCanvas.discardActiveObject();
     canvaCanvas.clear();
-    canvaCanvas.backgroundColor = staged.background || '#ffffff';
+    canvaCanvas.backgroundColor = '#ffffff';
     canvaCanvas._physicalWidthMm = staged.dimensions.width;
     canvaCanvas._physicalHeightMm = staged.dimensions.height;
     canvaCanvas._artifactId = data.artifact_id || null;
     canvaCanvas._activeCdrDocId = data.doc_id || null;
     canvaCanvas._originalReferenceUrl = data.original_url || null;
-    canvaCanvas._vectorSource = {filename:staged.filename,kind,...(staged.pdfFonts?{pdfFonts:staged.pdfFonts}:{}),warnings:[...staged.warnings,...(data.warnings||[])]};
+    canvaCanvas._vectorSource = {filename:staged.filename,kind,warnings:[...staged.warnings,...(data.warnings||[])]};
     canvaCanvas._ocrRegions=[];canvaCanvas._ocrLogInfo=null;canvaCanvas._lastFidelity=null;
     canvaCanvas._lastHydrationStats = {requested:staged.objects.length,hydrated:staged.objects.length,skipped:0,aborted:false};
     canvaCanvas._activeDocId = 'vector_'+Date.now();
     window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
     // Opening a source creates an unsaved new document; don't overwrite a loaded project.
     activeProjectId=null;window.activeProjectId=null;window.INITIAL_PROJECT_ID=null;
-    if(typeof _showOcrBoxOverlays!=='undefined')_showOcrBoxOverlays=false;
-    resizeLogicalArtboard(staged.width,staged.height,'Imported');
+    resizeLogicalArtboard(staged.width,staged.height);
     staged.objects.forEach(obj=>canvaCanvas.add(obj));
     brandLogoObject=null;
     if(typeof updateOcrStatusStrip==='function')updateOcrStatusStrip();
@@ -2133,98 +2017,19 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
   window.gomziProV2?.refreshAll();
   if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
   const warnings=canvaCanvas._vectorSource.warnings;
-  const protectedArtwork=staged.objects.some(o=>o.assetType==='protected_svg');
-  showToast(kind+': '+staged.objects.length+(protectedArtwork?' protected artwork layer(s)':' top-level objects')+(warnings.length?' · '+warnings.join(' · '):''),warnings.length?'info':'success',6500);
+  showToast(kind+': '+staged.objects.length+' editable objects'+(warnings.length?' · '+warnings.join(' · '):''),warnings.length?'info':'success',6500);
 }
 async function openNativeVectorFile(file) {
   if (!canvaCanvas) return;
-  const sourceCanvas=canvaCanvas, sourceDoc=sourceCanvas._activeDocId, revision=historyIndex,generation=universalImportGeneration;
-  const relevant=()=>sourceCanvas===canvaCanvas&&sourceDoc===canvaCanvas._activeDocId&&revision===historyIndex&&generation===universalImportGeneration;
+  const sourceCanvas=canvaCanvas, sourceDoc=sourceCanvas._activeDocId, revision=historyIndex;
   try {
     if (file.size > 12*1024*1024) throw Error('SVG exceeds 12 MiB.');
-    showToast('Reading original SVG geometry and checking source appearance…','info',10000);
-    const raw=await file.text();
-    let staged,fidelity,sourceOnly=false;
-    try{staged=await window.GomziVectorStudio.stageSvg(raw,file.name,{preserveGroups:true});}
-    catch(e){
-      staged={...window.GomziVectorStudio.prepareSvg(raw,{sourceMode:true}),filename:file.name,objects:[],warnings:['Editable Canvas conversion unavailable: '+e.message]};
-      sourceOnly=true;
-    }
-    try{fidelity=await window.GomziVectorStudio.compareAppearance(staged);}catch(e){staged.warnings.push('Appearance check unavailable: '+e.message);fidelity={passed:false};}
-    if(!relevant())throw Error('Document changed during import; try again.');
-    const modality=document.getElementById('nativeSvgReviewDialog');
-    const accept=async(protectedMode=false)=>{
-      if(!relevant())return showToast('Document changed. Reopen the SVG.','warn');
-      const result=protectedMode?await window.GomziVectorStudio.protectedSource(staged):staged;
-      if(!relevant())return showToast('Document changed. Original kept.','warn');
-      if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open as a new unsaved document? Save current work first.'))return;
-      modality?.close();
-      commitNativeVectorDocument(result,protectedMode?'SVG protected appearance':fidelity.passed?'Native SVG — checked':'Native SVG — review required');
-    };
-    if(!sourceOnly&&fidelity.passed&&!staged.unresolvedFonts?.length)return await accept();
-    if(!modality)throw Error('SVG needs visual review. Current design unchanged.');
-    document.getElementById('nativeSvgOriginalPreview').src=fidelity.originalPreview||'';
-    document.getElementById('nativeSvgEditablePreview').src=fidelity.editablePreview||'';
-    document.getElementById('nativeSvgReviewInfo').textContent=(fidelity.passed?'Appearance sample passed, but fonts need review.':'The editable rendering differs from the original or could not be verified.')+' '+staged.warnings.join(' · ');
-    document.getElementById('nativeSvgAcceptEditable').disabled=sourceOnly;
-    document.getElementById('nativeSvgAcceptEditable').onclick=()=>accept().catch(e=>showToast(e.message,'error'));
-    document.getElementById('nativeSvgAcceptProtected').onclick=()=>accept(true).catch(e=>showToast(e.message,'error'));
-    document.getElementById('nativeSvgCancel').onclick=()=>modality.close();
-    if(!modality.open)modality.showModal();
-  }catch(e){showToast('SVG import: '+e.message,'error',8000);}
-}
-function getSourceSvgLayer(){
-  const objects=canvaCanvas?.getObjects().filter(o=>o.assetType==='protected_svg')||[];
-  return objects.length===1?objects[0]:null;
-}
-function readSourceSvgImage(obj){
-  const src=obj?.getSrc?.()||'';
-  if(!/^data:image\/svg\+xml;charset=utf-8,/i.test(src))throw Error('Original SVG source is unavailable.');
-  return decodeURIComponent(src.slice(src.indexOf(',')+1));
-}
-function openSourceSvgInspector(){
-  const engine=window.GomziVectorStudio,canvas=canvaCanvas,source=getSourceSvgLayer();
-  if(!source)return showToast('Open an SVG in original appearance mode to edit its source elements.','info');
-  try{
-    let svg=readSourceSvgImage(source),doc=canvas._activeDocId,rev=historyIndex,activeSource=source;
-    const dialog=document.getElementById('sourceSvgEditor'),select=document.getElementById('sourceSvgElement'),text=document.getElementById('sourceSvgText'),fill=document.getElementById('sourceSvgFill'),stroke=document.getElementById('sourceSvgStroke'),status=document.getElementById('sourceSvgStatus');
-    const elements=()=>engine.sourceElementList(svg).elements;
-    const prop=document.getElementById('sourceSvgProperty'),value=document.getElementById('sourceSvgPropertyValue');
-    function loadProperty(){const el=elements()[Number(select.value)];value.value=el?.style?.getPropertyValue(prop.value)||el?.getAttribute(prop.value)||'';value.dataset.initial=value.value;}
-    prop.onchange=loadProperty;
-    const rebuild=()=>{select.replaceChildren();elements().forEach((el,i)=>{const op=document.createElement('option');op.value=i;op.textContent=el.localName+' · '+(el.getAttribute('id')||el.textContent?.trim().slice(0,45)||'Element '+(i+1));select.append(op);});};
-    const load=()=>{const el=elements()[Number(select.value)];text.disabled=!el||!['text','tspan','textPath'].includes(el.localName)||el.children.length>0;text.value=text.disabled?'':el.textContent;fill.value='';stroke.value='';prop.replaceChildren();for(const key of engine.sourceProperties(el)){const op=document.createElement('option');op.value=key;op.textContent=key;prop.append(op);}loadProperty();status.textContent=el?'Current fill: '+(el.getAttribute('fill')||'inherited')+' · stroke: '+(el.getAttribute('stroke')||'inherited'):'No editable source nodes';};
-    rebuild();load();select.onchange=load;
-    document.getElementById('sourceSvgClose').onclick=()=>dialog.close();
-    document.getElementById('sourceSvgDownload').onclick=()=>downloadOriginalSourceSvg(activeSource);
-    document.getElementById('sourceSvgApply').onclick=async()=>{
-      const btn=document.getElementById('sourceSvgApply');btn.disabled=true;
-      try{
-        if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(activeSource))throw Error('Document changed. Reopen source editor.');
-        const changes={};if(!text.disabled)changes.text=text.value;if(fill.value.trim())changes.fill=fill.value;if(stroke.value.trim())changes.stroke=stroke.value;if(prop.value&&value.value!==value.dataset.initial)changes.property={key:prop.value,value:value.value};
-        const updated=engine.updateSourceElement(svg,Number(select.value),changes);
-        const page=engine.prepareSvg(updated,{sourceMode:true}),staged=await engine.protectedSource({...page,filename:'Edited SVG source'});
-        const replacement=staged.objects[0];
-        if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(activeSource))throw Error('Document changed during source render.');
-        pushCanvasHistory();const prev=isHistoryLocked;isHistoryLocked=true;
-        try{const layerIndex=canvas.getObjects().indexOf(activeSource);canvas.remove(activeSource);canvas.insertAt(replacement,layerIndex,false);}
-        finally{isHistoryLocked=prev;}
-        canvas.requestRenderAll();pushCanvasHistory();rev=historyIndex;activeSource=replacement;svg=page.svg;loadProperty();
-        refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
-        status.textContent='Source updated. Other SVG elements and their styles were retained.';
-      }catch(e){status.textContent=e.message;}finally{btn.disabled=false;}
-    };
-    if(!dialog.open)dialog.showModal();
-  }catch(e){showToast(e.message,'error');}
-}
-function downloadOriginalSourceSvg(obj=getSourceSvgLayer()){
-  try{
-    const raw=readSourceSvgImage(obj),doc=new DOMParser().parseFromString(raw,'image/svg+xml');
-    doc.documentElement.setAttribute('width',canvaCanvas._physicalWidthMm+'mm');
-    doc.documentElement.setAttribute('height',canvaCanvas._physicalHeightMm+'mm');
-    const blob=new Blob([new XMLSerializer().serializeToString(doc)],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),anchor=document.createElement('a');
-    anchor.href=url;anchor.download=(canvaCanvas._vectorSource?.filename||'source.svg').replace(/\.[^.]+$/,'')+'-original-source.svg';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }catch(e){showToast(e.message,'error');}
+    showToast('Reading vector shapes and text…','info');
+    const staged=await window.GomziVectorStudio.stageSvg(await file.text(),file.name);
+    if(sourceCanvas!==canvaCanvas||sourceDoc!==canvaCanvas._activeDocId||revision!==historyIndex) throw Error('Document changed during import; try again.');
+    if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open as a new vector document? Save your current work first.'))return;
+    commitNativeVectorDocument(staged,'Native SVG');
+  } catch(e){showToast('SVG import: '+e.message,'error',6000);}
 }
 async function hydrateReconstructedScene(data, onComplete, options = {}) {
   if (!canvaCanvas || !data) return;
@@ -2280,26 +2085,8 @@ async function hydrateReconstructedScene(data, onComplete, options = {}) {
 
     if(options.strict){
       if(!(logW>0&&logH>0&&logW<=8192&&logH<=8192&&logW*logH<=16000000)){showToast('Reconstructed page exceeds safe bounds.','error');return false;}
-      const staged={objects:stagedObjects,width:logW,height:logH,dimensions:dimsMm,background:data.background_color||'#fff',
-        filename:data.filename||'Reconstructed artwork',warnings:['Approximate reconstruction; inspect before print.',...warnings]};
-      if(!data.preview_url||!window.GomziVectorStudio){showToast('No original preview or visual verification engine. Current artwork kept.','error');return false;}
-      try {
-        staged.referenceImage=await new Promise((resolve,reject)=>{const im=new Image(),timer=setTimeout(()=>reject(Error('Original preview timed out')),12000);im.onload=()=>{clearTimeout(timer);resolve(im);};im.onerror=()=>{clearTimeout(timer);reject(Error('Original preview unavailable'));};im.src=data.preview_url;});
-        const check=await GomziVectorStudio.compareAppearance(staged);
-        if(!relevant())return false;
-        const dialog=document.getElementById('reconstructionFidelityDialog');
-        const choice=await new Promise(resolve=>{
-          document.getElementById('reconstructionReference').src=check.originalPreview;
-          document.getElementById('reconstructionCandidate').src=check.editablePreview;
-          document.getElementById('reconstructionFidelityText').textContent=check.passed?'Sampled appearance check passed; inspect fonts and small details.':'Visual mismatch detected. Keep original artwork unless you explicitly accept the changed preview.';
-          const finish=value=>{dialog.onclose=null;dialog.close();resolve(value);};
-          document.getElementById('reconstructionKeep').onclick=()=>finish(false);
-          document.getElementById('reconstructionAccept').onclick=()=>finish(true);
-          dialog.onclose=()=>resolve(false);dialog.showModal();
-        });
-        if(!choice||!relevant()){showToast('Reconstruction not applied. Current artwork kept.','info');return false;}
-      }catch(e){showToast('Cannot verify reconstruction: '+e.message,'error');return false;}
-      commitNativeVectorDocument(staged,'Reconstructed vectors — review required',data);
+      commitNativeVectorDocument({objects:stagedObjects,width:logW,height:logH,dimensions:dimsMm,
+        filename:data.filename||'Reconstructed artwork',warnings:['Approximate reconstruction; inspect before print.',...warnings]},'Reconstructed vectors',data);
       if(typeof onComplete==='function')onComplete();
       return true;
     }
@@ -3418,7 +3205,7 @@ function restoreOriginalArtwork() {
   showToast('Restored original uploaded artwork cleanly.', 'success');
 }
 
-let _showOcrBoxOverlays = false;
+let _showOcrBoxOverlays = true;
 
 function updateOcrStatusStrip() {
   if (!canvaCanvas) return;
@@ -3438,14 +3225,10 @@ function updateOcrStatusStrip() {
 function initOcrTextBoxesAndQuickEdit() {
   const toggleBtn = document.getElementById('ocrTextBoxesToggleBtn');
   if (toggleBtn) {
-    toggleBtn.style.background = '#FFFFFF';
-    toggleBtn.style.borderColor = '#D5DCE0';
-    toggleBtn.setAttribute('aria-pressed','false');
     toggleBtn.onclick = () => {
       _showOcrBoxOverlays = !_showOcrBoxOverlays;
       toggleBtn.style.background = _showOcrBoxOverlays ? '#EDF1DF' : '#FFFFFF';
       toggleBtn.style.borderColor = _showOcrBoxOverlays ? '#74883D' : '#D5DCE0';
-      toggleBtn.setAttribute('aria-pressed',String(_showOcrBoxOverlays));
       if (canvaCanvas) canvaCanvas.requestRenderAll();
     };
   }
@@ -3455,9 +3238,13 @@ function initOcrTextBoxesAndQuickEdit() {
     editLabelBtn.onclick = () => {
       activateSmartTextEditMode(true);
       if (canvaCanvas) {
-        const firstText = canvaCanvas.getObjects().find(o => (o.pdfSourceText || o.isOcrHotspot || ['i-text','textbox','text'].includes(o.type)) && o.visible !== false && !o.isProtectedBrandLogo);
+        const firstText = canvaCanvas.getObjects().find(o => (o.isOcrHotspot || o.assetType === 'editable_text') && o.visible !== false);
         if (firstText) {
-          editStudioTextTarget(firstText);
+          canvaCanvas.setActiveObject(firstText);
+          canvaCanvas.renderAll();
+          if (typeof window._openQuickEditForTarget === 'function') {
+            window._openQuickEditForTarget(firstText, { enterInline: false });
+          }
         } else {
           showToast('Upload a label or click Detect Text (OCR) to detect editable text regions.', 'info');
         }
@@ -3560,7 +3347,6 @@ function initOcrTextBoxesAndQuickEdit() {
     if (toggleBtn) {
       toggleBtn.style.background = _showOcrBoxOverlays ? '#EDF1DF' : '#FFFFFF';
       toggleBtn.style.borderColor = _showOcrBoxOverlays ? '#74883D' : '#D5DCE0';
-      toggleBtn.setAttribute('aria-pressed',String(_showOcrBoxOverlays));
     }
     const rightPanel = document.getElementById('rightEditSelectedTextPanel');
     const bottomPanel = document.getElementById('smartBottomInspectionPanel');
@@ -4542,11 +4328,23 @@ function initOcrTextBoxesAndQuickEdit() {
   const _restoreOriginalStyle = () => {
     if (!origState) return;
     if (preserveStyleChk) preserveStyleChk.checked = true;
+    const confBadge = document.getElementById('quickEditFontConfBadge');
+    if (confBadge) {
+      if (obj.isNativeVectorText) {
+        confBadge.textContent = 'Native Vector';
+      } else {
+        const pct = Math.round((src.fontConfidence || src.conf || 0.85) * 100);
+        confBadge.textContent = `${pct}% match`;
+      }
+    }
     const gradBar = document.getElementById('quickEditGradientPreview');
-    if(gradBar){
-      const colors=origState.gradientColors;
-      gradBar.style.display=Array.isArray(colors)&&colors.length>=3?'block':'none';
-      if(Array.isArray(colors)&&colors.length>=3)gradBar.style.background='linear-gradient(90deg, '+colors.slice(0,3).join(', ')+')';
+    if (gradBar) {
+      if (Array.isArray(detectedGrad) && detectedGrad.length >= 3) {
+        gradBar.style.display = 'block';
+        gradBar.style.background = `linear-gradient(90deg, ${detectedGrad[0]}, ${detectedGrad[1]}, ${detectedGrad[2]})`;
+      } else {
+        gradBar.style.display = 'none';
+      }
     }
     const cmpStrip = document.getElementById('quickEditCompareStrip');
     if (cmpStrip) cmpStrip.style.display = 'none';
@@ -4634,7 +4432,7 @@ function initOcrTextBoxesAndQuickEdit() {
   if (cancelBtn) cancelBtn.onclick = _hidePop;
   if (closeBtn) closeBtn.onclick = _hidePop;
   document.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
+    if (document.body.dataset.activeView === 'photo-studio') return;
     if (e.key === 'Escape' && pop && pop.style.display === 'block') {
       e.preventDefault();
       _hidePop();
@@ -4653,7 +4451,7 @@ function initOcrTextBoxesAndQuickEdit() {
       ctx.lineWidth = 1.4 * invZ;
       ctx.setLineDash([4 * invZ, 3 * invZ]);
       canvaCanvas.getObjects().forEach((o) => {
-        if ((o.isOcrHotspot || (o.assetType === 'editable_text' && !o.isNativeVectorText)) && o.visible !== false) {
+        if ((o.isOcrHotspot || o.assetType === 'editable_text') && o.visible !== false) {
           const needsRev = Boolean(o.ocrRegionMeta?.needs_review || (o.ocrConfidence != null && o.ocrConfidence < 0.65));
           ctx.strokeStyle = needsRev ? 'rgba(245, 158, 11, 0.88)' : 'rgba(56, 189, 248, 0.88)';
           const poly = o.isOcrHotspot && o.ocrRegionMeta?.polygon;
@@ -4700,8 +4498,9 @@ function initOcrTextBoxesAndQuickEdit() {
       }
     });
     canvaCanvas.on('mouse:dblclick', (e) => {
-      const target=studioTextTarget(e);
-      if(target)editStudioTextTarget(target);
+      if (e.target && (e.target.isOcrHotspot || e.target.assetType === 'editable_text')) {
+        _syncPopover(e.target, { enterInline: true });
+      }
     });
     canvaCanvas.on('selection:created', (e) => {
       const sel = e.selected?.[0];
@@ -4724,181 +4523,7 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 }
 
-// PDF first-page text separation uses the same conservative pixel-cache service
-// as Photo Studio. Do not redraw untouched text or reconstruct arbitrary curves.
-async function openSourcePdfDesign(file, relevant) {
-  // Do not allocate a second, complex SVG scene unless the user requests it.
-  const checkVectors=confirm('Also check editable PDF graphic vectors? OK: compare vector artwork (uses extra memory). Cancel: keep original artwork pixels and all available editable text layers.');
-  if(!relevant())return;
-  const requestPage=async(pageIndex)=>{
-    const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');form.append('vectors',checkVectors?'1':'0');form.append('page_index',String(pageIndex));
-    const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
-    if(res.status===404)throw Error('PDF backend route is missing. Stop the old server and run Start-Vector-Studio.cmd from the updated project folder (port 5050)');
-    if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
-    return res;
-  };
-  let res=await requestPage(0),d=null,pageIndex=0;
-  if((res.headers.get('content-type')||'').includes('application/json'))d=await res.json();
-  const pages=Number(d?.pages||res.headers.get('X-Photo-Pages')||1);
-  if(pages>1){
-    const choice=prompt('PDF contains '+pages+' pages. Enter the page number to open (1–'+pages+').','1');
-    if(choice===null)return;
-    if(!/^\d+$/.test(choice)||Number(choice)<1||Number(choice)>pages)throw Error('Invalid PDF page number.');
-    pageIndex=Number(choice)-1;
-    if(pageIndex){if(!relevant())throw Error('Document changed during PDF import.');res=await requestPage(pageIndex);d=(res.headers.get('content-type')||'').includes('application/json')?await res.json():null;}
-  }
-  const imageFrom=(src,props)=>new Promise((resolve,reject)=>{
-    if(!/^data:image\/png;base64,/i.test(src))return reject(Error('Invalid PDF layer'));
-    fabric.Image.fromURL(src,(im,err)=>{if(err||!im?.width)return reject(Error('PDF layer decode failed'));im.set({originX:'left',originY:'top',...props});resolve(im);});
-  });
-  let staged;
-  if(d){
-    if(!Number.isInteger(d.width)||!Number.isInteger(d.height)||d.width<1||d.height<1||d.width*d.height>16000000||!Array.isArray(d.layers)||d.layers.length>140||!(d.dpi>0))throw Error('Invalid PDF editable response');
-    const base=await imageFrom(d.background,{left:0,top:0,assetType:'original_artwork',name:'PDF artwork — protected',isLockedArtwork:true,locked:true,selectable:false,evented:false});
-    if(base.width!==d.width||base.height!==d.height)throw Error('PDF background dimensions differ');
-    const objects=[base];
-    for(const l of d.layers){
-      const t=l.text;
-      if(!t||typeof t.str!=='string'||!Number.isFinite(t.x)||!Number.isFinite(t.y)||!Number.isFinite(t.size)||!Number.isFinite(l.x)||!Number.isFinite(l.y))throw Error('Invalid PDF text layer');
-      // Keep original ink until a user explicitly edits; never replace it at import.
-      const im=await imageFrom(l.png,{left:l.x,top:l.y,assetType:'pdf_source_text',name:'Text: '+t.str.slice(0,80),lockMovementX:true,lockMovementY:true,lockScalingX:true,lockScalingY:true,lockRotation:true,hasControls:false,pdfSourceText:{...t,cacheX:l.x,cacheY:l.y}});
-      objects.push(im);
-    }
-    staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,pdfFonts:d.fonts||{},
-      warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected. Page '+(pageIndex+1)+' of '+pages+'.']};
-    if(checkVectors&&d.vector_svg&&window.GomziVectorStudio){
-      try{
-        const vectorDoc=new DOMParser().parseFromString(d.vector_svg,'image/svg+xml');
-        const root=vectorDoc.documentElement;root.setAttribute('width',String(d.width));root.setAttribute('height',String(d.height));
-        const candidate=await GomziVectorStudio.stageSvg(new XMLSerializer().serializeToString(vectorDoc),file.name,{preserveGroups:true});
-        if(candidate.width!==d.width||candidate.height!==d.height)throw Error('Vector size mismatch');
-        const check=await GomziVectorStudio.compareAppearance({...candidate,referenceImage:base.getElement()});
-        if(!relevant())throw Error('Document changed during PDF vector check.');
-        // A particularly conservative gate for the mixed PDF layers: cached
-        // original text stays the same, so compare the clean backgrounds.
-        if(check.mean<=.006&&check.different<=.012&&check.local<=.15&&candidate.objects.some(o=>o.type!=='image')){
-          const dialog=document.getElementById('pdfVectorChoice');
-          document.getElementById('pdfVectorOriginal').src=check.originalPreview;
-          document.getElementById('pdfVectorCandidate').src=check.editablePreview;
-          const choice=await new Promise(resolve=>{
-            dialog.returnValue='cancel';
-            dialog.onclose=()=>resolve(dialog.returnValue);
-            dialog.showModal();
-          });
-          if(choice==='cancel'||!relevant())return;
-          if(choice==='vector'){
-            staged.objects=[...candidate.objects,...objects.slice(1)];
-            staged.warnings=['Verified source-derived PDF vector artwork plus '+d.layers.length+' original text cache layers. Sampled appearance check passed; inspect before print. Page '+(pageIndex+1)+' of '+pages+'.'];
-            staged.pdfVectorMode=true;
-          }
-        }else staged.warnings.push('Source vector preview differed; original appearance kept.');
-      }catch(e){staged.warnings.push('Complex PDF vectors could not be verified; original appearance kept.');}
-    }
-  }else{
-    const blob=await res.blob();if(blob.type!=='image/png')throw Error('Unexpected PDF response');
-    const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
-    const base=await imageFrom(src,{left:0,top:0,assetType:'original_artwork',name:'PDF original preview — protected',isLockedArtwork:true,locked:true,selectable:false,evented:false});
-    const dpi=Number(res.headers.get('X-Photo-DPI'))||300;
-    staged={objects:[base],width:base.width,height:base.height,dimensions:{width:base.width*25.4/dpi,height:base.height*25.4/dpi},filename:file.name,warnings:['Source preview only; no supported editable text separation.']};
-  }
-  if(!relevant())throw Error('Document changed during PDF import.');
-  if(!confirm('Open PDF as a new unsaved design? Save current work first.'))return;
-  commitNativeVectorDocument(staged,staged.pdfVectorMode?'PDF source vectors — checked':'PDF original appearance');
-}
-// PDF font aliases avoid substituting another locally installed face with the
-// same family name. Only fonts already cleared for embedding by the backend
-// are sent here. A subset cannot be used for characters it does not contain.
-const loadedPdfFaces=new Map();
-async function loadPdfSourceFonts(source) {
-  const faces=Object.values(source?.pdfFonts||{}).slice(0,32);
-  let budget=0;
-  await Promise.all(faces.map(async f=>{
-    if(!/^pdf-[a-f0-9]{20}$/.test(f?.id||'')||!/^data:font\/ttf;base64,[a-z0-9+/=]+$/i.test(f.data||'')||
-       !Array.isArray(f.codes)||(budget+=f.data.length)>4*1024*1024)return;
-    if(loadedPdfFaces.has(f.id))return await loadedPdfFaces.get(f.id);
-    const family='GomziPDF-'+f.id;
-    const task=new FontFace(family,'url("'+f.data+'")').load().then(face=>{document.fonts.add(face);return family;}).catch(()=>null);
-    loadedPdfFaces.set(f.id,task);return await task;
-  }));
-}
-// One text interaction path. Native text is not routed through OCR or
-// reconstructed with different typography just because the text tool was used.
-function studioTextTarget(event){
-  const targets=[...(event?.subTargets||[]),event?.target];
-  return targets.find(o=>o&&(o.pdfSourceText||o.isOcrHotspot||['text','i-text','textbox'].includes(o.type)))||null;
-}
-function editStudioTextTarget(obj){
-  const canvas=canvaCanvas;
-  if(!canvas||!obj||!(obj.pdfSourceText||obj.isOcrHotspot||['text','i-text','textbox'].includes(obj.type)))return false;
-  if(obj.pdfSourceText){editPdfSourceText(obj);return true;}
-  if(obj.visible===false||obj.isLockedArtwork||obj.locked||(obj.isProtectedBrandLogo&&!obj._logoUnlocked)){
-    showToast('Unlock the text layer before editing.','info');return true;
-  }
-  // OCR hit regions are intentionally movement-locked; text repair still works.
-  if(obj.isOcrHotspot){window._openQuickEditForTarget?.(obj,{enterInline:true});return true;}
-  if(obj.lockMovementX||obj.lockMovementY){showToast('Unlock the text layer before editing.','info');return true;}
-  for(let parent=obj.group;parent;parent=parent.group){
-    if(parent.locked||parent.lockMovementX||parent.lockMovementY||parent.visible===false){
-      showToast('Unlock the parent group before editing.','info');return true;
-    }
-  }
-  if(obj.isOcrHotspot||obj.ocrRegionMeta){
-    window._openQuickEditForTarget?.(obj,{enterInline:true});return true;
-  }
-  // Native top-level IText/Textbox edits in place. Preserve the original
-  // object, font weight, styles, position, transforms and layer identity.
-  if(!obj.group&&typeof obj.enterEditing==='function'){
-    canvas.setActiveObject(obj);
-    if(!obj.isEditing)obj.enterEditing();
-    obj.hiddenTextarea?.focus();canvas.requestRenderAll();return true;
-  }
-  // Fabric groups and plain Text are edited in place via the text dialog.
-  const next=prompt('Edit text',obj.text);
-  if(next!==null&&next!==obj.text){
-    pushCanvasHistory();obj.set('text',next);obj.initDimensions?.();obj.setCoords();
-    for(let parent=obj.group;parent;parent=parent.group){parent.dirty=true;}
-    canvas.fire('object:modified',{target:obj});canvas.requestRenderAll();
-    pushCanvasHistory();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
-  }
-  return true;
-}
-async function editPdfSourceText(obj) {
-  const canvas=canvaCanvas,doc=canvas?._activeDocId,rev=historyIndex;
-  if(!obj?.pdfSourceText||!canvas?.getObjects().includes(obj))return;
-  const t=obj.pdfSourceText;
-  const next=prompt('Edit PDF text. Original ink stays until confirmed; review replacement spacing before export.',t.str);
-  if(next===null||next===t.str)return;
-  const source=canvas._vectorSource,face=source?.pdfFonts?.[t.sourceFont];
-  await loadPdfSourceFonts(source);
-  const embedded=face&&Array.isArray(face.codes)&&[...next].every(ch=>face.codes.includes(ch.codePointAt(0)))&&await loadedPdfFaces.get(face.id);
-  if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(obj))return showToast('Document changed; edit cancelled.','warn');
-  if(!embedded&&!confirm('Original embedded font is unavailable for the replacement characters. Use '+(t.font||'Arial')+' and review appearance?'))return;
-  const text=new fabric.IText(next,{left:t.x+(obj.left-(t.cacheX??obj.left)),top:t.y+(obj.top-(t.cacheY??obj.top)),originX:'left',originY:'top',fontFamily:embedded||t.font||'Arial',fontSize:t.size,fill:t.color||'#000000',fontWeight:embedded?'normal':t.bold?'bold':'normal',fontStyle:embedded?'normal':t.italic?'italic':'normal',name:'PDF text',assetType:'editable_text',isNativeVectorText:true,originalText:t.str,fontFaceId:embedded?face.id:undefined});
-  pushCanvasHistory();const idx=canvas.getObjects().indexOf(obj),old=isHistoryLocked;isHistoryLocked=true;
-  try{canvas.remove(obj);canvas.insertAt(text,idx,false);canvas.setActiveObject(text);}finally{isHistoryLocked=old;}
-  canvas.requestRenderAll();pushCanvasHistory();refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
-  showToast(embedded?'Original embedded font used; review spacing before export.':'Text edited with a fallback font; review before export.','info');
-}
-
-let universalImportGeneration=0;
 async function processUniversalDesignFile(file) {
-  if(!file)return;
-  ++universalImportGeneration;
-  // All paths (Open, Full Label, drop, Photo Studio exchange) use native SVG.
-  if(/\.svg$/i.test(file.name)){
-    if(!window.GomziVectorStudio)return showToast('Native SVG engine unavailable; reload the studio. Original unchanged.','error');
-    return openNativeVectorFile(file);
-  }
-  if(/\.cdr$/i.test(file.name)&&window.openCdrImportMode)return window.openCdrImportMode(file);
-  const gen=universalImportGeneration,source=canvaCanvas,doc=source?._activeDocId,rev=historyIndex;
-  pendingImportData=null;
-  const relevant=()=>gen===universalImportGeneration&&source===canvaCanvas&&doc===source?._activeDocId&&rev===historyIndex;
-  if(/\.(pdf|ai)$/i.test(file.name)){
-    try{
-      const signature=await file.slice(0,5).text();
-      if(signature==='%PDF-'){showToast('Preserving PDF appearance and source text layers…','info',12000);return await openSourcePdfDesign(file,relevant);}
-    }catch(e){showToast('PDF import failed: '+e.message+'; current artwork kept.','error');return;}
-  }
   showToast(`Analyzing & reconstructing ${file.name}...`, 'info', 8000);
   const formData = new FormData();
   formData.append('file', file);
@@ -4932,8 +4557,7 @@ async function processUniversalDesignFile(file) {
     }
     if (!data?.success) return showToast(`Import error: ${data?.error || 'Failed'}`, 'error', 4500);
 
-    if(!relevant())return showToast('Document changed during import; current artwork kept.','warn');
-    pendingImportData = {...data,_relevant:relevant};
+    pendingImportData = data;
     const st = data.stats || {};
     document.getElementById('importModalTitle').textContent = `Reconstructed ${data.format?.toUpperCase()} Design: ${file.name}`;
     document.getElementById('importModalPreviewImg').src = data.preview_url || (data.format === 'svg' && data.svg_content ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data.svg_content) : '');
@@ -4942,7 +4566,7 @@ async function processUniversalDesignFile(file) {
     document.getElementById('importModalTextObjs').textContent = st.text_objects || '0';
     document.getElementById('importModalVectorObjs').textContent = `${st.vector_objects || 0} (${st.illustrations_vectorized || 0} illust., ${st.icons_vectorized || 0} icons, ${st.retained_rasters || 0} raster)`;
     const warnEl = document.getElementById('importModalWarning');
-    const warnMsgs = ['Reconstruction is an approximation. Choose original appearance for fidelity; editable reconstruction requires review.',...(data.warnings || [])];
+    const warnMsgs = [...(data.warnings || [])];
     if (data.source_render) warnMsgs.unshift(`Original PDF image: ${data.source_render.width} × ${data.source_render.height} px at ${data.source_render.dpi} PPI. Import as image preserves this render; raster source detail cannot be invented.`);
     if (data.vision_provider) warnMsgs.unshift(`Engine: Hybrid Tiled OCR + ${data.vision_provider} + VTracer`);
     if (warnMsgs.length) {
@@ -5090,7 +4714,7 @@ function initDrawerToolBindings() {
 
   // Shapes Drawer
   document.getElementById('shapeAddRectBtn')?.addEventListener('click', () => {
-    const r = new fabric.Rect({ left: 650, top: 180, width: 220, height: 110, rx: 0, ry: 0, strokeWidth:0, fill: '#74883D', assetType: 'decorative_graphic', name: 'Rectangle Shape' });
+    const r = new fabric.Rect({ left: 650, top: 180, width: 220, height: 110, rx: 10, ry: 10, fill: '#74883D', assetType: 'decorative_graphic', name: 'Rectangle Shape' });
     canvaCanvas.add(r); canvaCanvas.setActiveObject(r); canvaCanvas.renderAll();
   });
   document.getElementById('shapeAddCircleBtn')?.addEventListener('click', () => {
@@ -5186,7 +4810,7 @@ function initDrawerToolBindings() {
 /* ============================================================================
    CLEAN CANVAS DATA URL & PROJECT PERSISTENCE & EXPORT
    ============================================================================ */
-function getCleanCanvasDataURL(multiplier = 1, {preview = false} = {}) {
+function getCleanCanvasDataURL(multiplier = 1) {
   if (!canvaCanvas) return null;
   const prevZoom = typeof canvaCanvas.getZoom === 'function' ? canvaCanvas.getZoom() : 1;
   const prevVpt = canvaCanvas.viewportTransform ? canvaCanvas.viewportTransform.slice() : [1, 0, 0, 1, 0, 0];
@@ -5208,12 +4832,6 @@ function getCleanCanvasDataURL(multiplier = 1, {preview = false} = {}) {
       }
     });
 
-    // A 3D-only texture never needs to resize both interactive canvas buffers.
-    if(preview){
-      canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
-      const offscreen=canvaCanvas.toCanvasElement(multiplier,{left:0,top:0,width:logW,height:logH});
-      try{return offscreen.toDataURL("image/png");}finally{offscreen.width=offscreen.height=1;}
-    }
     canvaCanvas.setDimensions({ width: logW, height: logH });
     canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
     canvaCanvas.renderAll();
@@ -5222,7 +4840,7 @@ function getCleanCanvasDataURL(multiplier = 1, {preview = false} = {}) {
   } finally {
     canvaCanvas._suppressOcrOverlays = prevSuppress;
     hidden.forEach(o => { o.visible = true; });
-    if(!preview)try { canvaCanvas.setDimensions({ width: prevW, height: prevH }); } catch (_) { }
+    try { canvaCanvas.setDimensions({ width: prevW, height: prevH }); } catch (_) { }
     try { canvaCanvas.setViewportTransform(prevVpt); } catch (_) { }
     if (typeof applyAdaptiveVectorRendering === 'function') {
       try { applyAdaptiveVectorRendering(canvaCanvas, prevZoom || 1); } catch (_) { }
@@ -5404,7 +5022,6 @@ function initExportControls() {
     if (['svg','svg_outlined','pdf','cdr','native_cdr','open_coreldraw'].includes(fmt) && hasPathText(canvaCanvas.getObjects())) {
       return showToast('Text-on-path is retained in editable project JSON. Vector export of this effect is not verified; save the project or use a raster export.','warn',6500);
     }
-    if(fmt==='svg'&&getSourceSvgLayer()&&canvaCanvas.getObjects().filter(o=>!o.excludeFromExport).length===1)return downloadOriginalSourceSvg();
     if (fmt === 'svg' && canvaCanvas._vectorSource) {
       const oldViewport = canvaCanvas.svgViewportTransformation;
       try {

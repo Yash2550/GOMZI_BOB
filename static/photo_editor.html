@@ -784,16 +784,14 @@ async function hydratePhotoPdf(j,name){
   d.layers=[base];d.act=base.id;d.embeddedFonts=j.fonts||{};
   try{
     const groups=['Left panel','Central artwork','Right panel'].map(name=>({id:uid(),name,visible:true,opacity:1,open:true}));
-    // Decode one full-resolution text cache at a time; avoid a burst of image decoders.
-    const items=[];
-    for(const src of j.layers){
+    const items=await Promise.all(j.layers.map(async src=>{
       const c=await loadImg(unB(src.png)),t={align:'left',caps:false,lead:1.1,track:0,hs:1,ang:0,...src.text};
       t.fontState=await resolveSourceFont(t);if(t.fontState==='unresolved')await loadEmbeddedFont(j.fonts,t);if(!FONTS.includes(t.font))FONTS.push(t.font);
       // Fit original horizontal metrics on first edit, without changing original ink.
       const g=g2(mk(1,1));g.font=tfont(t);const measured=g.measureText(t.str).width;
       if(measured>0)t.hs=clamp(t.sourceWidth/measured,.2,5);
-      items.push(layer({name:t.str.trim().slice(0,80)||'Text',canvas:c,x:src.x,y:src.y,text:t,sourceCache:true,grp:groups[Math.min(2,Math.max(0,Math.floor((src.x+c.width/2)/d.w*3)))].id}));
-    }
+      return layer({name:t.str.trim().slice(0,80)||'Text',canvas:c,x:src.x,y:src.y,text:t,sourceCache:true,grp:groups[Math.min(2,Math.max(0,Math.floor((src.x+c.width/2)/d.w*3)))].id});
+    }));
     for(const g of groups){const rows=items.filter(l=>l.grp===g.id);if(rows.length){d.groups.push(g);d.layers.push(...rows)}}
     const unresolved=items.filter(l=>l.text.fontState==='unresolved').length, subsets=items.filter(l=>l.text.fontState==='subset').length;
     const preferred=items.find(l=>l.name==='WHEY')||items.reduce((a,b)=>!a||b.text.size>a.text.size?b:a,null);
@@ -808,7 +806,6 @@ async function openBlob(b,name,place,requestId,dpiRequested=300){if(busyN){say({
       const form=new FormData();form.append('file',b,name);form.append('dpi',String([150,300,450,600].includes(dpiRequested)?dpiRequested:300));form.append('editable','1');
       const token=EMB?window.parent.document.querySelector('meta[name="csrf-token"]')?.content:null;
       busy('2 / 4 · Extracting source and rendering…');const response=await fetch('/api/photo-studio/render-document',{method:'POST',body:form,headers:token?{'X-CSRFToken':token}:{}});
-      if(response.status===404)throw Error('Document backend route is missing. Restart the updated project using Start-Vector-Studio.cmd on port 5050.');
       if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'Document preview failed.')}
       if((response.headers.get('content-type')||'').includes('application/json')){
         busy('3 / 4 · Preparing editable layers and fonts…');d=await hydratePhotoPdf(await response.json(),name);

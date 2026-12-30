@@ -4,7 +4,6 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const panel = $('viewPhotoStudio'), stage = $('photoStage'), canvas = $('photoCanvas');
-  if(!panel||!stage||!canvas){console.error('Photo workspace markup missing');return;}
   const sliders = [...panel.querySelectorAll('[data-setting]')];
   const active = () => panel.classList.contains('active');
   const frame = $('photoNativeFrame'), origin = window.location.origin;
@@ -29,7 +28,7 @@
     frame.src = frame.dataset.src;
     nativeStatus('Loading native editor…');
     nativeTimer = setTimeout(() => {
-      if (!nativeReady) { nativeStatus('Native editor did not respond. Use Retry, Basic editor, or Open editor directly.',true); $('photoNativeRetry').hidden = false; }
+      if (!nativeReady) { nativeStatus('Native editor did not respond. Retry or use Basic editor.',true); $('photoNativeRetry').hidden = false; }
     },15000);
   }
   $('photoNativeRetry').onclick = () => {

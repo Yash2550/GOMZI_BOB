@@ -60,5 +60,3 @@
 #photoNativeFrame{flex:1;width:100%;min-height:0;display:block;border:0;background:#1b1c1f}
 #viewPhotoStudio #photoBasic{width:100%;min-height:0}
 @container (max-width:795px){#viewPhotoStudio .ph-modebar{padding:6px;gap:5px}#viewPhotoStudio .ph-native-actions{padding:6px;gap:4px}#viewPhotoStudio .ph-native-actions button{padding:5px;min-height:28px}#photoNativeFrame{min-height:460px}}
-
-#photoStandaloneLink{display:inline-flex;align-items:center;min-height:35px;padding:7px 10px;border-radius:7px;border:1px solid #dce3d8;background:white;color:#334430;text-decoration:none;font-size:12px;font-weight:600}

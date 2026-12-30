@@ -26,10 +26,10 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-  <script src="/static/js/vendor/gomzi-lucide-icons.js?v=1"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-7.4.1" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=3.0" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -37,7 +37,7 @@
       display: none !important;
     }
   </style>
-  <link rel="stylesheet" href="/static/css/photo_studio.css?v=3">
+  <link rel="stylesheet" href="/static/css/photo_studio.css?v=2">
 </head>
 
 <body>
@@ -143,7 +143,7 @@
             {% else %}
             <span>GOMZI BOB PRO</span>
             <span class="pro-v-tag">v2.0</span>
-            <span class="studio-brand-description" style="font-weight:500;color:#5A6459;">| AI-Powered Professional Graphic Design Studio</span>
+            <span style="font-weight:500;color:#5A6459;">| AI-Powered Professional Graphic Design Studio</span>
             {% endif %}
           </div>
 
@@ -181,8 +181,7 @@
         </div>
 
         <div class="topbar-right">
-          <button type="button" class="btn-outline-clean" id="studioThemeToggle" data-studio-only="true" aria-pressed="true" title="Switch workspace theme"><i data-lucide="sun-moon"></i><span>Light</span></button>
-          <button type="button" class="pill-toggle-3d" id="studio3dToggleBtn" aria-pressed="false" title="Show/Hide 3D Preview Panel" data-studio-only="true">
+          <button type="button" class="pill-toggle-3d active" id="studio3dToggleBtn" title="Show/Hide 3D Preview Panel" data-studio-only="true">
             <i data-lucide="box" style="width:14px;height:14px;"></i>
             <span>3D Preview</span>
           </button>
@@ -542,7 +541,8 @@
             </div>
           </div>
         </div>
-        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag" role="status">Design Studio V7 · Loading engine</span>
+        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag">Engine: Vector +
+          Pixel-Locked OCR</span>
       </nav>
 
       <!-- ====================================================================
@@ -590,13 +590,12 @@
         <div class="pro-tb-sep"></div>
         <button type="button" class="pro-tb-btn" id="proGridToggleBtn" data-pro-cmd="toggle_grid" title="Toggle Grid"><i
             data-lucide="grid-3x3"></i></button>
-        <button type="button" class="pro-tb-btn active" id="proSnapToggleBtn" aria-pressed="true" data-pro-cmd="toggle_snap"
+        <button type="button" class="pro-tb-btn active" id="proSnapToggleBtn" data-pro-cmd="toggle_snap"
           title="Snap to Objects"><i data-lucide="magnet"></i></button>
         <button type="button" class="pro-tb-btn" data-pro-cmd="align_center" title="Align Center"><i
             data-lucide="align-center-horizontal"></i></button>
         <button type="button" class="pro-tb-btn" data-pro-cmd="open_settings" title="Settings"><i
             data-lucide="sliders-horizontal"></i></button>
-        <button type="button" class="pro-tb-btn vector-workspace-button" data-pro-cmd="open_vector_drawer" title="Open the Vector workspace"><i data-lucide="pen-tool"></i><span>Vector tools</span></button>
         <button type="button" class="pro-ai-assist-btn" id="proAiAssistToggleBtn" data-pro-cmd="open_ai_drawer"><i
             data-lucide="sparkles" style="width:13px;height:13px;"></i><span>AI Assistant</span></button>
       </div>
@@ -692,13 +691,12 @@
         <!-- ==================================================================
              VIEW 1: DESIGN STUDIO WORKSPACE (4 Columns inside Main Workspace)
              ================================================================== -->
-        <section class="app-view active vector-workbench-v4" id="viewDesignStudio">
+        <section class="app-view active" id="viewDesignStudio">
           <div class="studio-body">
 
             <!-- REGION 3: VERTICAL EDITING TOOL RAIL -->
             <nav class="tool-rail" id="studioToolRail">
-              <button type="button" class="rail-btn active" data-drawer="vector" title="Vector design workspace"><i data-lucide="pen-tool"></i><span>Vector</span></button>
-              <button type="button" class="rail-btn" data-drawer="aitools" title="AI Tools & Generation"><i
+              <button type="button" class="rail-btn active" data-drawer="aitools" title="AI Tools & Generation"><i
                   data-lucide="wand-2"></i><span>AI Tools</span></button>
               <button type="button" class="rail-btn" data-drawer="smartedit" title="Smart Text Edit Tools"><i
                   data-lucide="scan-text"></i><span>Smart Edit</span></button>
@@ -725,29 +723,10 @@
             </nav>
 
             <!-- REGION 4: CONTEXTUAL AI & TOOLS PANEL -->
-            <aside class="studio-left-col collapsed" id="studioLeftPanel">
-
-              <div class="drawer-view active" id="drawerVector">
-                <div class="drawer-header">
-                  <span class="drawer-title"><i data-lucide="pen-tool"></i>Vector workspace</span>
-                  <button type="button" class="drawer-collapse-btn" title="Collapse panel"><i data-lucide="panel-left-close"></i></button>
-                </div>
-                <div class="vector-primary-actions">
-                  <button type="button" class="btn-olive-primary" data-pro-cmd="open_file"><i data-lucide="folder-open"></i>Open design</button>
-                  <span class="vector-file-formats">SVG · CDR · PDF · AI</span>
-                  <button type="button" class="btn-outline-clean" data-pro-cmd="new_doc"><i data-lucide="file-plus"></i>New design</button>
-                  <button type="button" class="btn-outline-clean" data-pro-cmd="open_ai_drawer"><i data-lucide="sparkles"></i>AI artwork</button>
-                  <button type="button" class="btn-outline-clean" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>PSD / Photo Studio</button>
-                </div>
-                <div class="vector-context" id="vectorSelectionStatus" role="status">Select an object or choose a drawing tool.</div>
-<section class="vector-tool-section"><h3>Draw & edit</h3><div class="vector-tool-grid"><button type="button" class="vector-action" data-pro-cmd="draw_rect" title="Drag out a solid editable rectangle"><i data-lucide="square"></i><span>Rectangle</span></button><button type="button" class="vector-action" data-pro-cmd="draw_ellipse" title="Drag an editable ellipse"><i data-lucide="circle"></i><span>Ellipse</span></button><button type="button" class="vector-action" data-pro-cmd="vec_polygon" title="Create a custom regular polygon"><i data-lucide="pentagon"></i><span>Polygon</span></button><button type="button" class="vector-action" data-pro-cmd="vec_star" title="Create a custom star"><i data-lucide="star"></i><span>Star</span></button><button type="button" class="vector-action" data-pro-cmd="draw_bezier" title="Draw nodes and curve handles"><i data-lucide="spline"></i><span>Bézier</span></button><button type="button" class="vector-action" data-pro-cmd="draw_shape" title="Select a path to edit its control points"><i data-lucide="waypoints"></i><span>Edit nodes</span></button><button type="button" class="vector-action" data-pro-cmd="draw_pen" title="Draw a freehand path"><i data-lucide="pencil"></i><span>Freehand</span></button><button type="button" class="vector-action" data-pro-cmd="draw_crop" title="Crop artboard without deleting objects"><i data-lucide="crop"></i><span>Crop page</span></button></div></section>
-<section class="vector-tool-section"><h3>Shape operations</h3><div class="vector-tool-grid"><button type="button" class="vector-action" data-pro-cmd="vec_union" title="Select two solid straight-edged shapes"><i data-lucide="combine"></i><span>Weld</span></button><button type="button" class="vector-action" data-pro-cmd="vec_difference" title="Subtract the top shape from the bottom"><i data-lucide="scissors"></i><span>Trim</span></button><button type="button" class="vector-action" data-pro-cmd="vec_intersection" title="Keep the overlapping region"><i data-lucide="square-dashed"></i><span>Intersect</span></button><button type="button" class="vector-action" data-pro-cmd="vec_xor" title="Remove overlap from both selected shapes"><i data-lucide="layers"></i><span>Exclude</span></button><button type="button" class="vector-action" data-pro-cmd="vec_regionfill" title="Fill a closed outline or overlap"><i data-lucide="paint-bucket"></i><span>Region fill</span></button><button type="button" class="vector-action" data-pro-cmd="vec_contour" title="Offset a convex polygon"><i data-lucide="layers"></i><span>Contour</span></button><button type="button" class="vector-action" data-pro-cmd="vec_blend" title="Interpolate two polygons with corresponding vertices"><i data-lucide="blend"></i><span>Blend</span></button><button type="button" class="vector-action" data-pro-cmd="vec_clip" title="Clip artwork with a selected top shape"><i data-lucide="frame"></i><span>Clip</span></button><button type="button" class="vector-action" data-pro-cmd="vec_release" title="Release a GOMZI absolute clip"><i data-lucide="ungroup"></i><span>Release clip</span></button><button type="button" class="vector-action" data-pro-cmd="vec_envelope" title="Shear a polygon"><i data-lucide="move-horizontal"></i><span>Envelope</span></button><button type="button" class="vector-action" data-pro-cmd="vec_extrude" title="Build editable polygon side faces"><i data-lucide="box"></i><span>Extrude</span></button></div></section>
-<section class="vector-tool-section"><h3>Typography & color</h3><div class="vector-tool-grid"><button type="button" class="vector-action" data-pro-cmd="draw_text" title="Place editable text"><i data-lucide="type"></i><span>Text</span></button><button type="button" class="vector-action" data-pro-cmd="draw_para_text" title="Place editable multiline text"><i data-lucide="align-left"></i><span>Paragraph</span></button><button type="button" class="vector-action" data-pro-cmd="vec_textpath" title="Select editable text and a path"><i data-lucide="spline"></i><span>Text on path</span></button><button type="button" class="vector-action" data-pro-cmd="draw_gradient" title="Set a linear gradient"><i data-lucide="palette"></i><span>Gradient</span></button><button type="button" class="vector-action" data-pro-cmd="draw_fill" title="Apply active fill to clicked artwork"><i data-lucide="paint-bucket"></i><span>Fill</span></button><button type="button" class="vector-action" data-pro-cmd="draw_eyedropper" title="Sample the fill from an object"><i data-lucide="pipette"></i><span>Eyedropper</span></button></div></section>
-<section class="vector-tool-section"><h3>Arrange & print</h3><div class="vector-tool-grid"><button type="button" class="vector-action" data-pro-cmd="group" title="Group selected objects"><i data-lucide="group"></i><span>Group</span></button><button type="button" class="vector-action" data-pro-cmd="ungroup" title="Ungroup selected objects"><i data-lucide="ungroup"></i><span>Ungroup</span></button><button type="button" class="vector-action" data-pro-cmd="vec_distx" title="Distribute three or more objects horizontally"><i data-lucide="align-horizontal-distribute-center"></i><span>Distribute X</span></button><button type="button" class="vector-action" data-pro-cmd="vec_disty" title="Distribute three or more objects vertically"><i data-lucide="align-vertical-distribute-center"></i><span>Distribute Y</span></button><button type="button" class="vector-action" data-pro-cmd="add_page" title="Add an editable page"><i data-lucide="file-plus"></i><span>Add page</span></button><button type="button" class="vector-action" data-pro-cmd="vec_preflight" title="Check trim and estimated raster resolution"><i data-lucide="file-check"></i><span>Preflight</span></button></div></section>
-              </div>
+            <aside class="studio-left-col" id="studioLeftPanel">
 
               <!-- DRAWER 1: AI DESIGN ASSISTANT -->
-              <div class="drawer-view" id="drawerAiTools">
+              <div class="drawer-view active" id="drawerAiTools">
                 <div class="drawer-header">
                   <span class="drawer-title"><i data-lucide="sparkles"></i>AI Design Assistant</span>
                   <button type="button" class="drawer-collapse-btn" title="Collapse Panel"><i
@@ -1324,89 +1303,6 @@ Total Fat: -- g</textarea>
             <!-- REGION 5: CENTRAL ARTWORK WORKSPACE -->
             <section class="studio-center-col" id="studioCenterCol">
 
-              <div id="vectorCommandRibbon" class="vector-ribbon" aria-label="Vector commands">
-                <div class="vector-ribbon-tabs" role="tablist" aria-label="Vector operation groups">
-                  <button type="button" role="tab" id="vectorRibbonTab-create" aria-controls="vectorRibbon-create" aria-selected="true" data-vector-ribbon-tab="create">Draw</button>
-                  <button type="button" role="tab" id="vectorRibbonTab-shape" aria-controls="vectorRibbon-shape" aria-selected="false" data-vector-ribbon-tab="shape">Shaping</button>
-                  <button type="button" role="tab" id="vectorRibbonTab-text" aria-controls="vectorRibbon-text" aria-selected="false" data-vector-ribbon-tab="text">Text & color</button>
-                  <button type="button" role="tab" id="vectorRibbonTab-arrange" aria-controls="vectorRibbon-arrange" aria-selected="false" data-vector-ribbon-tab="arrange">Arrange & print</button>
-                  <button type="button" role="tab" id="vectorRibbonTab-ai" aria-controls="vectorRibbon-ai" aria-selected="false" data-vector-ribbon-tab="ai"><i data-lucide="sparkles"></i>AI artwork</button>
-                  <button type="button" class="vector-ribbon-action" id="vectorFocusBtn" data-pro-cmd="focus_canvas" aria-pressed="false"><i data-lucide="maximize-2"></i><span>Focus canvas</span></button>
-                  <button type="button" class="vector-ribbon-action" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>Photo Studio</button>
-                </div>
-                <div class="vector-ribbon-panel" id="vectorRibbon-create" role="tabpanel" aria-labelledby="vectorRibbonTab-create">
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="source_svg_edit" title="Edit original SVG elements without reconstruction"><i data-lucide="file-code"></i><span>SVG source</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="open_file" title="Open"><i data-lucide="folder-open"></i><span>Open</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="new_doc" title="New"><i data-lucide="file-plus"></i><span>New</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_rect" title="Rectangle"><i data-lucide="square"></i><span>Rectangle</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_ellipse" title="Ellipse"><i data-lucide="circle"></i><span>Ellipse</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_polygon" title="Polygon"><i data-lucide="pentagon"></i><span>Polygon</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_star" title="Star"><i data-lucide="star"></i><span>Star</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_bezier" title="Bézier"><i data-lucide="spline"></i><span>Bézier</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_pen" title="Freehand"><i data-lucide="pencil"></i><span>Freehand</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_shape" title="Nodes"><i data-lucide="waypoints"></i><span>Nodes</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_crop" title="Crop"><i data-lucide="crop"></i><span>Crop</span></button>
-                </div>
-                <div class="vector-ribbon-panel" id="vectorRibbon-shape" role="tabpanel" aria-labelledby="vectorRibbonTab-shape" hidden>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_to_curves" title="To curves"><i data-lucide="spline"></i><span>To curves</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_curve_boolean" title="Curved shaping"><i data-lucide="shapes"></i><span>Curved shaping</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_compound" title="Compound"><i data-lucide="combine"></i><span>Compound</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_union" title="Weld"><i data-lucide="combine"></i><span>Weld</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_difference" title="Trim"><i data-lucide="scissors"></i><span>Trim</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_intersection" title="Intersect"><i data-lucide="square-dashed"></i><span>Intersect</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_xor" title="Exclude"><i data-lucide="layers"></i><span>Exclude</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_regionfill" title="Region Fill"><i data-lucide="paint-bucket"></i><span>Region Fill</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_contour" title="Contour"><i data-lucide="layers"></i><span>Contour</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_blend" title="Blend"><i data-lucide="blend"></i><span>Blend</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_clip" title="Clip"><i data-lucide="frame"></i><span>Clip</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_release" title="Release"><i data-lucide="ungroup"></i><span>Release</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_envelope" title="Envelope"><i data-lucide="move-horizontal"></i><span>Envelope</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_extrude" title="Extrude"><i data-lucide="box"></i><span>Extrude</span></button>
-                </div>
-                <div class="vector-ribbon-panel" id="vectorRibbon-text" role="tabpanel" aria-labelledby="vectorRibbonTab-text" hidden>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_text" title="Text"><i data-lucide="type"></i><span>Text</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_para_text" title="Paragraph"><i data-lucide="align-left"></i><span>Paragraph</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_textpath" title="Text on Path"><i data-lucide="spline"></i><span>Text on Path</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_fill" title="Fill"><i data-lucide="paint-bucket"></i><span>Fill</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="gradient_settings" title="Edit gradient colors, angle and opacity"><i data-lucide="palette"></i><span>Gradient</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_eyedropper" title="Sample Color"><i data-lucide="pipette"></i><span>Sample Color</span></button>
-                </div>
-                <div class="vector-ribbon-panel" id="vectorRibbon-arrange" role="tabpanel" aria-labelledby="vectorRibbonTab-arrange" hidden>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="group" title="Group"><i data-lucide="group"></i><span>Group</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ungroup" title="Ungroup"><i data-lucide="ungroup"></i><span>Ungroup</span></button>
-                  <label class="vector-align-reference">Align to
-                    <select id="vectorAlignReference"><option value="selection">Selection / single to page</option><option value="page">Page</option></select>
-                  </label>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_left" title="Align Left"><i data-lucide="align-horizontal-justify-start"></i><span>Left</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_center" title="Align Center"><i data-lucide="align-horizontal-justify-center"></i><span>Center</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_right" title="Align Right"><i data-lucide="align-horizontal-justify-end"></i><span>Right</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_top" title="Align Top"><i data-lucide="align-vertical-justify-start"></i><span>Top</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_middle" title="Align Middle"><i data-lucide="align-vertical-justify-center"></i><span>Middle</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_bottom" title="Align Bottom"><i data-lucide="align-vertical-justify-end"></i><span>Bottom</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_repeat" title="Step &amp; repeat"><i data-lucide="copy"></i><span>Step &amp; repeat</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_distx" title="Distribute X"><i data-lucide="align-horizontal-distribute-center"></i><span>Distribute X</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_disty" title="Distribute Y"><i data-lucide="align-vertical-distribute-center"></i><span>Distribute Y</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="bring_front" title="Bring Forward"><i data-lucide="arrow-up-to-line"></i><span>Bring Forward</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="send_back" title="Send Back"><i data-lucide="arrow-down-to-line"></i><span>Send Back</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="add_page" title="Add Page"><i data-lucide="file-plus"></i><span>Add Page</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_preflight" title="Preflight"><i data-lucide="file-check"></i><span>Preflight</span></button>
-                </div>
-                <div class="vector-ribbon-panel" id="vectorRibbon-ai" role="tabpanel" aria-labelledby="vectorRibbonTab-ai" hidden>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_generate" title="Generate"><i data-lucide="sparkles"></i><span>Generate</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_edit" title="Edit"><i data-lucide="image"></i><span>Edit</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_add" title="Add"><i data-lucide="plus"></i><span>Add</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_remove" title="Remove"><i data-lucide="eraser"></i><span>Remove</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_replace" title="Replace"><i data-lucide="replace"></i><span>Replace</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_perfect_text" title="Perfect text"><i data-lucide="type"></i><span>Perfect text</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_trace_selected" title="Trace selected"><i data-lucide="scan"></i><span>Trace selected</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_trace_page" title="Trace page copy"><i data-lucide="scan-line"></i><span>Trace page copy</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_ocr" title="OCR text"><i data-lucide="scan-text"></i><span>OCR text</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_grab" title="Grab object"><i data-lucide="box-select"></i><span>Grab object</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_clean" title="Clean plate"><i data-lucide="wand-sparkles"></i><span>Clean plate</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_bg" title="Remove BG"><i data-lucide="scissors"></i><span>Remove BG</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_upscale" title="Upscale"><i data-lucide="maximize"></i><span>Upscale</span></button>
-                </div>
-              </div>
               <!-- Document Tab Strip -->
               <div class="pro-doc-tabs" id="proDocTabs">
                 <div class="pro-doc-tab active" id="proActiveDocTab">
@@ -1449,7 +1345,7 @@ Total Fat: -- g</textarea>
                 <div class="ctx-sep"></div>
                 <button type="button" class="ctx-btn" id="canvaPrintGuidesBtn" title="Bleed & Safe Margin Guides"><i
                     data-lucide="grid"></i></button>
-                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" aria-pressed="true" title="Snap to page and object edges/centers (Alt temporarily disables)"><i
+                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" title="Snap to Center"><i
                     data-lucide="magnet"></i></button>
 
                 <!-- Dynamic Text Formatting Bar -->
@@ -1722,13 +1618,7 @@ Total Fat: -- g</textarea>
             <div class="pro-color-rail" id="proVerticalPalette" title="Click = Fill | Shift+Click = Outline"></div>
 
             <!-- REGION 6: RIGHT EDIT SELECTED TEXT + INSPECTOR + 3D PACKAGING PREVIEW PANEL -->
-            <aside class="studio-right-col" id="vectorInspectorDock" aria-label="Design inspector and preview">
-              <div class="vector-dock-tabs" role="tablist" aria-label="Inspector view">
-                <button type="button" id="vectorObjectsDockBtn" role="tab" aria-selected="true" aria-controls="vectorObjectsDock"><i data-lucide="layers"></i>Inspector</button>
-                <button type="button" id="vectorPreviewDockBtn" role="tab" aria-selected="false" aria-controls="canvaLiveJarPanel"><i data-lucide="box"></i>3D preview</button>
-              </div>
-              <section id="vectorObjectsDock" class="vector-objects-dock" role="tabpanel" aria-labelledby="vectorObjectsDockBtn">
-                <div class="vector-inspector-heading"><strong>Document objects</strong><span id="vectorDockSelection">No selection</span></div>
+            <aside class="studio-right-col" id="canvaLiveJarPanel">
               <!-- Objects | Layers | Pages Inspector -->
               <div class="pro-inspector-box" id="proInspectorBox">
                 <div class="pro-inspector-header">
@@ -1812,8 +1702,6 @@ Total Fat: -- g</textarea>
                     style="flex:1;justify-content:center;padding:6px;font-size:11.5px;">Cancel</button>
                 </div>
               </div>
-              </section>
-              <section id="canvaLiveJarPanel" class="vector-preview-dock" role="tabpanel" aria-labelledby="vectorPreviewDockBtn" hidden>
               <div class="preview-panel-header">
                 <div class="preview-panel-title">
                   <i data-lucide="box"></i>
@@ -2188,7 +2076,6 @@ Total Fat: -- g</textarea>
                   <span>Export 3D Mockup (PNG / 4K)</span>
                 </button>
               </div>
-              </section>
             </aside>
           </div>
         </section>
@@ -2577,72 +2464,11 @@ Total Fat: -- g</textarea>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="cancelImportModalBtn" class="btn-outline-clean">Cancel</button>
-        <button type="button" id="applyImportImageBtn" class="btn-olive-primary">Open original appearance</button>
-        <button type="button" id="applyImportEditableBtn" class="btn-outline-clean">Reconstruct editable (review)</button>
+        <button type="button" id="applyImportImageBtn" class="btn-outline-clean">Open as Full Label Image</button>
+        <button type="button" id="applyImportEditableBtn" class="btn-olive-primary">Import Editable Layers</button>
       </div>
     </div>
   </div>
-
-  <dialog id="reconstructionFidelityDialog" class="native-svg-review">
-    <h2>Review reconstructed artwork</h2>
-    <p id="reconstructionFidelityText" role="status"></p>
-    <div class="native-svg-comparison">
-      <figure><figcaption>Original appearance</figcaption><img id="reconstructionReference" alt="Original preview"></figure>
-      <figure><figcaption>Actual editable rendering</figcaption><img id="reconstructionCandidate" alt="Reconstructed preview"></figure>
-    </div>
-    <div class="native-svg-actions">
-      <button type="button" id="reconstructionAccept" class="btn-outline-clean">Accept changed rendering</button>
-      <button type="button" id="reconstructionKeep" class="btn-olive-primary" autofocus>Keep current design</button>
-    </div>
-  </dialog>
-  <dialog id="nativeSvgReviewDialog" class="native-svg-review">
-    <h2>Check SVG appearance</h2>
-    <p id="nativeSvgReviewInfo" role="status"></p>
-    <div class="native-svg-comparison">
-      <figure><figcaption>Original SVG</figcaption><img id="nativeSvgOriginalPreview" alt="Original SVG rendered by browser"></figure>
-      <figure><figcaption>Editable vector preview</figcaption><img id="nativeSvgEditablePreview" alt="Editable vector preview"></figure>
-    </div>
-    <p>Original appearance mode keeps the source SVG intact; use SVG source to edit its text and paint. Canvas-editable conversion may differ from the original.</p>
-    <div class="native-svg-actions">
-      <button type="button" id="nativeSvgCancel" class="btn-outline-clean">Cancel</button>
-      <button type="button" id="nativeSvgAcceptEditable" class="btn-outline-clean">Open editable with review</button>
-      <button type="button" id="nativeSvgAcceptProtected" class="btn-olive-primary">Keep original appearance</button>
-    </div>
-  </dialog>
-
-  <dialog id="pdfVectorChoice" class="native-svg-review">
-    <h2>PDF source vectors available</h2>
-    <p>Actual editable vector rendering passed a conservative sampled comparison. Original text ink remains separate until edited.</p>
-    <div class="native-svg-comparison">
-      <figure><figcaption>Original artwork</figcaption><img id="pdfVectorOriginal" alt="Original PDF background"></figure>
-      <figure><figcaption>Editable vector artwork</figcaption><img id="pdfVectorCandidate" alt="Native vector preview"></figure>
-    </div>
-    <form method="dialog" class="native-svg-actions">
-      <button type="submit" value="cancel" class="btn-outline-clean">Cancel</button>
-      <button type="submit" value="vector" class="btn-outline-clean">Open editable vectors</button>
-      <button type="submit" value="original" class="btn-olive-primary" autofocus>Keep original pixels</button>
-    </form>
-  </dialog>
-
-  <dialog id="sourceSvgEditor" class="native-svg-review" style="max-width:560px">
-    <h2>Edit original SVG elements</h2>
-    <p>Changes apply directly to the source SVG, not an OCR or reconstructed replacement.</p>
-    <label for="sourceSvgElement">Source element</label>
-    <select id="sourceSvgElement" class="studio-select" style="width:100%;margin:6px 0 12px;"></select>
-    <label for="sourceSvgText">Text content (leaf text only)</label>
-    <textarea id="sourceSvgText" class="studio-input" style="width:100%;min-height:80px;margin:6px 0 12px;"></textarea>
-    <label for="sourceSvgFill">Fill override (leave blank to keep original)</label>
-    <input id="sourceSvgFill" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#c6ad73 or none">
-    <label for="sourceSvgStroke">Stroke override (leave blank to keep original)</label>
-    <input id="sourceSvgStroke" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#30271e or none">
-    <label for="sourceSvgProperty">Geometry, typography or effect property</label>
-    <div style="display:flex;gap:8px;margin:6px 0 12px;">
-      <select id="sourceSvgProperty" class="studio-select" style="width:40%;"></select>
-      <textarea id="sourceSvgPropertyValue" class="studio-input" style="width:60%;min-height:45px;" aria-label="SVG property value"></textarea>
-    </div>
-    <p id="sourceSvgStatus" role="status"></p>
-    <div class="native-svg-actions"><button type="button" id="sourceSvgClose" class="btn-outline-clean">Close</button><button type="button" id="sourceSvgDownload" class="btn-outline-clean">Download editable SVG source</button><button type="button" id="sourceSvgApply" class="btn-olive-primary">Apply to source</button></div>
-  </dialog>
 
   <!-- MODAL 2: 3D MOCKUP EXPORT -->
   <div id="mockupExportModal" class="modal-backdrop">
@@ -2684,8 +2510,7 @@ Total Fat: -- g</textarea>
       <div id="aiResultMetaText" style="font-size:11.5px;color:#68736D;"></div>
       <img id="aiResultPreviewImg" src=""
         style="width:100%;max-height:260px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
-      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="aiResultTraceBtn" class="btn-outline-clean">Add editable trace</button>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="aiResultAddLayerBtn" class="btn-outline-clean">Add image layer</button>
         <button type="button" id="aiResultDownloadBtn" class="btn-outline-clean">Download PNG</button>
         <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as new design</button>
@@ -2709,9 +2534,8 @@ Total Fat: -- g</textarea>
             style="width:100%;height:190px;object-fit:contain;border:1px solid #C4D29F;border-radius:8px;background:#F5F6F8;" />
         </div>
       </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="btnRejectAiEdit" class="btn-outline-clean">Reject &amp; Keep Original</button>
-        <button type="button" id="btnAiEditTrace" class="btn-outline-clean">Add editable trace</button>
         <button type="button" id="btnAiEditAddLayer" class="btn-outline-clean">Add as layer</button>
         <button type="button" id="btnAcceptAiEdit" class="btn-olive-primary">Open as new design</button>
       </div>
@@ -3128,20 +2952,19 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_vector_workspace.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_core.js?v=vector-7.4.1"></script>
-  <script src="/static/js/photo_studio.js?v=recovery-3"></script>
+  <script src="/static/js/studio_vector.js?v=vector-1"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-2"></script>
+  <script src="/static/js/studio_core.js?v=vector-2"></script>
+  <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
-  <script src="/static/js/studio_3d.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_ai.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_modules.js?v=vector-7.4.1"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-7.4.1"></script>
-  <script src="/static/js/gomzi_photo_studio.js?v=recovery-3"></script>
+  <script src="/static/js/studio_3d.js?v=3.0"></script>
+  <script src="/static/js/studio_ai.js?v=vector-2"></script>
+  <script src="/static/js/studio_modules.js?v=vector-2"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-2"></script>
+  <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
       const pid = window.activeProjectId || window.INITIAL_PROJECT_ID;
@@ -3167,17 +2990,8 @@ Total Fat: -- g</textarea>
       if (initPid) window.INITIAL_PROJECT_ID = initPid;
 
       const openPhoto = location.hash === '#photo-studio' && !initPid;
-      try {
-        initGomziStudio();
-        if (typeof initGomziProV2 !== 'function') throw Error('Vector UI script missing');
-        initGomziProV2();
-      } catch (err) {
-        console.error('Studio initialization failed', err);
-        const status = document.getElementById('proEngineModeTag');
-        if (status) status.textContent = 'Design Studio V7 · Initialization failed';
-        const panelStatus = document.getElementById('vectorSelectionStatus');
-        if (panelStatus) panelStatus.textContent = 'Editor could not initialize. Reload and check the browser console.';
-      }
+      initGomziStudio();
+      if (typeof initGomziProV2 === 'function') initGomziProV2();
       if (window.WORKSPACE_MODE === 'customer') {
         const sb = document.getElementById('mainAppSidebar');
         if (sb) sb.classList.add('collapsed');

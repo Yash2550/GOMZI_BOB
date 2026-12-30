@@ -89,45 +89,6 @@
     return !!(obj && obj.isOcrHotspot);
   }
 
-  function editableObject(obj) {
-    if(!obj||isInternalOverlay(obj)||isInteractionRegion(obj)||obj.visible===false||
-       obj.isLockedArtwork||obj.locked||obj.lockMovementX||obj.lockMovementY||
-       (obj.isProtectedBrandLogo&&!obj._logoUnlocked)||
-       (typeof isProtectedStudioArtwork==='function'&&isProtectedStudioArtwork(obj)))return false;
-    return !['group','activeSelection'].includes(obj.type)||obj.getObjects().every(editableObject);
-  }
-  function commitMutation(canvas,obj) {
-    obj?.setCoords();canvas.requestRenderAll();
-    canvas.fire('object:modified',{target:obj});
-    if(typeof pushCanvasHistory==='function')pushCanvasHistory();
-    if(typeof setSaveStatus==='function')setSaveStatus('unsaved');
-    refreshAllProUI();
-  }
-  window.setVectorFocusMode=function(enabled) {
-    const view=document.getElementById('viewDesignStudio');
-    if(!view)return;
-    const next=enabled??!view.classList.contains('vector-focus');
-    if(view.classList.contains('vector-focus')===next)return;
-    view.classList.toggle('vector-focus',next);
-    const button=document.getElementById('vectorFocusBtn');
-    button?.setAttribute('aria-pressed',String(next));
-    if(button)button.querySelector('span').textContent=next?'Show panels':'Focus canvas';
-    requestAnimationFrame(()=>{if(typeof fitCanvasToStage==='function')fitCanvasToStage();});
-  };
-  function alignSelection(mode) {
-    const c=getCanvas(), objects=c?.getActiveObjects()||[];
-    if(!objects.length){notify('Select objects to align');return;}
-    if(!objects.every(editableObject)){notify('Unlock editable objects first');return;}
-    const page=document.getElementById('vectorAlignReference')?.value==='page'||objects.length===1;
-    const {w,h}=getLogicalDims(c);
-    if(typeof pushCanvasHistory==='function')pushCanvasHistory();
-    c.discardActiveObject();
-    const bounds=objects.map(o=>o.getBoundingRect(true,true));
-    const offset=window.GomziVectorWorkspace.alignOffsets(bounds,mode,page?{left:0,top:0,width:w,height:h}:null);
-    objects.forEach((o,i)=>{o.set({left:o.left+offset[i].dx,top:o.top+offset[i].dy});o.setCoords();});
-    c.setActiveObject(objects.length>1?new fabric.ActiveSelection(objects,{canvas:c}):objects[0]);
-    commitMutation(c,c.getActiveObject());
-  }
   function getLogicalDims(canvas) {
     const w = (canvas && (canvas._logicalWidth || canvas.logicalWidth)) || 1536;
     const h = (canvas && (canvas._logicalHeight || canvas.logicalHeight)) || 512;
@@ -181,10 +142,7 @@
     container.replaceChildren();error.textContent='';
     for(const field of fields){
       const label=document.createElement('label');label.style.cssText='display:grid;gap:4px;font-size:12px;font-weight:600';label.textContent=field.label;
-      const input=document.createElement(field.options?'select':'input');input.name=field.name;
-      if(field.options){for(const choice of field.options){const option=document.createElement('option');option.value=choice.value;option.textContent=choice.label;input.append(option);}}
-      else input.type=field.type||'number';
-      input.value=field.value;input.required=true;
+      const input=document.createElement('input');input.name=field.name;input.type=field.type||'number';input.value=field.value;input.required=true;
       input.style.cssText='padding:8px;border:1px solid #c6d3bf;border-radius:6px;width:100%';
       if(input.type==='number'){input.step=field.step||'any';if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;}
       label.append(input);container.append(label);
@@ -198,28 +156,6 @@
     dialog.showModal();
   }
 
-  function editGradient(target=getCanvas()?.getActiveObject()) {
-    const c=getCanvas();
-    if(!editableObject(target)||['image','group','activeSelection','line'].includes(target.type)){notify('Select one unlocked filled vector shape or text object');return;}
-    const page=c._activeDocId,old=target.fill,stops=old?.colorStops||[],first=stops[0],last=stops.at(-1);
-    const coords=old?.coords;
-    const oldAngle=old?.type==='linear'&&coords?Math.atan2(coords.y2-coords.y1,coords.x2-coords.x1)*180/Math.PI:0;
-    openVectorDialog('Gradient fill','Create a two-stop editable vector gradient in object-local coordinates. Existing complex gradients are replaced only when you apply.',[
-      {name:'kind',label:'Type',value:old?.type==='radial'?'radial':'linear',options:[{value:'linear',label:'Linear'},{value:'radial',label:'Radial'}]},
-      {name:'start',label:'Start color',type:'color',value:normalizeHex(first?.color||old)},
-      {name:'end',label:'End color',type:'color',value:normalizeHex(last?.color||'#142D19')},
-      {name:'angle',label:'Linear angle (degrees)',value:Math.round(oldAngle),min:-360,max:360},
-      {name:'opacityStart',label:'Start opacity (%)',value:Math.round((first?.opacity??1)*100),min:0,max:100},
-      {name:'opacityEnd',label:'End opacity (%)',value:Math.round((last?.opacity??1)*100),min:0,max:100}
-    ],data=>{
-      if(c._activeDocId!==page||!c.contains(target)||!editableObject(target))throw Error('Selection changed. Select the object again.');
-      const coords=window.GomziVectorWorkspace.gradientGeometry(target.width,target.height,+data.angle,data.kind);
-      target.set('fill',new fabric.Gradient({type:data.kind,gradientUnits:'pixels',coords,colorStops:[
-        {offset:0,color:data.start,opacity:+data.opacityStart/100},{offset:1,color:data.end,opacity:+data.opacityEnd/100}]}));
-      commitMutation(c,target);
-      setActiveTool('pick');
-    });
-  }
   async function runVectorCommand(cmd) {
     const c=getCanvas(),v=window.GomziVectorOps;
     if(!c||!v)return notify('Vector engine unavailable.');
@@ -227,11 +163,6 @@
     const num=(name,label,value,min,max,step='any')=>({name,label,value,min,max,step});
     try{
       switch(cmd){
-        case 'vec_to_curves':return await apply(()=>v.toCurves(c));
-        case 'vec_compound':return await apply(()=>v.compound(c));
-        case 'vec_curve_boolean':return openVectorDialog('Curved shaping','Create an approximate editable result while keeping both original curves. For solid single closed shapes.',[
-          {name:'mode',label:'Operation',value:'union',options:[{value:'union',label:'Weld'},{value:'difference',label:'Trim'},{value:'intersection',label:'Intersect'},{value:'xor',label:'Exclude'}]},num('tolerance','Tolerance (document px)',.5,.1,5,.1)],a=>apply(()=>v.curveBoolean(c,a.mode,+a.tolerance)));
-        case 'vec_repeat':return openVectorDialog('Step and repeat','Duplicate one editable object with document-pixel offsets.',[num('count','Copies',4,1,20,1),num('dx','Horizontal step',100,-5000,5000),num('dy','Vertical step',0,-5000,5000)],a=>apply(()=>v.repeat(c,+a.count,+a.dx,+a.dy)));
         case 'vec_union':return await apply(()=>v.boolean(c,'union'));
         case 'vec_difference':return await apply(()=>v.boolean(c,'difference'));
         case 'vec_intersection':return await apply(()=>v.boolean(c,'intersection'));
@@ -257,24 +188,8 @@
 
   function executeProCommand(cmd) {
     if(cmd.startsWith('vec_'))return runVectorCommand(cmd);
-    if(cmd.startsWith('draw_')){setActiveTool(cmd.slice(5));refreshVectorContext();return;}
-    if(cmd==='open_vector_drawer'){openRailDrawer('vector');return;}
-    if(cmd==='open_photo_workspace'){if(typeof switchMainView==='function')switchMainView('photo-studio');return;}
     const canvas = getCanvas();
     switch (cmd) {
-      case 'ai_generate':case 'ai_edit':case 'ai_remove':case 'ai_add':case 'ai_replace':case 'ai_perfect_text':
-        openRailDrawer('aitools');
-        document.querySelector('#drawerAiTools [data-mode="'+cmd.slice(3)+'"]')?.click();
-        document.getElementById(cmd==='ai_generate'?'aiPromptInput':'aiEditTargetInput')?.focus();
-        break;
-      case 'ai_trace_selected':if(typeof runTraceSelectedImage==='function')runTraceSelectedImage();else notify('AI trace unavailable');break;
-      case 'ai_trace_page':clickIfExists('canvaToolConvertVectorBtn');break;
-      case 'ai_ocr':clickIfExists('canvaToolGrabTextBtn');break;
-      case 'ai_grab':clickIfExists('canvaToolMagicGrabBtn');break;
-      case 'ai_clean':clickIfExists('canvaToolCleanPlateBtn');break;
-      case 'ai_bg':clickIfExists('canvaToolBgRemoverBtn');break;
-      case 'ai_upscale':clickIfExists('canvaToolUpscaleBtn');break;
-      case 'source_svg_edit':if(typeof openSourceSvgInspector==='function')openSourceSvgInspector();break;
       case 'new_doc':
         if (canvas) {
           if ((state.pages.length>1||canvas.getObjects().some(o=>!isInternalOverlay(o))) &&
@@ -373,7 +288,8 @@
         toggleCanvasGrid();
         break;
       case 'toggle_snap':
-        state.snapEnabled=window.setVectorSnap?.() ?? !state.snapEnabled;
+        state.snapEnabled = !state.snapEnabled;
+        document.getElementById('proSnapToggleBtn')?.classList.toggle('active', state.snapEnabled);
         notify(`Snap to Objects: ${state.snapEnabled ? 'ON' : 'OFF'}`);
         break;
       case 'toggle_ocr_boxes':
@@ -423,11 +339,17 @@
       case 'lock_toggle':
         clickIfExists('ctxLockBtn');
         break;
-      case 'focus_canvas':window.setVectorFocusMode();break;
-      case 'gradient_settings':editGradient();break;
-      case 'align_left':case 'align_center':case 'align_right':
-      case 'align_top':case 'align_middle':case 'align_bottom':
-        alignSelection(cmd.slice(6));
+      case 'align_left':
+        clickIfExists('ctxAlignLeftBtn');
+        break;
+      case 'align_center':
+        clickIfExists('ctxAlignCenterBtn');
+        break;
+      case 'align_right':
+        clickIfExists('ctxAlignRightBtn');
+        break;
+      case 'align_middle':
+        clickIfExists('ctxAlignMiddleBtn');
         break;
       case 'effect_shadow':
         toggleDropShadow();
@@ -508,8 +430,7 @@
     const leftPanel = document.getElementById('studioLeftPanel');
     if (leftPanel) leftPanel.classList.remove('collapsed');
     const railBtn = document.querySelector(`#studioToolRail .rail-btn[data-drawer="${drawerName}"]`);
-    if (typeof switchStudioDrawer==='function')switchStudioDrawer(drawerName);
-    else if (railBtn) railBtn.click();
+    if (railBtn) railBtn.click();
   }
 
   // --------------------------------------------------------------------------
@@ -607,8 +528,7 @@
       if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
       return;
     }
-    if(window.fitVectorSelection)window.fitVectorSelection();
-    else {const v=window.GomziVectorWorkspace.fitBounds(active.getBoundingRect(true,true),canvas.getWidth(),canvas.getHeight());canvas.setViewportTransform(v);canvas.requestRenderAll();}
+    setZoomFactor(1.25);
     notify('Focused on selected object');
   }
 
@@ -649,30 +569,35 @@
   function toggleDropShadow() {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!editableObject(active)) return;
+    if (!active) return;
     if (active.shadow) {
       active.set('shadow', null);
     } else {
       active.set('shadow', new fabric.Shadow({ color: 'rgba(0,0,0,0.28)', blur: 12, offsetX: 4, offsetY: 6 }));
     }
-    commitMutation(canvas,active);
+    canvas.requestRenderAll();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
   }
 
   function setSelectedOpacity(val) {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!editableObject(active)) return;
+    if (!active) return;
     active.set('opacity', val);
-    commitMutation(canvas,active);
+    canvas.requestRenderAll();
+    syncPropertyBarFromSelection();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
   }
 
   function toggleTextProp(prop, onVal, offVal) {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!editableObject(active) || !['i-text', 'text', 'textbox'].includes(active.type)) return;
+    if (!active || !['i-text', 'text', 'textbox'].includes(active.type)) return;
     const next = active[prop] === onVal ? offVal : onVal;
     active.set(prop, next);
-    commitMutation(canvas,active);
+    canvas.requestRenderAll();
+    syncPropertyBarFromSelection();
+    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
   }
 
   // --------------------------------------------------------------------------
@@ -798,11 +723,12 @@
       document.getElementById(id)?.addEventListener('change', (e) => {
         const canvas = getCanvas();
         const active = canvas?.getActiveObject();
-        if (!editableObject(active)) {notify('Select an unlocked editable object');return;}
-        const n=Number(e.target.value);
-        if(!e.target.value.trim()||!Number.isFinite(n)||Math.abs(n)>1000000){notify('Enter a valid property value');syncPropertyBarFromSelection();return;}
-        fn(active,n,canvas);
-        commitMutation(canvas,active);
+        if (!active) return;
+        fn(active, Number(e.target.value), canvas);
+        active.setCoords();
+        canvas.requestRenderAll();
+        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        refreshStatusBar();
       });
     };
 
@@ -810,11 +736,11 @@
     bindObjNum('proObjYInput', (o, v) => o.set('top', fromUnit(v, state.unit)));
     bindObjNum('proObjWInput', (o, v) => {
       const px = Math.max(4, fromUnit(v, state.unit));
-      o.set('scaleX', px / Math.max(1,(o.width||0)+(o.strokeWidth||0)));
+      o.set('scaleX', px / (o.width || 1));
     });
     bindObjNum('proObjHInput', (o, v) => {
       const px = Math.max(4, fromUnit(v, state.unit));
-      o.set('scaleY', px / Math.max(1,(o.height||0)+(o.strokeWidth||0)));
+      o.set('scaleY', px / (o.height || 1));
     });
     bindObjNum('proObjAngleInput', (o, v) => o.set('angle', v));
     bindObjNum('proObjStrokeWInput', (o, v) => o.set('strokeWidth', Math.max(0, v)));
@@ -833,17 +759,17 @@
     document.getElementById('proTextFontSelect')?.addEventListener('change', (e) => {
       const canvas = getCanvas();
       const active = canvas?.getActiveObject();
-      if (editableObject(active)&&['i-text','text','textbox'].includes(active.type)) {
+      if (active) {
         active.set('fontFamily', e.target.value);
-        commitMutation(canvas,active);
+        canvas.requestRenderAll();
       }
     });
     document.getElementById('proTextSizeInput')?.addEventListener('change', (e) => {
       const canvas = getCanvas();
       const active = canvas?.getActiveObject();
-      if (editableObject(active)&&['i-text','text','textbox'].includes(active.type)&&Number.isFinite(Number(e.target.value))) {
-        active.set('fontSize', Math.min(4096,Math.max(6, Number(e.target.value) || 24)));
-        commitMutation(canvas,active);
+      if (active) {
+        active.set('fontSize', Math.max(6, Number(e.target.value) || 24));
+        canvas.requestRenderAll();
       }
     });
     document.getElementById('proTextBoldBtn')?.addEventListener('click', () => toggleTextProp('fontWeight', 'bold', 'normal'));
@@ -863,7 +789,7 @@
     const canvas=getCanvas(), target=canvas?.getActiveObject();
     if(state.activeTool!=='shape'||target===nodeTarget)return;
     restoreNodes();
-    if(!editableObject(target))return;
+    if(!target||target.lockMovementX||target.isLockedArtwork)return;
     try {
       const controls=window.GomziVectorStudio.nodeControls(target);
       savedControls={controls:target.controls,borders:target.hasBorders,color:target.cornerColor};
@@ -931,9 +857,6 @@
     if(toolName!=='bezier'){anchors=[];anchorDrag=false;}
     if(toolName!=='crop'&&toolName!=='bezier')removeDraft();
     state.activeTool = toolName;
-    document.getElementById('ctxSelectToolBtn')?.classList.toggle('active',toolName==='pick');
-    document.getElementById('ctxHandToolBtn')?.classList.toggle('active',toolName==='hand');
-    refreshVectorContext();
     document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
     });
@@ -1017,8 +940,6 @@
     });
 
     canvas.on('mouse:down', (opt) => {
-      if(opt.e.button!==undefined&&opt.e.button!==0)return;
-      if(opt.e.__gomziViewportPan||canvas.__gomziSpacePan)return;
       const tool = state.activeTool;
       const p = canvas.getPointer(opt.e);
 
@@ -1036,9 +957,7 @@
 
       if (tool === 'zoom') {
         const cur = canvas.getZoom() || 1;
-        const z=opt.e.altKey?Math.max(.05,cur*.8):Math.min(64,cur*1.25);
-        if(window.applyViewportZoomAtPoint)window.applyViewportZoomAtPoint(z,canvas.getPointer(opt.e,true));
-        else canvas.zoomToPoint(canvas.getPointer(opt.e,true),z);
+        setZoomFactor(opt.e.altKey ? Math.max(0.25, cur * 0.8) : Math.min(3, cur * 1.25));
         return;
       }
 
@@ -1059,21 +978,34 @@
       }
 
       if (tool === 'fill') {
-        if (editableObject(opt.target)) {
+        if (opt.target && !isInternalOverlay(opt.target)) {
           opt.target.set('fill', state.activeFill);
-          commitMutation(canvas,opt.target);
+          canvas.requestRenderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          refreshStatusBar();
         }
         return;
       }
 
       if (tool === 'gradient') {
-        editGradient(opt.target||canvas.getActiveObject());
+        const target = opt.target || canvas.getActiveObject();
+        if (target && !isInternalOverlay(target)) {
+          target.set('fill', new fabric.Gradient({
+            type: 'linear',
+            coords: { x1: 0, y1: 0, x2: target.width || 100, y2: target.height || 100 },
+            colorStops: [
+              { offset: 0, color: '#E2EDAC' },
+              { offset: 0.5, color: '#788D43' },
+              { offset: 1, color: '#142D19' },
+            ],
+          }));
+          canvas.requestRenderAll();
+          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        }
         return;
       }
 
       if (tool === 'text' || tool === 'para_text') {
-        const target=typeof studioTextTarget==='function'?studioTextTarget(opt):null;
-        if(target&&typeof editStudioTextTarget==='function'&&editStudioTextTarget(target))return;
         insertTextAtCenter(tool === 'para_text', p);
         return;
       }
@@ -1085,8 +1017,8 @@
           left: p.x,
           top: p.y,
           fill: state.activeFill || '#788D43',
-          stroke: null,
-          strokeWidth: 0,
+          stroke: state.activeStroke || '#142D19',
+          strokeWidth: 1,
           originX: 'left',
           originY: 'top',
         };
@@ -1116,10 +1048,12 @@
         draft.set({left:Math.min(a.x,p.x),top:Math.min(a.y,p.y),width:Math.abs(p.x-a.x),height:Math.abs(p.y-a.y)});draft.setCoords();canvas.requestRenderAll();return;
       }
       if (state.isPanning && state.panStart) {
-        const dx=opt.e.clientX-state.panStart.x,dy=opt.e.clientY-state.panStart.y;
-        if(window.panVectorViewport)window.panVectorViewport(dx,dy);
-        else {canvas.relativePan(new fabric.Point(dx,dy));canvas.requestRenderAll();}
-        state.panStart={x:opt.e.clientX,y:opt.e.clientY};
+        const stage = document.getElementById('canvaStageWrapper');
+        if (stage) {
+          stage.scrollLeft -= (opt.e.clientX - state.panStart.x);
+          stage.scrollTop -= (opt.e.clientY - state.panStart.y);
+          state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
+        }
         return;
       }
       if (!state.isDrawingShape || !state.tempShape || !state.drawStart) return;
@@ -1159,8 +1093,9 @@
         state.tempShape.setCoords();
         canvas.setActiveObject(state.tempShape);
         state.tempShape = null;
-        commitMutation(canvas,canvas.getActiveObject());
+        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
         setActiveTool('pick');
+        refreshAllProUI();
       }
     });
   }
@@ -1176,14 +1111,17 @@
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
     if (active) {
-      if(!editableObject(active)){notify('Unlock editable artwork first');return;}
-      const apply=obj=>{
-        if(['group','activeSelection'].includes(obj.type)){obj.getObjects().forEach(apply);obj.dirty=true;return;}
-        if(isStroke){obj.set('stroke',val);if(val!=='transparent'&&!obj.strokeWidth)obj.set('strokeWidth',2);}
-        else if(obj.type!=='image')obj.set('fill',val);
-      };
-      apply(active);
-      commitMutation(canvas,active);
+      if (isStroke) {
+        active.set('stroke', val);
+        if (val !== 'transparent' && (!active.strokeWidth || active.strokeWidth === 0)) {
+          active.set('strokeWidth', 2);
+        }
+      } else {
+        active.set('fill', val);
+      }
+      canvas.requestRenderAll();
+      if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+      syncPropertyBarFromSelection();
     }
     refreshStatusBar();
   }
@@ -1237,7 +1175,7 @@
         if (query && !pg.name.toLowerCase().includes(query)) return;
         const row = document.createElement('div');
         row.className = 'pro-tree-row' + (idx === state.currentPageIdx ? ' selected' : '');
-        const name=document.createElement('span');name.className='pro-tree-name';name.textContent='📄 '+pg.name;row.append(name);
+        row.innerHTML = `<span class="pro-tree-name">📄 ${pg.name}</span>`;
         row.addEventListener('click', () => switchToPage(idx));
         treeEl.appendChild(row);
       });
@@ -1262,8 +1200,7 @@
     treeEl.innerHTML = '';
     const renderNode = (obj, depth, idx) => {
       const label = getObjectLabel(obj, idx);
-      const matches=o=>getObjectLabel(o,0).toLowerCase().includes(query)||(o.type==='group'&&o.getObjects().some(matches));
-      if(query&&!matches(obj))return;
+      if (query && !label.toLowerCase().includes(query)) return;
 
       const row = document.createElement('div');
       row.className = 'pro-tree-row' + (active === obj ? ' selected' : '');
@@ -1274,8 +1211,7 @@
       nameSpan.textContent = label;
       nameSpan.addEventListener('click', () => {
         if (obj.selectable !== false) {
-          let owner=obj;while(owner.group&&owner.group.type!=='activeSelection')owner=owner.group;
-          canvas.setActiveObject(owner);
+          canvas.setActiveObject(obj);
           canvas.requestRenderAll();
         }
       });
@@ -1288,8 +1224,8 @@
       eyeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         obj.set('visible', obj.visible === false);
-        for(let parent=obj.group;parent;parent=parent.group)parent.dirty=true;
-        commitMutation(canvas,obj);
+        canvas.requestRenderAll();
+        renderInspectorTree();
       });
 
       const lockBtn = document.createElement('button');
@@ -1301,28 +1237,18 @@
       lockBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const next = !locked;
-        if(!next&&(obj.isLockedArtwork||(typeof isProtectedStudioArtwork==='function'&&isProtectedStudioArtwork(obj)))){notify('Original artwork stays protected');return;}
         obj.set({ lockMovementX: next, lockMovementY: next, lockScalingX: next, lockScalingY: next, lockRotation: next });
-        commitMutation(canvas,obj);
+        canvas.requestRenderAll();
+        renderInspectorTree();
       });
 
       row.appendChild(nameSpan);
-      // Nested children cannot safely become Fabric's active top-level object.
-      // Allow editing the actual text in place without ungrouping or moving siblings.
-      if(obj.pdfSourceText||['i-text','text','textbox'].includes(obj.type)){
-        const edit=document.createElement('button');edit.type='button';edit.className='pro-tree-act';
-        edit.title='Edit text';edit.setAttribute('aria-label','Edit text '+label);edit.textContent='✎';
-        const editText=()=>{if(typeof editStudioTextTarget==='function')editStudioTextTarget(obj);};
-        edit.onclick=e=>{e.stopPropagation();editText();};
-        nameSpan.addEventListener('dblclick',editText);
-        row.appendChild(edit);
-      }
       row.appendChild(eyeBtn);
       row.appendChild(lockBtn);
       treeEl.appendChild(row);
 
       if (obj.type === 'group' && typeof obj.getObjects === 'function') {
-        obj.getObjects().slice().reverse().forEach((child, cIdx) => renderNode(child, depth + 1, cIdx));
+        obj.getObjects().forEach((child, cIdx) => renderNode(child, depth + 1, cIdx));
       }
     };
 
@@ -1397,7 +1323,6 @@
     if(!Array.isArray(json.objects)||json.objects.length>10000||![g.width,g.height,g.physicalWidthMm,g.physicalHeightMm].every(x=>Number.isFinite(x)&&x>0)||g.width>8192||g.height>8192||g.width*g.height>16000000){notify('Invalid or oversized page; existing page kept.');return false;}
     pageBusy=true;let stage;
     try{
-      if(typeof loadPdfSourceFonts==='function')await loadPdfSourceFonts(g.vectorSource);
       stage=new fabric.StaticCanvas(null,{width:1,height:1,renderOnAddRemove:false});
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>reject(Error('Page loading timed out.')),20000);
@@ -1524,51 +1449,11 @@
   }
   window.updateProStatusBar = refreshStatusBar;
 
-  function bindVectorRibbon() {
-    const tabs=Array.from(document.querySelectorAll('[data-vector-ribbon-tab]'));
-    function select(tab) {
-      for(const btn of tabs){
-        const active=btn===tab;
-        btn.setAttribute('aria-selected',String(active));btn.tabIndex=active?0:-1;
-        const panel=document.getElementById(btn.getAttribute('aria-controls'));
-        if(panel)panel.hidden=!active;
-      }
-    }
-    tabs.forEach((tab,i)=>{
-      tab.addEventListener('click',()=>select(tab));
-      tab.addEventListener('keydown',e=>{
-        if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-        e.preventDefault();
-        const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;
-        select(tabs[next]);tabs[next].focus();
-      });
-    });
-    if(tabs.length)select(tabs[0]);
-  }
-
-  function refreshVectorContext() {
-    const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
-    const missing=[!c&&'canvas',!window.GomziVectorOps&&'vector operations',!window.GomziVectorStudio&&'SVG engine',!window.GomziVectorWorkspace&&'workspace geometry',typeof runTraceSelectedImage!=='function'&&'AI trace'].filter(Boolean);
-    const ready=missing.length===0;
-    if(tag){tag.textContent='Design Studio V7 · '+(ready?'Ready':'Engine unavailable');tag.title=ready?'Verified loaded modules':('Missing: '+missing.join(', '));}
-    const dock=document.getElementById('vectorDockSelection');
-    if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
-    if(!el)return;
-    if(!ready){el.textContent='Missing: '+missing.join(', ')+'. Verify the project startup and reload.';return;}
-    const objects=c.getActiveObjects().filter(o=>!isInternalOverlay(o)),count=objects.length;
-    const drawing=state.activeTool==='pick'?'Pick / select':state.activeTool;
-    const locked=objects.some(o=>o.locked||o.isLockedArtwork||o.isProtectedBrandLogo||o.lockMovementX||o.lockMovementY);
-    el.textContent=drawing+' · '+(count?count+' selected'+(locked?' · Unlock artwork to edit':''):'No selection')+
-      (state.activeTool==='bezier'?' · Enter to finish, Shift+Enter to close':state.activeTool==='shape'?' · Select a path or polygon':'');
-    document.querySelectorAll('#drawerVector [data-pro-cmd^="draw_"], #vectorCommandRibbon [data-pro-cmd^="draw_"]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.proCmd.slice(5)===state.activeTool)));
-  }
-
   function refreshAllProUI() {
     syncPropertyBarFromSelection();
     renderInspectorTree();
     refreshStatusBar();
     renderPageNavTabs();
-    refreshVectorContext();
   }
 
   // --------------------------------------------------------------------------
@@ -1576,7 +1461,7 @@
   // --------------------------------------------------------------------------
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
-      if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
+      if (document.body.dataset.activeView === 'photo-studio') return;
       if (e.defaultPrevented || e.isComposing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
@@ -1599,23 +1484,24 @@
       else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
       else if (state.activeTool==='bezier'&&e.key==='Enter'){e.preventDefault();finishBezier(e.shiftKey);}
       else if (e.key === 'Escape') {
-        window.setVectorFocusMode(false);
         setActiveTool('pick');
         if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }
       }
+      else if (e.key === ' ') { e.preventDefault(); setActiveTool('pick'); }
       else if (e.key === 'F4') { e.preventDefault(); executeProCommand('zoom_fit'); }
       else if (e.key === 'F6') { e.preventDefault(); setActiveTool('rect'); }
       else if (e.key === 'F7') { e.preventDefault(); setActiveTool('ellipse'); }
       else if (e.key === 'F8') { e.preventDefault(); setActiveTool('text'); }
       else if (active && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
-        if(!editableObject(active))return;
         const step = e.shiftKey ? state.nudgePx * 4 : state.nudgePx;
         if (e.key === 'ArrowLeft') active.set('left', (active.left || 0) - step);
         if (e.key === 'ArrowRight') active.set('left', (active.left || 0) + step);
         if (e.key === 'ArrowUp') active.set('top', (active.top || 0) - step);
         if (e.key === 'ArrowDown') active.set('top', (active.top || 0) + step);
-        commitMutation(canvas,active);
+        active.setCoords();
+        canvas.requestRenderAll();
+        syncPropertyBarFromSelection();
       }
     });
   }
@@ -1644,7 +1530,6 @@
     if (state.initialized) return;
     state.initialized = true;
     initMenuBar();
-    bindVectorRibbon();
     renderPageNavTabs();
     bindPropertyBarInputs();
     renderColorPalettes();
@@ -1657,7 +1542,6 @@
 
   window.gomziProV2 = {
     executeCommand: executeProCommand,
-    alignSelection,
     setActiveTool,
     refreshAll: refreshAllProUI,
     serializePages, resetPages, switchToPage, addPage,
