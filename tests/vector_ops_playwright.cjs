@@ -17,7 +17,7 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>window.ready||window.fixtureError);
   assert.equal(await p.evaluate(()=>window.fixtureError),undefined);
   async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-menu=vector] [data-pro-cmd='+name+']').click();}
-  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V5 · Ready');
+  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Design Studio V6 · Ready');
   assert.equal(await p.locator('#drawerVector').isVisible(),true);
   await p.locator('#vectorRibbonTab-arrange').click();
   await p.locator('#vectorRibbon-arrange [data-pro-cmd=align_left]').click();
@@ -36,6 +36,17 @@ const server=http.createServer((req,res)=>{
   assert.equal(await p.locator('#vectorRibbon-shape').isVisible(),true);
   await p.locator('#vectorRibbon-shape [data-pro-cmd=vec_union]').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===1&&canvaCanvas.getObjects()[0].type==='path');
+  await p.evaluate(()=>{canvaCanvas.clear();const o=new fabric.Ellipse({left:90,top:90,rx:60,ry:40,fill:'#789b32',strokeWidth:0,angle:20});canvaCanvas.add(o);canvaCanvas.setActiveObject(o);});
+  await p.locator('#vectorRibbon-shape [data-pro-cmd=vec_to_curves]').click();
+  await p.waitForFunction(()=>canvaCanvas.getActiveObject()?.type==='path'&&canvaCanvas.getActiveObject().path.some(r=>r[0]==='C'));
+  await p.evaluate(()=>{const a=canvaCanvas.getActiveObject(),b=new fabric.Circle({left:130,top:100,radius:55,fill:'#acc435',strokeWidth:0});canvaCanvas.discardActiveObject();canvaCanvas.add(b);canvaCanvas.setActiveObject(new fabric.ActiveSelection([a,b],{canvas:canvaCanvas}));});
+  await p.locator('#vectorRibbon-shape [data-pro-cmd=vec_curve_boolean]').click();
+  await p.locator('#gomziVectorDialogApply').click();
+  await p.waitForFunction(()=>canvaCanvas.getObjects().length===3&&canvaCanvas.getActiveObject().name.includes('Approximate curve'));
+  await p.locator('#vectorRibbonTab-arrange').click();
+  await p.locator('#vectorRibbon-arrange [data-pro-cmd=vec_repeat]').click();
+  await p.locator('[name=count]').fill('2');await p.locator('#gomziVectorDialogApply').click();
+  await p.waitForFunction(()=>canvaCanvas.getObjects().length===5);
   await p.evaluate(()=>{const shapes=seedShapes();canvaCanvas.discardActiveObject();canvaCanvas.setActiveObject(shapes[0]);});
   await p.locator('#drawerVector [data-pro-cmd=vec_contour]').click();await p.locator('[name=d]').fill('20');await p.locator('#gomziVectorDialogApply').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===3);

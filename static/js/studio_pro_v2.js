@@ -227,6 +227,11 @@
     const num=(name,label,value,min,max,step='any')=>({name,label,value,min,max,step});
     try{
       switch(cmd){
+        case 'vec_to_curves':return await apply(()=>v.toCurves(c));
+        case 'vec_compound':return await apply(()=>v.compound(c));
+        case 'vec_curve_boolean':return openVectorDialog('Curved shaping','Create an approximate editable result while keeping both original curves. For solid single closed shapes.',[
+          {name:'mode',label:'Operation',value:'union',options:[{value:'union',label:'Weld'},{value:'difference',label:'Trim'},{value:'intersection',label:'Intersect'},{value:'xor',label:'Exclude'}]},num('tolerance','Tolerance (document px)',.5,.1,5,.1)],a=>apply(()=>v.curveBoolean(c,a.mode,+a.tolerance)));
+        case 'vec_repeat':return openVectorDialog('Step and repeat','Duplicate one editable object with document-pixel offsets.',[num('count','Copies',4,1,20,1),num('dx','Horizontal step',100,-5000,5000),num('dy','Vertical step',0,-5000,5000)],a=>apply(()=>v.repeat(c,+a.count,+a.dx,+a.dy)));
         case 'vec_union':return await apply(()=>v.boolean(c,'union'));
         case 'vec_difference':return await apply(()=>v.boolean(c,'difference'));
         case 'vec_intersection':return await apply(()=>v.boolean(c,'intersection'));
@@ -257,6 +262,18 @@
     if(cmd==='open_photo_workspace'){if(typeof switchMainView==='function')switchMainView('photo-studio');return;}
     const canvas = getCanvas();
     switch (cmd) {
+      case 'ai_generate':case 'ai_edit':case 'ai_remove':case 'ai_add':case 'ai_replace':case 'ai_perfect_text':
+        openRailDrawer('aitools');
+        document.querySelector('#drawerAiTools [data-mode="'+cmd.slice(3)+'"]')?.click();
+        document.getElementById(cmd==='ai_generate'?'aiPromptInput':'aiEditTargetInput')?.focus();
+        break;
+      case 'ai_trace_selected':if(typeof runTraceSelectedImage==='function')runTraceSelectedImage();else notify('AI trace unavailable');break;
+      case 'ai_trace_page':clickIfExists('canvaToolConvertVectorBtn');break;
+      case 'ai_ocr':clickIfExists('canvaToolGrabTextBtn');break;
+      case 'ai_grab':clickIfExists('canvaToolMagicGrabBtn');break;
+      case 'ai_clean':clickIfExists('canvaToolCleanPlateBtn');break;
+      case 'ai_bg':clickIfExists('canvaToolBgRemoverBtn');break;
+      case 'ai_upscale':clickIfExists('canvaToolUpscaleBtn');break;
       case 'new_doc':
         if (canvas) {
           if ((state.pages.length>1||canvas.getObjects().some(o=>!isInternalOverlay(o))) &&
@@ -1516,8 +1533,8 @@
 
   function refreshVectorContext() {
     const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
-    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio&&window.GomziVectorWorkspace);
-    if(tag)tag.textContent='Vector Studio V5 · '+(ready?'Ready':'Engine unavailable');
+    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio&&window.GomziVectorWorkspace&&typeof runTraceSelectedImage==='function');
+    if(tag)tag.textContent='Design Studio V6 · '+(ready?'Ready':'Engine unavailable');
     const dock=document.getElementById('vectorDockSelection');
     if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
     if(!el)return;

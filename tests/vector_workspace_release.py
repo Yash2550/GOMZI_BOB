@@ -25,15 +25,15 @@ assert 'collapsed' in by_id['studioLeftPanel']['class'].split()
 assert 'hidden' in by_id['canvaLiveJarPanel']
 assert 'hidden' not in by_id['vectorObjectsDock']
 release=json.loads((ROOT/'static/studio-release.json').read_text())
-assert release['release']=='vector-5' and release['default_drawer']=='collapsed'
+assert release['release']=='vector-6' and release['default_drawer']=='collapsed'
 for script in release['required_modules']:
     assert (ROOT/'static/js'/script).is_file()
-    assert attrs(src='/static/js/'+script+'?v=vector-5'), script
+    assert attrs(src='/static/js/'+script+'?v=vector-6'), script
 script=(ROOT/'static/js/studio_pro_v2.js').read_text()
 core=(ROOT/'static/js/studio_core.js').read_text()
 all_commands={a.get('data-pro-cmd') for _,a in nodes}
 vector_commands={c for c in all_commands if c and c.startswith('vec_')}
-assert len(vector_commands)==17
+assert len(vector_commands)==21
 buttons=[a for _,a in nodes if 'vector-action' in a.get('class','').split()]
 assert len(buttons)>=30
 for button in buttons:
@@ -47,9 +47,9 @@ for cmd in ('open_file','open_ai_drawer','open_photo_workspace','open_vector_dra
 assert 'closeStudioDrawer()' in core and "switchVectorDock('objects')" in core
 assert "switchMainView('photo-studio')" in script
 assert "strokeWidth: 0," in script
-assert "Vector Studio V5" in script
+assert "Design Studio V6" in script
 ribbon_tabs=attrs(role='tab')
-for key in ('create','shape','text','arrange'):
+for key in ('create','shape','text','arrange','ai'):
     tab=by_id['vectorRibbonTab-'+key];panel=by_id['vectorRibbon-'+key]
     assert tab['aria-controls']==panel['id']
     assert ('hidden' in panel)==(key!='create')

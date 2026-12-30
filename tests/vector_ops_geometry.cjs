@@ -46,6 +46,16 @@ function scene(objects){
   remove(o){const i=arr.indexOf(o);if(i>=0)arr.splice(i,1)},requestRenderAll(){},
   getWidth:()=>800,getHeight:()=>530};
 }
+const ellipse=new f.Ellipse({left:150,top:40,rx:50,ry:25,angle:30,fill:'#345522',strokeWidth:0});
+const conv=scene([ellipse]),before=ellipse.getCenterPoint(),curve=v.toCurves(conv);
+assert.equal(curve.type,'path');assert.equal(curve.path.filter(x=>x[0]==='C').length,4);
+close(curve.getCenterPoint().x,before.x);close(curve.getCenterPoint().y,before.y);
+const ring=v.approximateRing(curve,.2);assert.ok(Math.abs(Math.abs(v.area(ring))-Math.PI*50*25)<40);
+const curved=scene([ellipse,new f.Circle({left:160,top:60,radius:30,fill:'#345522',strokeWidth:0})]);
+const result=v.curveBoolean(curved,'union',.5);assert.equal(curved.getObjects().length,3);assert.equal(result.type,'path');
+assert.throws(()=>v.curveBoolean(scene([ellipse,ellipse]),'union',0),/Tolerance/);
+const comp=scene([box(0,0,40,40),box(10,10,20,20)]);assert.equal(v.compound(comp).path.filter(x=>x[0]==='M').length,2);
+console.log('PASS: editable cubic shape conversion, transformed curved approximation, non-destructive curved boolean, compound path');
 const c=scene([box(40,48,120,75),box(100,70,120,75,'#d5b571')]);
 const union=v.boolean(c,'union');assert.equal(c.getObjects().length,1);assert.equal(union.type,'path');assert.match(union.toSVG(),/fill-rule: evenodd/);
 const region=scene([box(0,0,10,10,'#fff'),box(5,0,10,10,'#fff')]);const filled=v.regionFill(region,'#203520');assert.equal(region.getObjects().length,3);close(Math.abs(v.area(v.worldRing(filled))),50);

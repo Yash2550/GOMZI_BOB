@@ -1735,14 +1735,14 @@ function openImageAsFullLabel(dataUrl, fileName = 'Uploaded Product Label', opts
   img.src = dataUrl;
 }
 
-function addStickerToCanvas(dataUrl, fileName = 'Graphic Layer') {
+function addStickerToCanvas(dataUrl, fileName = 'Graphic Layer', isRelevant = () => true) {
   if(!canvaCanvas)return;
   const canvas=canvaCanvas,doc=canvas._activeDocId;
   let parsed;
   try{parsed=new URL(dataUrl,location.href);if(!['http:','https:','blob:','data:'].includes(parsed.protocol)||parsed.protocol==='data:'&&!/^data:image\/(png|jpeg|webp|gif|bmp);base64,/i.test(dataUrl))throw Error('Unsupported image URL.');}
   catch(e){showToast(e.message,'error');return;}
   fabric.Image.fromURL(parsed.href,(img,isError)=>{
-    if(canvas!==canvaCanvas||doc!==canvas._activeDocId)return showToast('Source page changed; image was not added.','info');
+    if(canvas!==canvaCanvas||doc!==canvas._activeDocId||!isRelevant())return showToast('Source page changed; image was not added.','info');
     if(isError||!img||!img.width||!img.height)return showToast('Image could not be loaded. Original artwork is unchanged.','error');
     const w=canvas._logicalWidth||1536,h=canvas._logicalHeight||512;
     const scale=Math.min(1,w*.7/img.width,h*.7/img.height);

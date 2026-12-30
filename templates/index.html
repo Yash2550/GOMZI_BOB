@@ -29,7 +29,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-5" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-6" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -1329,7 +1329,7 @@ Total Fat: -- g</textarea>
                   <button type="button" role="tab" id="vectorRibbonTab-shape" aria-controls="vectorRibbon-shape" aria-selected="false" data-vector-ribbon-tab="shape">Shaping</button>
                   <button type="button" role="tab" id="vectorRibbonTab-text" aria-controls="vectorRibbon-text" aria-selected="false" data-vector-ribbon-tab="text">Text & color</button>
                   <button type="button" role="tab" id="vectorRibbonTab-arrange" aria-controls="vectorRibbon-arrange" aria-selected="false" data-vector-ribbon-tab="arrange">Arrange & print</button>
-                  <button type="button" class="vector-ribbon-action" data-pro-cmd="open_ai_drawer"><i data-lucide="sparkles"></i>AI artwork</button>
+                  <button type="button" role="tab" id="vectorRibbonTab-ai" aria-controls="vectorRibbon-ai" aria-selected="false" data-vector-ribbon-tab="ai"><i data-lucide="sparkles"></i>AI artwork</button>
                   <button type="button" class="vector-ribbon-action" id="vectorFocusBtn" data-pro-cmd="focus_canvas" aria-pressed="false"><i data-lucide="maximize-2"></i><span>Focus canvas</span></button>
                   <button type="button" class="vector-ribbon-action" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>Photo Studio</button>
                 </div>
@@ -1346,6 +1346,9 @@ Total Fat: -- g</textarea>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_crop" title="Crop"><i data-lucide="crop"></i><span>Crop</span></button>
                 </div>
                 <div class="vector-ribbon-panel" id="vectorRibbon-shape" role="tabpanel" aria-labelledby="vectorRibbonTab-shape" hidden>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_to_curves" title="To curves"><i data-lucide="spline"></i><span>To curves</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_curve_boolean" title="Curved shaping"><i data-lucide="shapes"></i><span>Curved shaping</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_compound" title="Compound"><i data-lucide="combine"></i><span>Compound</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_union" title="Weld"><i data-lucide="combine"></i><span>Weld</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_difference" title="Trim"><i data-lucide="scissors"></i><span>Trim</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_intersection" title="Intersect"><i data-lucide="square-dashed"></i><span>Intersect</span></button>
@@ -1378,12 +1381,28 @@ Total Fat: -- g</textarea>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_top" title="Align Top"><i data-lucide="align-vertical-justify-start"></i><span>Top</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_middle" title="Align Middle"><i data-lucide="align-vertical-justify-center"></i><span>Middle</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_bottom" title="Align Bottom"><i data-lucide="align-vertical-justify-end"></i><span>Bottom</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_repeat" title="Step &amp; repeat"><i data-lucide="copy"></i><span>Step &amp; repeat</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_distx" title="Distribute X"><i data-lucide="align-horizontal-distribute-center"></i><span>Distribute X</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_disty" title="Distribute Y"><i data-lucide="align-vertical-distribute-center"></i><span>Distribute Y</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="bring_front" title="Bring Forward"><i data-lucide="arrow-up-to-line"></i><span>Bring Forward</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="send_back" title="Send Back"><i data-lucide="arrow-down-to-line"></i><span>Send Back</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="add_page" title="Add Page"><i data-lucide="file-plus"></i><span>Add Page</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_preflight" title="Preflight"><i data-lucide="file-check"></i><span>Preflight</span></button>
+                </div>
+                <div class="vector-ribbon-panel" id="vectorRibbon-ai" role="tabpanel" aria-labelledby="vectorRibbonTab-ai" hidden>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_generate" title="Generate"><i data-lucide="sparkles"></i><span>Generate</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_edit" title="Edit"><i data-lucide="image"></i><span>Edit</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_add" title="Add"><i data-lucide="plus"></i><span>Add</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_remove" title="Remove"><i data-lucide="eraser"></i><span>Remove</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_replace" title="Replace"><i data-lucide="replace"></i><span>Replace</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_perfect_text" title="Perfect text"><i data-lucide="type"></i><span>Perfect text</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_trace_selected" title="Trace selected"><i data-lucide="scan"></i><span>Trace selected</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_trace_page" title="Trace page copy"><i data-lucide="scan-line"></i><span>Trace page copy</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_ocr" title="OCR text"><i data-lucide="scan-text"></i><span>OCR text</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_grab" title="Grab object"><i data-lucide="box-select"></i><span>Grab object</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_clean" title="Clean plate"><i data-lucide="wand-sparkles"></i><span>Clean plate</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_bg" title="Remove BG"><i data-lucide="scissors"></i><span>Remove BG</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ai_upscale" title="Upscale"><i data-lucide="maximize"></i><span>Upscale</span></button>
                 </div>
               </div>
               <!-- Document Tab Strip -->
@@ -2602,7 +2621,8 @@ Total Fat: -- g</textarea>
       <div id="aiResultMetaText" style="font-size:11.5px;color:#68736D;"></div>
       <img id="aiResultPreviewImg" src=""
         style="width:100%;max-height:260px;object-fit:contain;background:#F5F6F8;border:1px solid #E0E5E7;border-radius:8px;" />
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="aiResultTraceBtn" class="btn-outline-clean">Add editable trace</button>
         <button type="button" id="aiResultAddLayerBtn" class="btn-outline-clean">Add image layer</button>
         <button type="button" id="aiResultDownloadBtn" class="btn-outline-clean">Download PNG</button>
         <button type="button" id="aiResultOpenEditorBtn" class="btn-olive-primary">Open as new design</button>
@@ -2626,8 +2646,9 @@ Total Fat: -- g</textarea>
             style="width:100%;height:190px;object-fit:contain;border:1px solid #C4D29F;border-radius:8px;background:#F5F6F8;" />
         </div>
       </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
         <button type="button" id="btnRejectAiEdit" class="btn-outline-clean">Reject &amp; Keep Original</button>
+        <button type="button" id="btnAiEditTrace" class="btn-outline-clean">Add editable trace</button>
         <button type="button" id="btnAiEditAddLayer" class="btn-outline-clean">Add as layer</button>
         <button type="button" id="btnAcceptAiEdit" class="btn-olive-primary">Open as new design</button>
       </div>
@@ -3044,19 +3065,19 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-5"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-5"></script>
-  <script src="/static/js/studio_vector_workspace.js?v=vector-5"></script>
-  <script src="/static/js/studio_core.js?v=vector-5"></script>
+  <script src="/static/js/studio_vector.js?v=vector-6"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-6"></script>
+  <script src="/static/js/studio_vector_workspace.js?v=vector-6"></script>
+  <script src="/static/js/studio_core.js?v=vector-6"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-5"></script>
-  <script src="/static/js/studio_modules.js?v=vector-5"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-5"></script>
+  <script src="/static/js/studio_ai.js?v=vector-6"></script>
+  <script src="/static/js/studio_modules.js?v=vector-6"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-6"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
