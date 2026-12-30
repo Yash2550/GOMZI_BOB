@@ -4315,16 +4315,17 @@ def api_photo_render_document():
     try:
         data = upload.stream.read(MAX_BYTES + 1)
         requested_dpi = int(request.form.get("dpi", 300))
+        page_index = int(request.form.get("page_index", 0))
         if request.form.get("editable") == "1" and data.startswith(b"%PDF-") and (upload.filename or "").lower().endswith((".pdf", ".ai")):
             from services.photo_editable_document import hydrate_pdf
             try:
-                result = hydrate_pdf(data, requested_dpi)
+                result = hydrate_pdf(data, requested_dpi, page_index=page_index, include_vectors=request.form.get("vectors") == "1")
                 response = jsonify(result)
                 response.headers["Cache-Control"] = "no-store"
                 return response
             except Exception as exc:
                 app.logger.info("Editable PDF hydration fell back to preview: %s", exc)
-        png, dpi, mode, pages = render_photo_document(data, upload.filename or "", requested_dpi)
+        png, dpi, mode, pages = render_photo_document(data, upload.filename or "", requested_dpi, page_index=page_index)
         response = make_response(png)
         response.headers.update({"Content-Type": "image/png", "Cache-Control": "no-store",
                                  "X-Photo-DPI": str(dpi), "X-Photo-Mode": mode,

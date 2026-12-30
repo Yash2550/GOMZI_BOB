@@ -34,7 +34,7 @@ def _family(name):
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).replace("-", " ").strip() or "Arial"
 
 
-def hydrate_pdf(data, dpi=300):
+def hydrate_pdf(data, dpi=300, *, page_index=0, include_vectors=False):
     if not data or len(data) > MAX_BYTES or not data.startswith(b"%PDF-"):
         raise ValueError("Choose a non-empty PDF-compatible document up to 35 MiB.")
     if dpi not in (150, 300, 450, 600):
@@ -42,7 +42,9 @@ def hydrate_pdf(data, dpi=300):
     with fitz.open(stream=data, filetype="pdf") as doc:
         if doc.needs_pass or not doc.page_count:
             raise ValueError("Encrypted or empty document.")
-        page = doc[0]
+        if not isinstance(page_index, int) or not 0 <= page_index < doc.page_count:
+            raise ValueError("PDF page number is outside the document.")
+        page = doc[page_index]
         w, h = page.rect.width, page.rect.height
         if page.rotation or not all(math.isfinite(v) and v > 0 for v in (w, h)):
             raise ValueError("Rotated or invalid page; use source preview.")
@@ -156,8 +158,21 @@ def hydrate_pdf(data, dpi=300):
             t["y"]-=t["size"]*.85
             layers.append(dict(seq=s["seq"],x=x0+left,y=y0+top,png=_png(rgba),text=t))
         layers.sort(key=lambda l:l["seq"])
-        result=dict(width=W,height=H,width_mm=w*25.4/72,height_mm=h*25.4/72,dpi=scale*72,pages=doc.page_count,background=_png(background),
+        result=dict(width=W,height=H,width_mm=w*25.4/72,height_mm=h*25.4/72,dpi=scale*72,pages=doc.page_count,page_index=page_index,background=_png(background),
                     layers=layers,fonts=fonts,sourceSpans=len(all_spans),unassignedChangedPixels=int((changed&~claimed).sum()))
         if len(result["background"])+sum(len(l["png"]) for l in layers)+sum(len(f["data"]) for f in fonts.values())>MAX_RESPONSE_BYTES:
             raise ValueError("Editable hydration exceeds transfer budget; use source preview.")
+        if include_vectors:
+            # Source-derived SVG, not OCR or traced pixels. It remains a candidate
+            # until the client compares its actual Fabric render to the protected
+            # background. Complex masks, residual source ink and unsupported
+            # resources can cause rejection without losing the original.
+            try:
+                candidate = page.get_svg_image(matrix=mat, text_as_path=True)
+                if len(candidate.encode("utf-8")) <= 6 * 1024 * 1024 and candidate.count("<") <= 12000:
+                    result["vector_svg"] = candidate
+                else:
+                    result["vector_notice"] = "Source vector candidate exceeds editor limits."
+            except Exception:
+                result["vector_notice"] = "Source vector candidate could not be extracted."
         return result

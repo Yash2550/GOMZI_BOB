@@ -14,7 +14,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   p.on('dialog',d=>d.type()==='prompt'?d.accept('EDITED PDF TEXT'):d.accept());
   const tile=require('@napi-rs/canvas').createCanvas(180,60),ctx=tile.getContext('2d');
   ctx.fillStyle='#e9f0d4';ctx.fillRect(0,0,180,60);ctx.fillStyle='#32451c';ctx.fillRect(10,10,160,40);
-  const png=tile.toDataURL('image/png');let traceCalls=0,reconstructionCalls=0;
+  const png=tile.toDataURL('image/png');let traceCalls=0,reconstructionCalls=0,pdfVectorMode="";
   await p.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin!=='http://localhost')return route.abort();
@@ -26,7 +26,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
    if(u.pathname==='/api/photo-studio/render-document'){
     const bg=require('@napi-rs/canvas').createCanvas(600,200),bc=bg.getContext('2d');bc.fillStyle='#f3e6ce';bc.fillRect(0,0,600,200);
     const ink=require('@napi-rs/canvas').createCanvas(50,18),ic=ink.getContext('2d');ic.fillStyle='#663311';ic.fillRect(0,0,50,18);
-    return route.fulfill({json:{width:600,height:200,dpi:300,width_mm:50.8,height_mm:16.933333,layers:[{x:20,y:30,png:ink.toDataURL('image/png'),text:{str:'Original PDF text',x:20,y:30,size:18,font:'Arial',color:'#663311'}}],background:bg.toDataURL('image/png')}});
+    return route.fulfill({json:{vector_svg:pdfVectorMode?'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="'+(pdfVectorMode==="match"?"#f3e6ce":"#ff0000")+'"/></svg>':undefined,width:600,height:200,dpi:300,width_mm:50.8,height_mm:16.933333,layers:[{x:20,y:30,png:ink.toDataURL('image/png'),text:{str:'Original PDF text',x:20,y:30,size:18,font:'Arial',color:'#663311'}}],background:bg.toDataURL('image/png')}});
    }
    if(u.pathname.includes('/api/canva/import-design')){reconstructionCalls++;return route.fulfill({status:500,json:{error:'SVG should never enter reconstruction'}});}
    if(u.pathname==='/api/ai/generate')return route.fulfill({json:{success:true,image_url:png,provider:'fixture',model:'deterministic test'}});
@@ -128,6 +128,18 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[0].isLockedArtwork),true);
   await p.locator('#proInspSearchInput').fill('');
   if(process.env.GOMZI_PDF_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_PDF_SCREENSHOT});
+  pdfVectorMode='match';
+  await p.locator('#inputUploadFullLabel').setInputFiles({name:'vector.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 fixture')});
+  await p.locator('#pdfVectorChoice').waitFor({state:'visible'});
+  await p.locator('#pdfVectorChoice button[value=vector]').click();
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.kind==='PDF source vectors — checked');
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[0].type),'rect');
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[1].pdfSourceText.str),'Original PDF text');
+  pdfVectorMode='mismatch';
+  await p.locator('#inputUploadFullLabel').setInputFiles({name:'vector-mismatch.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 fixture')});
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.filename==='vector-mismatch.pdf');
+  assert.equal(await p.evaluate(()=>canvaCanvas._vectorSource.kind),'PDF original appearance');
+  assert.equal(await p.locator('#pdfVectorChoice').isVisible(),false);
   await p.locator('#inputUploadFullLabel').setInputFiles(input);
   await p.waitForFunction(()=>canvaCanvas._vectorSource?.filename==='native-fidelity.svg');
   const mismatch='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#fff"/><text x="15" y="145" font-family="sans-serif" font-size="100" textLength="560" lengthAdjust="spacingAndGlyphs">WIDE</text></svg>';
@@ -145,9 +157,11 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   await p.locator('#sourceSvgElement').selectOption({label:'text · WIDE'});
   await p.locator('#sourceSvgText').fill('SOURCE EDIT');
   await p.locator('#sourceSvgFill').fill('#ba5522');
+  await p.locator('#sourceSvgProperty').selectOption('font-size');
+  await p.locator('#sourceSvgPropertyValue').fill('72');
   await p.locator('#sourceSvgApply').click();
   await p.waitForFunction(()=>document.querySelector('#sourceSvgStatus').textContent.includes('Source updated'));
-  assert.equal(await p.evaluate(()=>{const raw=readSourceSvgImage(getSourceSvgLayer());return raw.includes('SOURCE EDIT')&&raw.includes('textLength="560"')&&raw.includes('#ba5522')}),true);
+  assert.equal(await p.evaluate(()=>{const raw=readSourceSvgImage(getSourceSvgLayer());return raw.includes('SOURCE EDIT')&&raw.includes('textLength="560"')&&raw.includes('#ba5522')&&raw.includes('font-size="72"')}),true);
   await p.locator('#sourceSvgClose').click();
   assert.deepEqual(errors,[]);
   console.log('PASS: graphite/light switching preserves artwork colors, local icons, both SVG upload entry points, nested groups, original physical size, positioned text, sampled visual fidelity gate, protected source fallback and direct source text/paint editing.');

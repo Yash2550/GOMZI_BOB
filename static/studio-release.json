@@ -1,6 +1,6 @@
 {
   "workspace": "GOMZI Design Studio",
-  "release": "vector-7.2",
+  "release": "vector-7.3",
   "required_modules": [
     "studio_vector.js",
     "studio_core.js",
@@ -17,7 +17,7 @@
   "default_port": 5050,
   "default_ocr_overlay": false,
   "asset_sha256": {
-    "templates/index.html": "0dd99c57fffa6914463cafc475dd3fc6fd2767346fce54800ade181a0d404e8b",
+    "templates/index.html": "e88590339f887d4ec9456db748554471a53486721f3469dabf9d1c6263b94431",
     "templates/photo_studio.html": "7db612033febf61c8efe0139e0de0a5b678c084d824a97e8b03bda55f697d158",
     "static/photo_editor.html": "452ca9d3162a508aa1a1bdac08c2626d6a0c0a88f898b3aa4110cd01cb91d368",
     "static/css/gomzi_studio.css": "757af0153882ce270858a942f290540f8529900661f686dd2129201879b23315",
@@ -26,8 +26,8 @@
     "static/js/gomzi_photo_studio.js": "9b116f7bb416337a43707fb111c34c1242107851a8ee46ae4855ebdecd298938",
     "static/js/vendor/fabric-5.3.0.min.js": "723f5a429fe3ce7d6db07c6c7870944a203c3686bcfd902e4a1820cf522307f5",
     "static/js/vendor/ag-psd-34.2.9.min.js": "ac3be269294a6f7a24a2b4bc4ed7c6d1e048c9792c696637c95eba3c0360320f",
-    "static/js/studio_vector.js": "a57addaed188e49d56b2297cc3300554b7d511ff30ce4c99ce1cd190bc93120f",
-    "static/js/studio_core.js": "1596e5caafd3b89497e098787a5b96fe1abdc2eac41ba3e32de388e78e64fc47",
+    "static/js/studio_vector.js": "313b6a1f1d0ccacc4b89d1424076c0a732d6fef6d1d0c55071315bdba3b1f393",
+    "static/js/studio_core.js": "2d1fc1156f37b2298f09921d667620a3f766df1c7f9365af85f8cddb16cb660f",
     "static/js/studio_vector_ops.js": "c3ba1a8cedab59646b934a5bade14f77eb86791d6e99ca32b5256e9c9d237420",
     "static/js/studio_vector_workspace.js": "1aa626f828f42eb524682dcfb5be8094f042b36c2cb270f89e0b7109a86489ee",
     "static/js/studio_ai.js": "febac9ab5c3392117c676bd47fe58c060e994b944afba210b1e2ac36da8f9ec1",

@@ -29,7 +29,7 @@
   <script src="/static/js/vendor/gomzi-lucide-icons.js?v=1"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-7.2" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-7.3" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -2610,6 +2610,20 @@ Total Fat: -- g</textarea>
     </div>
   </dialog>
 
+  <dialog id="pdfVectorChoice" class="native-svg-review">
+    <h2>PDF source vectors available</h2>
+    <p>Actual editable vector rendering passed a conservative sampled comparison. Original text ink remains separate until edited.</p>
+    <div class="native-svg-comparison">
+      <figure><figcaption>Original artwork</figcaption><img id="pdfVectorOriginal" alt="Original PDF background"></figure>
+      <figure><figcaption>Editable vector artwork</figcaption><img id="pdfVectorCandidate" alt="Native vector preview"></figure>
+    </div>
+    <form method="dialog" class="native-svg-actions">
+      <button type="submit" value="cancel" class="btn-outline-clean">Cancel</button>
+      <button type="submit" value="vector" class="btn-outline-clean">Open editable vectors</button>
+      <button type="submit" value="original" class="btn-olive-primary" autofocus>Keep original pixels</button>
+    </form>
+  </dialog>
+
   <dialog id="sourceSvgEditor" class="native-svg-review" style="max-width:560px">
     <h2>Edit original SVG elements</h2>
     <p>Changes apply directly to the source SVG, not an OCR or reconstructed replacement.</p>
@@ -2621,6 +2635,11 @@ Total Fat: -- g</textarea>
     <input id="sourceSvgFill" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#c6ad73 or none">
     <label for="sourceSvgStroke">Stroke override (leave blank to keep original)</label>
     <input id="sourceSvgStroke" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#30271e or none">
+    <label for="sourceSvgProperty">Geometry, typography or effect property</label>
+    <div style="display:flex;gap:8px;margin:6px 0 12px;">
+      <select id="sourceSvgProperty" class="studio-select" style="width:40%;"></select>
+      <textarea id="sourceSvgPropertyValue" class="studio-input" style="width:60%;min-height:45px;" aria-label="SVG property value"></textarea>
+    </div>
     <p id="sourceSvgStatus" role="status"></p>
     <div class="native-svg-actions"><button type="button" id="sourceSvgClose" class="btn-outline-clean">Close</button><button type="button" id="sourceSvgDownload" class="btn-outline-clean">Download editable SVG source</button><button type="button" id="sourceSvgApply" class="btn-olive-primary">Apply to source</button></div>
   </dialog>
@@ -3109,19 +3128,19 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-7.2"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-7.2"></script>
-  <script src="/static/js/studio_vector_workspace.js?v=vector-7.2"></script>
-  <script src="/static/js/studio_core.js?v=vector-7.2"></script>
+  <script src="/static/js/studio_vector.js?v=vector-7.3"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-7.3"></script>
+  <script src="/static/js/studio_vector_workspace.js?v=vector-7.3"></script>
+  <script src="/static/js/studio_core.js?v=vector-7.3"></script>
   <script src="/static/js/photo_studio.js?v=recovery-3"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-7.2"></script>
-  <script src="/static/js/studio_modules.js?v=vector-7.2"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-7.2"></script>
+  <script src="/static/js/studio_ai.js?v=vector-7.3"></script>
+  <script src="/static/js/studio_modules.js?v=vector-7.3"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-7.3"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-3"></script>
   <script>
     window.submitStudioProjectForReview = async function () {

@@ -31,3 +31,17 @@ def test_hydration_preserves_pixels_and_separates_text():
 def test_reject_invalid(data,dpi):
     with pytest.raises(ValueError):
         hydrate_pdf(data,dpi)
+
+def test_selected_page_and_source_vectors():
+    with fitz.open() as doc:
+        doc.new_page(width=100,height=50)
+        page=doc.new_page(width=240,height=80)
+        page.draw_rect(page.rect,fill=(.2,.4,.6),color=None)
+        page.insert_text((16,35),"Second page",fontsize=15)
+        data=doc.tobytes()
+    result=hydrate_pdf(data,150,page_index=1,include_vectors=True)
+    assert result["page_index"]==1 and result["pages"]==2
+    assert result["layers"][0]["text"]["str"]=="Second page"
+    assert "<path" in result["vector_svg"] and "Second page" not in result["vector_svg"]
+    with pytest.raises(ValueError):
+        hydrate_pdf(data,page_index=2)

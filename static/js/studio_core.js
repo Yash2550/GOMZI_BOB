@@ -128,6 +128,8 @@ function switchMainView(viewName) {
     showToast('This workspace could not load. Reload Studio to try again.', 'error');
     return;
   }
+  clearTimeout(window.__toastTimer);
+  const previousToast=document.getElementById('canvaStudioToast');if(previousToast)previousToast.style.display='none';
   const isStudioView = (viewName === 'studio' || viewName === 'ai-generator' || viewName === '3d-studio');
   if (window.GomziWorkspaceManager && typeof window.GomziWorkspaceManager.activate === 'function') {
     window.GomziWorkspaceManager.activate(viewName);
@@ -2187,8 +2189,11 @@ function openSourceSvgInspector(){
     let svg=readSourceSvgImage(source),doc=canvas._activeDocId,rev=historyIndex,activeSource=source;
     const dialog=document.getElementById('sourceSvgEditor'),select=document.getElementById('sourceSvgElement'),text=document.getElementById('sourceSvgText'),fill=document.getElementById('sourceSvgFill'),stroke=document.getElementById('sourceSvgStroke'),status=document.getElementById('sourceSvgStatus');
     const elements=()=>engine.sourceElementList(svg).elements;
+    const prop=document.getElementById('sourceSvgProperty'),value=document.getElementById('sourceSvgPropertyValue');
+    function loadProperty(){const el=elements()[Number(select.value)];value.value=el?.style?.getPropertyValue(prop.value)||el?.getAttribute(prop.value)||'';value.dataset.initial=value.value;}
+    prop.onchange=loadProperty;
     const rebuild=()=>{select.replaceChildren();elements().forEach((el,i)=>{const op=document.createElement('option');op.value=i;op.textContent=el.localName+' · '+(el.getAttribute('id')||el.textContent?.trim().slice(0,45)||'Element '+(i+1));select.append(op);});};
-    const load=()=>{const el=elements()[Number(select.value)];text.disabled=!el||!['text','tspan'].includes(el.localName)||el.children.length>0;text.value=text.disabled?'':el.textContent;fill.value='';stroke.value='';status.textContent=el?'Current fill: '+(el.getAttribute('fill')||'inherited')+' · stroke: '+(el.getAttribute('stroke')||'inherited'):'No editable source nodes';};
+    const load=()=>{const el=elements()[Number(select.value)];text.disabled=!el||!['text','tspan','textPath'].includes(el.localName)||el.children.length>0;text.value=text.disabled?'':el.textContent;fill.value='';stroke.value='';prop.replaceChildren();for(const key of engine.sourceProperties(el)){const op=document.createElement('option');op.value=key;op.textContent=key;prop.append(op);}loadProperty();status.textContent=el?'Current fill: '+(el.getAttribute('fill')||'inherited')+' · stroke: '+(el.getAttribute('stroke')||'inherited'):'No editable source nodes';};
     rebuild();load();select.onchange=load;
     document.getElementById('sourceSvgClose').onclick=()=>dialog.close();
     document.getElementById('sourceSvgDownload').onclick=()=>downloadOriginalSourceSvg(activeSource);
@@ -2196,7 +2201,7 @@ function openSourceSvgInspector(){
       const btn=document.getElementById('sourceSvgApply');btn.disabled=true;
       try{
         if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(activeSource))throw Error('Document changed. Reopen source editor.');
-        const changes={};if(!text.disabled)changes.text=text.value;if(fill.value.trim())changes.fill=fill.value;if(stroke.value.trim())changes.stroke=stroke.value;
+        const changes={};if(!text.disabled)changes.text=text.value;if(fill.value.trim())changes.fill=fill.value;if(stroke.value.trim())changes.stroke=stroke.value;if(prop.value&&value.value!==value.dataset.initial)changes.property={key:prop.value,value:value.value};
         const updated=engine.updateSourceElement(svg,Number(select.value),changes);
         const page=engine.prepareSvg(updated,{sourceMode:true}),staged=await engine.protectedSource({...page,filename:'Edited SVG source'});
         const replacement=staged.objects[0];
@@ -2204,7 +2209,7 @@ function openSourceSvgInspector(){
         pushCanvasHistory();const prev=isHistoryLocked;isHistoryLocked=true;
         try{const layerIndex=canvas.getObjects().indexOf(activeSource);canvas.remove(activeSource);canvas.insertAt(replacement,layerIndex,false);}
         finally{isHistoryLocked=prev;}
-        canvas.requestRenderAll();pushCanvasHistory();rev=historyIndex;activeSource=replacement;svg=page.svg;
+        canvas.requestRenderAll();pushCanvasHistory();rev=historyIndex;activeSource=replacement;svg=page.svg;loadProperty();
         refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
         status.textContent='Source updated. Other SVG elements and their styles were retained.';
       }catch(e){status.textContent=e.message;}finally{btn.disabled=false;}
@@ -4740,16 +4745,28 @@ function initOcrTextBoxesAndQuickEdit() {
 // PDF first-page text separation uses the same conservative pixel-cache service
 // as Photo Studio. Do not redraw untouched text or reconstruct arbitrary curves.
 async function openSourcePdfDesign(file, relevant) {
-  const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');
-  const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
-  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
+  const requestPage=async(pageIndex)=>{
+    const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');form.append('vectors','1');form.append('page_index',String(pageIndex));
+    const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
+    if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
+    return res;
+  };
+  let res=await requestPage(0),d=null,pageIndex=0;
+  if((res.headers.get('content-type')||'').includes('application/json'))d=await res.json();
+  const pages=Number(d?.pages||res.headers.get('X-Photo-Pages')||1);
+  if(pages>1){
+    const choice=prompt('PDF contains '+pages+' pages. Enter the page number to open (1–'+pages+').','1');
+    if(choice===null)return;
+    if(!/^\d+$/.test(choice)||Number(choice)<1||Number(choice)>pages)throw Error('Invalid PDF page number.');
+    pageIndex=Number(choice)-1;
+    if(pageIndex){if(!relevant())throw Error('Document changed during PDF import.');res=await requestPage(pageIndex);d=(res.headers.get('content-type')||'').includes('application/json')?await res.json():null;}
+  }
   const imageFrom=(src,props)=>new Promise((resolve,reject)=>{
     if(!/^data:image\/png;base64,/i.test(src))return reject(Error('Invalid PDF layer'));
     fabric.Image.fromURL(src,(im,err)=>{if(err||!im?.width)return reject(Error('PDF layer decode failed'));im.set({originX:'left',originY:'top',...props});resolve(im);});
   });
   let staged;
-  if((res.headers.get('content-type')||'').includes('application/json')){
-    const d=await res.json();
+  if(d){
     if(!Number.isInteger(d.width)||!Number.isInteger(d.height)||d.width<1||d.height<1||d.width*d.height>16000000||!Array.isArray(d.layers)||d.layers.length>140||!(d.dpi>0))throw Error('Invalid PDF editable response');
     const base=await imageFrom(d.background,{left:0,top:0,assetType:'original_artwork',name:'PDF artwork — protected',isLockedArtwork:true,locked:true,selectable:false,evented:false});
     if(base.width!==d.width||base.height!==d.height)throw Error('PDF background dimensions differ');
@@ -4762,7 +4779,35 @@ async function openSourcePdfDesign(file, relevant) {
       objects.push(im);
     }
     staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,pdfFonts:d.fonts||{},
-      warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected; first page only.']};
+      warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected. Page '+(pageIndex+1)+' of '+pages+'.']};
+    if(d.vector_svg&&window.GomziVectorStudio){
+      try{
+        const vectorDoc=new DOMParser().parseFromString(d.vector_svg,'image/svg+xml');
+        const root=vectorDoc.documentElement;root.setAttribute('width',String(d.width));root.setAttribute('height',String(d.height));
+        const candidate=await GomziVectorStudio.stageSvg(new XMLSerializer().serializeToString(vectorDoc),file.name,{preserveGroups:true});
+        if(candidate.width!==d.width||candidate.height!==d.height)throw Error('Vector size mismatch');
+        const check=await GomziVectorStudio.compareAppearance({...candidate,referenceImage:base.getElement()});
+        if(!relevant())throw Error('Document changed during PDF vector check.');
+        // A particularly conservative gate for the mixed PDF layers: cached
+        // original text stays the same, so compare the clean backgrounds.
+        if(check.mean<=.006&&check.different<=.012&&check.local<=.15&&candidate.objects.some(o=>o.type!=='image')){
+          const dialog=document.getElementById('pdfVectorChoice');
+          document.getElementById('pdfVectorOriginal').src=check.originalPreview;
+          document.getElementById('pdfVectorCandidate').src=check.editablePreview;
+          const choice=await new Promise(resolve=>{
+            dialog.returnValue='cancel';
+            dialog.onclose=()=>resolve(dialog.returnValue);
+            dialog.showModal();
+          });
+          if(choice==='cancel'||!relevant())return;
+          if(choice==='vector'){
+            staged.objects=[...candidate.objects,...objects.slice(1)];
+            staged.warnings=['Verified source-derived PDF vector artwork plus '+d.layers.length+' original text cache layers. Sampled appearance check passed; inspect before print. Page '+(pageIndex+1)+' of '+pages+'.'];
+            staged.pdfVectorMode=true;
+          }
+        }else staged.warnings.push('Source vector preview differed; original appearance kept.');
+      }catch(e){staged.warnings.push('Complex PDF vectors could not be verified; original appearance kept.');}
+    }
   }else{
     const blob=await res.blob();if(blob.type!=='image/png')throw Error('Unexpected PDF response');
     const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
@@ -4772,7 +4817,7 @@ async function openSourcePdfDesign(file, relevant) {
   }
   if(!relevant())throw Error('Document changed during PDF import.');
   if(!confirm('Open PDF as a new unsaved design? Save current work first.'))return;
-  commitNativeVectorDocument(staged,'PDF original appearance');
+  commitNativeVectorDocument(staged,staged.pdfVectorMode?'PDF source vectors — checked':'PDF original appearance');
 }
 // PDF font aliases avoid substituting another locally installed face with the
 // same family name. Only fonts already cleared for embedding by the backend

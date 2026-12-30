@@ -215,18 +215,39 @@
     const obj=new fabric.Image(image,{left:0,top:0,originX:'left',originY:'top',scaleX:page.width/image.naturalWidth,scaleY:page.height/image.naturalHeight,
       assetType:'protected_svg',name:'Original SVG — protected artwork',layerCategory:'Original source',
       isLockedArtwork:true,locked:true,selectable:false,evented:false,lockMovementX:true,lockMovementY:true});
-    return {...page,objects:[obj],warnings:[...page.warnings,'Original SVG appearance retained as one protected image object; individual source elements are not editable in this mode.']};
+    return {...page,objects:[obj],warnings:[...page.warnings,'Original SVG appearance retained as one protected image object; Use SVG source to edit individual source elements without flattening the original.']};
   }
   function sourceElementList(svg){
     const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
-    const elements=Array.from(doc.documentElement.querySelectorAll('text,tspan,rect,circle,ellipse,line,polygon,polyline,path,image,g,use'));
-    return {doc,elements:elements.filter(el=>!el.closest?.('defs'))};
+    const elements=Array.from(doc.documentElement.querySelectorAll('text,tspan,textPath,rect,circle,ellipse,line,polygon,polyline,path,image,g,use,linearGradient,radialGradient,stop,mask,clipPath,pattern,filter'));
+    return {doc,elements};
+  }
+  function sourceProperties(el){
+    if(!el)return [];
+    const common=['transform','opacity','fill-opacity','stroke-opacity','stroke-width','display'];
+    const byTag={rect:['x','y','width','height','rx','ry'],circle:['cx','cy','r'],ellipse:['cx','cy','rx','ry'],line:['x1','y1','x2','y2'],polygon:['points'],polyline:['points'],path:['d'],image:['x','y','width','height'],use:['x','y','width','height'],text:['x','y','dx','dy','font-size','font-family','font-weight','letter-spacing','text-anchor'],tspan:['x','y','dx','dy','font-size','font-family','font-weight','letter-spacing'],textPath:['startOffset','font-size','font-family'],linearGradient:['x1','y1','x2','y2','gradientTransform'],radialGradient:['cx','cy','r','fx','fy','gradientTransform'],stop:['offset','stop-color','stop-opacity'],mask:['x','y','width','height'],pattern:['x','y','width','height','patternTransform'],filter:['x','y','width','height']};
+    return [...new Set([...(byTag[el.localName]||[]),...common])];
+  }
+  function updateSourceProperty(el,key,raw){
+    if(!sourceProperties(el).includes(key))throw Error('Property is not supported for this element.');
+    const v=String(raw).trim();
+    if(v.length>100000||/[<>\\]|javascript:|url\(|data:/i.test(v))throw Error('Unsupported SVG property value.');
+    const css=['opacity','fill-opacity','stroke-opacity','stroke-width','display','font-size','font-family','font-weight','letter-spacing','text-anchor','stop-color','stop-opacity'];
+    if(!v){el.removeAttribute(key);if(css.includes(key))el.style?.removeProperty(key);return;}
+    if(['opacity','fill-opacity','stroke-opacity','stop-opacity'].includes(key)&&!(Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1))throw Error('Opacity must be between 0 and 1.');
+    if(key==='d'&&!/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(v))throw Error('Invalid SVG path data.');
+    if(key==='points'&&!/^[0-9eE+.,\s-]+$/.test(v))throw Error('Invalid SVG point list.');
+    if(['transform','gradientTransform','patternTransform'].includes(key)&&!/^(?:(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9eE+.,\s-]+\)\s*)+$/.test(v))throw Error('Invalid SVG transform.');
+    if(key==='display'&&!['none','inline','inherit'].includes(v))throw Error('Use inline, none, or inherit.');
+    if(!['d','points','transform','gradientTransform','patternTransform','display','font-family','font-weight','text-anchor','stop-color'].includes(key)&&!/^[-+0-9.eE,\s]+(?:px|pt|mm|cm|in|em|%)?$/.test(v))throw Error('Enter a numeric SVG value.');
+    if(key==='stop-color'&&!/^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,%\s]+\))$/i.test(v))throw Error('Invalid stop color.');
+    el.setAttribute(key,v);if(css.includes(key))el.style?.setProperty(key,v,'important');
   }
   function updateSourceElement(svg,index,attrs){
     const {doc,elements}=sourceElementList(svg),el=elements[index];
     if(!el)throw Error('Source element no longer exists.');
     if(attrs.text!==undefined){
-      if(!['text','tspan'].includes(el.localName)||el.children.length)throw Error('Select a leaf text run.');
+      if(!['text','tspan','textPath'].includes(el.localName)||el.children.length)throw Error('Select a leaf text run.');
       el.textContent=String(attrs.text);
     }
     // Explicit paint override, preserve every unrelated source attribute.
@@ -235,6 +256,7 @@
       if(!/^(?:#[0-9a-f]{3,8}|none|currentColor|[a-z]+|rgba?\([0-9.,%\s]+\)|url\(#[\w:.%-]+\))$/i.test(value))throw Error('Enter a safe SVG color or local paint reference.');
       el.setAttribute(key,value);if(el.style)el.style.setProperty(key,value,'important');
     }
+    if(attrs.property)updateSourceProperty(el,attrs.property.key,attrs.property.value);
     return new XMLSerializer().serializeToString(doc);
   }
   function stageSvg(source, filename, {preserveGroups=false}={}) {
@@ -326,5 +348,5 @@
     return controls;
   }
 
-  window.GomziVectorStudio={prepareSvg,stageSvg,nodeControls,compareAppearance,protectedSource,prepareTextRuns,sourceElementList,updateSourceElement};
+  window.GomziVectorStudio={prepareSvg,stageSvg,nodeControls,compareAppearance,protectedSource,prepareTextRuns,sourceElementList,updateSourceElement,sourceProperties};
 })();
