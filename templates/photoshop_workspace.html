@@ -1,0 +1,36 @@
+<dialog id="psWorkspace" aria-labelledby="psWorkName">
+  <header>
+    <strong id="psWorkName">Photoshop</strong>
+    <button type="button" id="psRefresh">Refresh</button>
+    <button type="button" id="psUndo">Undo</button>
+    <button type="button" id="psWrite" class="psPrimary">Save copy</button>
+    <button type="button" id="psToStudio">Add preview to Studio</button>
+    <button type="button" id="psBack" aria-label="Close layer editor">✕</button>
+  </header>
+  <section class="psSurface">
+    <div class="psViewport"><img id="psProof" alt="Photoshop working copy preview"></div>
+    <div class="psTools">
+      <label for="psZoom">Zoom</label>
+      <input type="range" id="psZoom" min="50" max="400" step="10" value="100">
+      <button id="psFit" type="button">Fit</button>
+      <span id="psDimensions"></span>
+    </div>
+  </section>
+  <aside>
+    <label for="psFilter">Layers</label>
+    <input type="search" id="psFilter" placeholder="Find a layer">
+    <div id="psLayers"></div>
+    <div id="psProperties" hidden>
+      <label for="psOpacity">Opacity <output id="psPercent"></output></label>
+      <input id="psOpacity" type="range" min="0" max="100">
+      <div id="psEditText" hidden>
+        <label for="psWords">Text</label>
+        <textarea id="psWords" rows="4" maxlength="4096"></textarea>
+        <button type="button" id="psApplyText" class="psPrimary">Apply text</button>
+      </div>
+    </div>
+    <div id="psNotice" role="status" aria-live="polite"></div>
+  </aside>
+</dialog>
+<link rel="stylesheet" href="/static/css/photoshop_workspace.css?v=1">
+<script defer src="/static/js/photoshop_workspace.js?v=1"></script>

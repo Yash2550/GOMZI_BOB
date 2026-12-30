@@ -1,0 +1,62 @@
+#viewPhotoStudio{flex-direction:column;color:#243322;background:#f5f7f4;overflow:auto;container-type:inline-size}
+#viewPhotoStudio [hidden]{display:none!important}
+#viewPhotoStudio .ph-shell{flex:1;min-width:0;display:flex;flex-direction:column;gap:18px;padding:clamp(12px,2vw,32px);height:100%;max-width:1900px;margin:auto}
+#viewPhotoStudio :is(h1,h2,p){padding:0;margin:0}
+#viewPhotoStudio h1{font-size:23px;letter-spacing:-.7px;font-weight:750}
+#viewPhotoStudio h2{font-size:14px;font-weight:700}
+#viewPhotoStudio p{color:#626e61;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#viewPhotoStudio :is(.ph-head,.ph-row,.ph-status){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#viewPhotoStudio :is(.ph-head,.ph-status,.ph-block .ph-row){justify-content:space-between}
+#viewPhotoStudio .ph-head>div:first-child{min-width:0;flex:1 1 180px}
+#photoFileName{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#viewPhotoStudio :is(button,select){background:white;color:#334430;cursor:pointer;line-height:1.25;font-family:inherit;font-size:12px;font-weight:600;min-width:0;border:1px solid #dce3d8;border-radius:8px;padding:9px 13px;min-height:35px}
+#viewPhotoStudio select{padding:7px}
+#viewPhotoStudio button:hover:enabled,#viewPhotoStudio button[aria-pressed=true]{background:#edf6db;border-color:#aac078}
+#viewPhotoStudio :is(button,select,input):disabled{opacity:.5;cursor:default}
+#viewPhotoStudio .ph-primary{background:#324c28;color:white;border-color:#324c28}
+#viewPhotoStudio .ph-primary:hover:enabled{background:#426236;color:white;border-color:#426236}
+#viewPhotoStudio .ph-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(264px,22%,330px);gap:18px}
+#viewPhotoStudio :is(.ph-work,.ph-side){background:white;min-width:0;min-height:0;border:1px solid #dde4db;border-radius:14px;overflow:hidden}
+#viewPhotoStudio .ph-work{display:flex;flex-direction:column}
+#viewPhotoStudio .ph-side{overflow:auto}
+#viewPhotoStudio .ph-tools{padding:11px 14px;border-bottom:1px solid #e5ebe2}
+#viewPhotoStudio .ph-tools button,#viewPhotoStudio #photoReset{padding:6px 10px;min-height:30px}
+#viewPhotoStudio .ph-zoom{margin-left:auto;gap:4px}
+#viewPhotoStudio .ph-block{padding:18px;display:grid;gap:15px;border-bottom:1px solid #e7ebe5}
+#viewPhotoStudio .ph-actions{border:0;gap:10px}
+#viewPhotoStudio .ph-actions button:first-of-type{background:#e9f5d1;border-color:#c3d89f}
+#viewPhotoStudio .ph-slider{font-size:12px;font-weight:550;display:grid;align-items:center;grid-template-columns:1fr auto;gap:7px}
+#viewPhotoStudio output{font-size:11px;font-variant-numeric:tabular-nums;color:#5b6956}
+#viewPhotoStudio input[type=range]{grid-column:1/-1;accent-color:#587c37;width:100%;cursor:pointer}
+#viewPhotoStudio .ph-pair{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#viewPhotoStudio .ph-pair button{padding:7px 3px}
+#photoStage{flex:1;min-height:0;display:flex;overflow:auto;position:relative;padding:22px;background:radial-gradient(#dfe6dc .85px, transparent 1px) 0 0/16px 16px,#f3f6f1}
+#photoStage.ph-drop{outline:3px solid #8cac55;outline-offset:-4px}
+#photoWelcome{margin:auto;padding:clamp(16px,4vw,48px) 16px;width:min(100%,490px);border:1px dashed #adbea1;background:#ffffffed;border-radius:16px;text-align:center}
+#viewPhotoStudio #photoWelcome h2{font-size:20px;letter-spacing:-.5px;margin:14px 0 6px}
+#photoWelcome button{margin:19px 3px 0}
+#photoCanvas{margin:auto;flex:none;max-width:none;background:white;box-shadow:0 3px 18px #22331a17}
+#viewPhotoStudio .ph-status{padding:11px 15px;font-size:11.5px;color:#55624f;border-top:1px solid #e5ebe2}
+#photoStatus{flex:1;min-width:110px;overflow-wrap:anywhere}
+#photoStatus[data-error=true]{color:#a13625}
+#photoSize{font-variant-numeric:tabular-nums}
+@container (max-width: 795px){
+  #viewPhotoStudio .ph-shell{height:auto;min-height:100%;margin:0;gap:12px;padding:12px}
+  #viewPhotoStudio .ph-layout{display:flex;flex-direction:column;flex:none}
+  #viewPhotoStudio .ph-work{height:clamp(440px,62vh,680px)}
+  #viewPhotoStudio .ph-side{overflow:visible}
+  #viewPhotoStudio .ph-tools{gap:4px;padding:8px}
+  #viewPhotoStudio .ph-tools button{padding:5px 7px;font-size:11px}
+  #photoStage{padding:10px}
+}
+
+/* Native editor is lazily mounted, with a separate basic-editor fallback. */
+#viewPhotoStudio .ph-modebar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid #dde4db;background:#f5f7f4;flex:none}
+#viewPhotoStudio .ph-modebar h1{font-size:18px}
+#viewPhotoStudio .ph-native{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
+#viewPhotoStudio .ph-native-actions{padding:6px 12px;flex:none;border-bottom:1px solid #dde4db}
+#photoNativeStatus{flex:1 1 180px;font-size:12px;overflow-wrap:anywhere}
+#photoNativeStatus[data-error=true]{color:#a13625}
+#photoNativeFrame{flex:1;width:100%;min-height:0;display:block;border:0;background:#1b1c1f}
+#viewPhotoStudio #photoBasic{width:100%;min-height:0}
+@container (max-width:795px){#viewPhotoStudio .ph-modebar{padding:6px;gap:5px}#viewPhotoStudio .ph-native-actions{padding:6px;gap:4px}#viewPhotoStudio .ph-native-actions button{padding:5px;min-height:28px}#photoNativeFrame{min-height:460px}}

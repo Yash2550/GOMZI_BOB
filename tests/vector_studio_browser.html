@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GOMZI vector editor integration test</title>
+<style>body{font:15px system-ui;background:#f0f3eb;color:#223320;margin:24px}canvas{border:1px solid #a9b69c}#result{white-space:pre-wrap}</style>
+<h1>GOMZI Design Studio — vector browser test</h1>
+<p id="result" role="status">Running…</p><canvas id="art" width="800" height="320"></canvas>
+<script src="../static/js/vendor/fabric-5.3.0.min.js"></script>
+<script src="../static/js/studio_vector.js"></script>
+<script>
+(async()=>{
+  const report=document.getElementById('result');
+  const lines=[];
+  function check(v,label){if(!v)throw Error(label);lines.push('PASS: '+label);report.textContent=lines.join('\n');}
+  const source='<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="80mm" viewBox="0 0 800 320"><defs><linearGradient id="g"><stop offset="0" stop-color="#789b32"/><stop offset="1" stop-color="#233a20"/></linearGradient></defs><rect id="back" width="800" height="320" fill="#fff8e8"/><g id="artwork" transform="translate(100 30) rotate(15 50 50)"><path id="curve" d="M0 0 C30 -10 65 10 100 5 L100 60 L0 60 Z" fill="url(#g)" stroke="#263c20" stroke-width="2"/></g><polygon id="poly" points="520,100 680,120 620,200" fill="#b16c2a"/><text x="240" y="115" font-family="Arial" font-size="32" fill="#283a18">GOMZI VECTOR</text><line x1="240" y1="130" x2="420" y2="130" stroke="#263c20" stroke-width="3"/></svg>';
+  try{
+    const doc=await GomziVectorStudio.stageSvg(source,'sample.svg');
+    check(Math.abs(doc.dimensions.width-200)<.001 && Math.abs(doc.dimensions.height-80)<.001,'physical page size preserved');
+    check(doc.objects.length===5,'five independent editable objects');
+    const c=new fabric.Canvas('art');
+    c.setDimensions({width:doc.width,height:doc.height});doc.objects.forEach(o=>c.add(o));
+    const p=doc.objects.find(o=>o.name==='curve');
+    check(p&&Math.abs(p.angle-15)<.01,'rotation preserved');
+    check(p.fill instanceof fabric.Gradient,'editable gradient');
+    check(p.layerCategory==='artwork','source layer name preserved');
+    const t=doc.objects.find(o=>o.type==='i-text');
+    check(t&&t.text==='GOMZI VECTOR','source text native and editable');
+    t.set('text','GOMZI DESIGN');t.initDimensions();
+    check(doc.objects.some(o=>o.type==='line'),'native line preserved');
+    // Exercise the same node action handler used by the production Shape tool.
+    const poly=doc.objects.find(o=>o.name==='poly');
+    const controls=GomziVectorStudio.nodeControls(poly);
+    const world=o=>fabric.util.transformPoint(new fabric.Point(o.x-poly.pathOffset.x,o.y-poly.pathOffset.y),poly.calcTransformMatrix());
+    const first=world(poly.points[0]),other=world(poly.points[1]);
+    check(controls.node0.actionHandler({}, {target:poly},first.x+24,first.y+12),'polygon node action');
+    const moved=world(poly.points[0]),stable=world(poly.points[1]);
+    check(Math.hypot(moved.x-first.x-24,moved.y-first.y-12)<.1&&Math.hypot(stable.x-other.x,stable.y-other.y)<.1,'moving one node preserves other points');
+    const pc=GomziVectorStudio.nodeControls(p);
+    const old=p.path[1][1];
+    const srcPoint=fabric.util.transformPoint(new fabric.Point(p.path[1][1]-p.pathOffset.x,p.path[1][2]-p.pathOffset.y),p.calcTransformMatrix());
+    pc.node1.actionHandler({}, {target:p},srcPoint.x+10,srcPoint.y+5);
+    check(p.path[1][1]!==old,'cubic control point editable');
+    check(c.toSVG().includes('GOMZI DESIGN')&&c.toSVG().includes('<linearGradient'),'editable SVG export contains text and gradient');
+    for(const bad of ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>','<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image href="https://example.com/a.png"/></svg>','<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f"/></svg>']){
+      let rejected=false;try{GomziVectorStudio.prepareSvg(bad)}catch(e){rejected=true}check(rejected,'unsafe or unsupported SVG rejected');
+    }
+    c.renderAll();report.textContent=lines.join('\n')+'\nALL PASSED';document.title='PASS — GOMZI vector editor';
+  }catch(e){report.textContent=lines.join('\n')+'\nFAIL: '+e.message;document.title='FAIL — GOMZI vector editor';console.error(e);}
+})();
+</script>

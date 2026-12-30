@@ -1,0 +1,38 @@
+#psWorkspace {
+  width:min(1360px,96vw); height:90vh; margin:auto; padding:0; border:1px solid #d3dbc9;
+  border-radius:14px; color:#223023; background:white; font:14px/1.4 system-ui,sans-serif;
+}
+#psWorkspace::backdrop {background:#121c16a8}
+#psWorkspace[open] {display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:auto minmax(0,1fr)}
+#psWorkspace header, #psWorkspace .psTools, #psWorkspace .psRow {
+  display:flex; align-items:center; gap:8px; padding:10px 14px; flex-wrap:wrap
+}
+#psWorkspace header {grid-column:1/-1;border-bottom:1px solid #dce4d6}
+#psWorkspace header strong {flex:1;min-width:130px;overflow-wrap:anywhere}
+#psWorkspace button, #psWorkspace input[type=search], #psWorkspace textarea {
+  color:inherit; background:#fff; border:1px solid #d3dbc9; padding:8px 10px;
+  font:inherit; font-size:13px; border-radius:7px; box-sizing:border-box
+}
+#psWorkspace button {cursor:pointer}
+#psWorkspace button:hover, #psWorkspace .psRow[aria-current=true] {background:#edf4dd}
+#psWorkspace .psPrimary {background:#d9f399; border-color:#bddb78;font-weight:600}
+#psWorkspace button:disabled {cursor:wait;opacity:.55}
+#psWorkspace .psSurface {display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+#psWorkspace .psViewport {overflow:auto; background:#e8ece7;display:grid}
+#psProof {margin:auto;max-width:none;max-height:none;object-fit:contain}
+#psWorkspace aside {display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;padding:14px;border-left:1px solid #dce4d6}
+#psWorkspace aside>label {font-weight:650}
+#psWorkspace input {accent-color:#527b32}
+#psWorkspace #psLayers {flex:1;overflow:auto;min-height:100px}
+#psWorkspace .psRow {flex-wrap:nowrap;padding:3px 5px;border-radius:6px}
+#psWorkspace .psRow button {flex:1;background:transparent;border:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#psWorkspace #psProperties {border-top:1px solid #dce4d6;padding-top:12px}
+#psWorkspace aside input[type=range], #psWorkspace textarea {width:100%;margin:6px 0}
+#psWorkspace textarea {resize:vertical}
+#psNotice,#psDimensions {color:#435b45;font-size:12px}
+@media (max-width:780px) {
+  #psWorkspace[open] {grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr) minmax(0,1fr)}
+  #psWorkspace aside {border-top:1px solid #dce4d6}
+  #psWorkspace header {gap:4px;padding:8px}
+  #psWorkspace header button {padding:6px}
+}

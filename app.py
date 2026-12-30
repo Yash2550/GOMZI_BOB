@@ -35,6 +35,7 @@ from admin_platform_routes import admin_platform_bp
 from template_library_routes import template_bp
 from export_routes import export_bp
 from ai_generator_routes import ai_gen_bp
+from photoshop_bridge import photoshop_bp
 from services.document_registry_service import register_cli_commands
 from services.results_sync_service import register_results_cli, start_background_results_sync
 
@@ -98,6 +99,7 @@ app.register_blueprint(admin_platform_bp)
 app.register_blueprint(template_bp)
 app.register_blueprint(export_bp)
 app.register_blueprint(ai_gen_bp)
+app.register_blueprint(photoshop_bp)
 
 
 @app.cli.group("templates")
@@ -360,6 +362,7 @@ def enforce_workspace_auth():
             "/api/ai/enhance-prompt",
             "/api/templates/assets/",
             "/api/canva/",
+            "/api/photo-studio/render-document",
             "/api/export/",
             "/api/documents/",
             "/api/cdr/",
@@ -2888,7 +2891,7 @@ def digitize_label():
 @app.route("/save-editor-result", methods=["POST"])
 def save_editor_result():
     """
-    Saves the edited canvas from the Canva Studio directly as the active result image,
+    Saves the edited canvas from the wCanva Studio directly as the active result image,
     updating the project and regenerating print/raster assets.
     """
     try:
@@ -2969,6 +2972,27 @@ def canva_upload_image():
                 pil_img = pil_img.convert("RGBA" if "transparency" in pil_img.info else "RGB")
                 pil_img.save(input_path)
 
+        # Resolution check: warn by default so logos/stickers/generic images upload cleanly.
+        # Hard-block with 422 only when GOMZI_ENFORCE_LABEL_MIN_RESOLUTION=1 is set.
+        from reconstruction_engine.resolution_policy import check_label_resolution, enforce_min_resolution
+        res_check = check_label_resolution(w, h)
+        below_full_hd = not res_check["ok"]
+        resolution_warning = res_check["message"] if below_full_hd else None
+        if below_full_hd and enforce_min_resolution():
+            try:
+                os.remove(input_path)
+            except OSError as rm_exc:
+                app.logger.warning("Could not remove rejected upload %s: %s", save_name, rm_exc)
+            app.logger.info("Canva upload rejected (resolution %dx%d): %s", w, h, orig_filename)
+            return jsonify({
+                "success": False,
+                "error_code": res_check["code"],
+                "error": res_check["message"],
+                "width": w,
+                "height": h,
+                "min_long_side": res_check["min_long_side"],
+            }), 422
+
         # Detect approximate aspect ratio name
         ratio = w / float(h)
         if 2.6 <= ratio <= 3.5:
@@ -2995,7 +3019,10 @@ def canva_upload_image():
             "width": w,
             "height": h,
             "aspect_name": aspect_name,
-            "aspect_ratio": ratio
+            "aspect_ratio": ratio,
+            "resolution_level": res_check["level"],
+            "below_full_hd": below_full_hd,
+            "resolution_warning": resolution_warning,
         })
     except Exception as e:
         app.logger.error("Canva direct image upload failed: %s", e)
@@ -4182,6 +4209,8 @@ def _run_unified_design_import(file_bytes: bytes, filename: str, use_vision: boo
             progress_cb(45, f"Extracting native {fmt.upper()} vectors & text...")
         res = import_native_pdf_or_ai(file_bytes, filename=filename, fmt=fmt)
         warnings.extend(res.get("warnings") or [])
+        source_preview_url = res.get("preview_url")
+        source_render = res.get("source_render")
         if res.get("needs_hybrid_reconstruction") and res.get("raster_fallback_bytes"):
             if progress_cb:
                 progress_cb(68, "Running Hybrid AI Reconstruction on flattened PDF artwork...")
@@ -4194,6 +4223,11 @@ def _run_unified_design_import(file_bytes: bytes, filename: str, use_vision: boo
             )
             res["format"] = fmt
             res["filename"] = filename
+            # Import-as-image must use the original PDF render, never reconstructed pixels.
+            if source_preview_url and source_render:
+                res["preview_url"] = source_preview_url
+                res["source_render"] = source_render
+                res["dimensions_mm"] = dims
             res["warnings"] = list(dict.fromkeys(warnings + (res.get("warnings") or [])))
     elif fmt in ("cdr", "cdr_legacy"):
         if progress_cb:
@@ -4269,6 +4303,37 @@ def _read_uploaded_design_payload():
 def api_reconstruction_capabilities():
     from reconstruction_engine import probe_system_capabilities
     return jsonify({"success": True, "capabilities": probe_system_capabilities()})
+
+
+@app.route("/api/photo-studio/render-document", methods=["POST"])
+def api_photo_render_document():
+    """Render a bounded preview without overwriting or publishing the input."""
+    from services.photo_document_preview import render_photo_document, MAX_BYTES
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify(success=False, error="No file uploaded"), 400
+    try:
+        data = upload.stream.read(MAX_BYTES + 1)
+        requested_dpi = int(request.form.get("dpi", 300))
+        if request.form.get("editable") == "1" and data.startswith(b"%PDF-") and (upload.filename or "").lower().endswith((".pdf", ".ai")):
+            from services.photo_editable_document import hydrate_pdf
+            try:
+                result = hydrate_pdf(data, requested_dpi)
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            except Exception as exc:
+                app.logger.info("Editable PDF hydration fell back to preview: %s", exc)
+        png, dpi, mode, pages = render_photo_document(data, upload.filename or "", requested_dpi)
+        response = make_response(png)
+        response.headers.update({"Content-Type": "image/png", "Cache-Control": "no-store",
+                                 "X-Photo-DPI": str(dpi), "X-Photo-Mode": mode,
+                                 "X-Photo-Pages": str(pages)})
+        return response
+    except Exception as exc:
+        app.logger.info("Photo document preview rejected: %s", exc)
+        return jsonify(success=False, error=str(exc) if isinstance(exc, ValueError)
+                       else "Document could not be decoded."), 422
 
 
 @app.route("/api/canva/import-design", methods=["POST"])
@@ -4614,6 +4679,37 @@ def api_cdr_import_hybrid():
     except Exception as exc:
         app.logger.error("CDR hybrid import error: %s", exc)
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route("/api/canva/decode-raster", methods=["POST"])
+def decode_studio_raster():
+    """Decode unsupported local image formats for preview without saving customer uploads."""
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify(error="Choose an image first."), 400
+    if upload.stream.seek(0, 2) > 64 * 1024 * 1024:
+        return jsonify(error="Image conversion supports files up to 64 MB."), 413
+    upload.stream.seek(0)
+    try:
+        from pillow_heif import register_heif_opener
+        register_heif_opener()
+        Image.init()
+        allowed = ("TIFF", "HEIF", "BMP", "PNG", "JPEG", "GIF", "WEBP", "ICO", "JPEG2000", "AVIF")
+        with Image.open(upload.stream, formats=[fmt for fmt in allowed if fmt in Image.OPEN]) as src:
+            if src.width * src.height > 32000000:
+                return jsonify(error="Image conversion supports up to 32 megapixels."), 413
+            frame = ImageOps.exif_transpose(src).convert("RGBA")
+            frame.info.clear()
+            out = io.BytesIO()
+            frame.save(out, format="PNG")
+            out.seek(0)
+            response = send_file(out, mimetype="image/png")
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+    except ImportError:
+        return jsonify(error="Server image decoder is missing. Install project requirements."), 503
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError, EOFError):
+        return jsonify(error="Cannot decode this image. Try exporting as PNG or JPEG."), 422
 
 
 @app.route("/api/canva/ocr-detect-only", methods=["POST"])
@@ -5597,6 +5693,72 @@ def api_v22_document_inspect():
         return jsonify({"success": True, **result})
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/api/inpaint/capabilities", methods=["GET"])
+def api_inpaint_capabilities():
+    """Honestly report installed content-aware inpainting engines."""
+    from reconstruction_engine.multi_mask_inpaint import available_engines
+    return jsonify({"success": True, "engines": available_engines()})
+
+
+@app.route("/api/inpaint/multi-mask", methods=["POST"])
+def api_inpaint_multi_mask():
+    """Run non-destructive multi-mask inpainting with strict pixel-lock verification."""
+    import base64
+    from reconstruction_engine.multi_mask_inpaint import repair_with_multi_mask
+
+    payload = request.get_json(silent=True) or {}
+    img_b64 = str(payload.get("image") or "")
+    target_b64 = str(payload.get("target_mask") or "")
+    if not img_b64 or not target_b64:
+        return jsonify({"success": False, "error": "image and target_mask are required."}), 400
+
+    def _decode(data_uri: str, flags: int):
+        raw_part = data_uri.split(",", 1)[1] if "," in data_uri else data_uri
+        buf = base64.b64decode(raw_part)
+        arr = np.frombuffer(buf, dtype=np.uint8)
+        return cv2.imdecode(arr, flags)
+
+    try:
+        img_bgr = _decode(img_b64, cv2.IMREAD_COLOR)
+        target_mask = _decode(target_b64, cv2.IMREAD_GRAYSCALE)
+        protect_mask = _decode(payload["protection_mask"], cv2.IMREAD_GRAYSCALE) if payload.get("protection_mask") else None
+        exclude_mask = _decode(payload["exclusion_mask"], cv2.IMREAD_GRAYSCALE) if payload.get("exclusion_mask") else None
+    except Exception:
+        return jsonify({"success": False, "error": "Invalid base64 image or mask payload."}), 400
+
+    if img_bgr is None or target_mask is None:
+        return jsonify({"success": False, "error": "Could not decode image or target_mask."}), 400
+
+    result = repair_with_multi_mask(
+        img_bgr,
+        target_mask,
+        protection_mask=protect_mask,
+        exclusion_mask=exclude_mask,
+        engine=str(payload.get("engine") or "auto"),
+        feather_px=int(payload.get("feather_px") or 0),
+        inpaint_radius=int(payload.get("inpaint_radius") or 3),
+    )
+    if not result.get("ok"):
+        return jsonify({
+            "success": False,
+            "error": result.get("error", "Multi-mask repair failed."),
+            "outside_changed_pixels": result.get("outside_changed_pixels", 0),
+        }), 422
+
+    ok_enc, png_buf = cv2.imencode(".png", result["result_bgr"])
+    if not ok_enc:
+        return jsonify({"success": False, "error": "Failed to encode result PNG."}), 500
+    out_b64 = "data:image/png;base64," + base64.b64encode(png_buf.tobytes()).decode("ascii")
+    return jsonify({
+        "success": True,
+        "result_data_url": out_b64,
+        "engine_used": result["engine_used"],
+        "available_engines": result["available_engines"],
+        "outside_changed_pixels": result["outside_changed_pixels"],
+        "warnings": result["warnings"],
+    })
 
 
 if __name__ == "__main__":

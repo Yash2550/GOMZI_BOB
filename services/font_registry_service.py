@@ -3,7 +3,7 @@ Centralized Python Font Registry & Google Fonts Synchronization Engine.
 
 Uses `fontTools` to inspect TTF/OTF/TTC/WOFF/WOFF2 and OpenType Variable Fonts,
 indexes every distinct font face by SHA-256 checksum into SQLite (`font_faces`),
-discovers Windows system/user fonts + project fonts + uploaded fonts, and
+discovers platform system/user fonts + project fonts + uploaded fonts, and
 supports resumable legal Google Fonts synchronization (OFL/Apache-2.0).
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import time
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
@@ -287,7 +288,7 @@ def scan_and_index_fonts(
     extra_dirs: Optional[List[str]] = None,
     db_path: str = DEFAULT_DB_PATH,
 ) -> Dict[str, Any]:
-    """Discover and index Windows system/user fonts, managed Google Fonts, project fonts, and uploaded fonts."""
+    """Discover installed fonts on Windows, Linux and macOS, plus managed project fonts."""
     ensure_font_registry_schema(db_path)
     search_roots: List[Tuple[str, str, str]] = [
         (GOOGLE_FONTS_DIR, "google-fonts", "OFL-1.1"),
@@ -296,6 +297,20 @@ def scan_and_index_fonts(
         (r"C:\Windows\Fonts", "windows-system", "system"),
         (os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Windows\Fonts"), "windows-user", "system"),
     ]
+    if sys.platform.startswith("linux"):
+        search_roots.extend([
+            ("/usr/share/fonts/truetype", "linux-system", "system"),
+            ("/usr/share/fonts/opentype", "linux-system", "system"),
+            ("/usr/local/share/fonts", "linux-system", "system"),
+            (os.path.expanduser("~/.local/share/fonts"), "linux-user", "system"),
+            (os.path.expanduser("~/.fonts"), "linux-user", "system"),
+        ])
+    elif sys.platform == "darwin":
+        search_roots.extend([
+            ("/System/Library/Fonts", "macos-system", "system"),
+            ("/Library/Fonts", "macos-system", "system"),
+            (os.path.expanduser("~/Library/Fonts"), "macos-user", "system"),
+        ])
     for d in (extra_dirs or []):
         search_roots.append((d, "custom", "custom"))
 

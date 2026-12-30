@@ -133,15 +133,83 @@
     if (el) el.click();
   }
 
+  function openVectorDialog(title,help,fields,action) {
+    const dialog=document.getElementById('gomziVectorDialog'),form=document.getElementById('gomziVectorDialogForm');
+    if(!dialog||!form)return notify('Vector settings unavailable.');
+    document.getElementById('gomziVectorDialogTitle').textContent=title;
+    document.getElementById('gomziVectorDialogHelp').textContent=help;
+    const container=document.getElementById('gomziVectorDialogFields'),error=document.getElementById('gomziVectorDialogError');
+    container.replaceChildren();error.textContent='';
+    for(const field of fields){
+      const label=document.createElement('label');label.style.cssText='display:grid;gap:4px;font-size:12px;font-weight:600';label.textContent=field.label;
+      const input=document.createElement('input');input.name=field.name;input.type=field.type||'number';input.value=field.value;input.required=true;
+      input.style.cssText='padding:8px;border:1px solid #c6d3bf;border-radius:6px;width:100%';
+      if(input.type==='number'){input.step=field.step||'any';if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;}
+      label.append(input);container.append(label);
+    }
+    const submit=document.getElementById('gomziVectorDialogApply');submit.disabled=false;submit.textContent=fields.length?'Apply':'Close';
+    document.getElementById('gomziVectorDialogCancel').onclick=()=>dialog.close();
+    form.onsubmit=async e=>{
+      e.preventDefault();submit.disabled=true;error.textContent='';
+      try{const data=Object.fromEntries(new FormData(form));await action(data);dialog.close();}catch(err){error.textContent=err.message;}finally{submit.disabled=false;}
+    };
+    dialog.showModal();
+  }
+
+  async function runVectorCommand(cmd) {
+    const c=getCanvas(),v=window.GomziVectorOps;
+    if(!c||!v)return notify('Vector engine unavailable.');
+    const apply=async fn=>{await fn();notify('Vector operation complete');};
+    const num=(name,label,value,min,max,step='any')=>({name,label,value,min,max,step});
+    try{
+      switch(cmd){
+        case 'vec_union':return await apply(()=>v.boolean(c,'union'));
+        case 'vec_difference':return await apply(()=>v.boolean(c,'difference'));
+        case 'vec_intersection':return await apply(()=>v.boolean(c,'intersection'));
+        case 'vec_xor':return await apply(()=>v.boolean(c,'xor'));
+        case 'vec_clip':return await apply(()=>v.clip(c));
+        case 'vec_release':return await apply(()=>v.releaseClip(c));
+        case 'vec_textpath':return await apply(()=>v.textPath(c));
+        case 'vec_distx':return await apply(()=>v.distribute(c,'x'));
+        case 'vec_disty':return await apply(()=>v.distribute(c,'y'));
+        case 'vec_regionfill':return openVectorDialog('Fill closed region','Fill a closed outline or intersection of two closed straight-edged shapes without changing the originals.',[{name:'fill',label:'Region color',type:'color',value:state.activeFill}],a=>apply(()=>v.regionFill(c,a.fill)));
+        case 'vec_contour':return openVectorDialog('Contour offset','Select a solid convex polygon. Positive grows; negative insets.',[num('d','Offset (document px)',12,-5000,5000)],a=>apply(()=>v.contour(c,+a.d)));
+        case 'vec_blend':return openVectorDialog('Polygon blend','Select two polygons with corresponding vertices. Original endpoints remain editable.',[num('steps','Intermediate objects',5,1,30,1)],a=>apply(()=>v.blend(c,+a.steps)));
+        case 'vec_polygon':case 'vec_star':return openVectorDialog(cmd==='vec_star'?'Custom star':'Regular polygon','Create an editable polygon on the current page.',[num('sides','Points',5,3,32,1)],a=>apply(()=>v.regular(c,+a.sides,cmd==='vec_star')));
+        case 'vec_envelope':return openVectorDialog('Polygon envelope','Shift the top and bottom of a straight-edged shape independently.',[num('top','Top shift (px)',20,-5000,5000),num('bottom','Bottom shift (px)',-20,-5000,5000)],a=>apply(()=>v.envelope(c,+a.top,+a.bottom)));
+        case 'vec_extrude':return openVectorDialog('Polygon extrusion','Generate editable side faces behind a solid polygon.',[num('dx','Horizontal depth (px)',20,-5000,5000),num('dy','Vertical depth (px)',20,-5000,5000),{name:'fill',label:'Side color',type:'color',value:'#344a21'}],a=>apply(()=>v.extrude(c,+a.dx,+a.dy,a.fill)));
+        case 'vec_preflight':{
+          const p=v.preflight(c);
+          return openVectorDialog('Print preflight',p.vector+' vector · '+p.text+' text · '+p.raster+' raster. '+(p.issues.length?p.issues.join(' • '):'No basic trim or raster-resolution warnings.')+' RGB workspace; verify ICC, separations, bleed and fonts with print provider.',[],()=>{});
+        }
+      }
+    }catch(e){notify(e.message);}
+  }
+
   function executeProCommand(cmd) {
+    if(cmd.startsWith('vec_'))return runVectorCommand(cmd);
     const canvas = getCanvas();
     switch (cmd) {
       case 'new_doc':
         if (canvas) {
-          canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
-          canvas.backgroundColor = '#FFFFFF';
+          if ((state.pages.length>1||canvas.getObjects().some(o=>!isInternalOverlay(o))) &&
+              !window.confirm('Start a new design? Save your current design first if you need it.')) break;
+          const was = isHistoryLocked; isHistoryLocked = true;
+          try {
+            canvas.discardActiveObject();
+            canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
+            canvas.backgroundColor = '#FFFFFF';
+            canvas._vectorSource = null; canvas._artifactId=null; canvas._activeCdrDocId=null;
+            canvas._originalReferenceUrl=null; canvas._ocrRegions=[]; canvas._ocrLogInfo=null;
+            canvas._activeDocId='design_'+Date.now();
+            activeProjectId=window.activeProjectId=window.INITIAL_PROJECT_ID=null;
+            window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
+            canvasHistory=[];historyIndex=-1;
+          } finally {isHistoryLocked=was;}
           canvas.renderAll();
           if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+          if (typeof setSaveStatus === 'function') setSaveStatus('unsaved');
+          resetPages();
           refreshAllProUI();
           notify('New document created');
         }
@@ -405,23 +473,13 @@
   }
 
   function deleteSelection() {
-    const canvas = getCanvas();
-    if (!canvas) return;
-    const active = canvas.getActiveObjects();
-    if (!active || !active.length) return;
-    active.forEach(o => {
-      if (!o.isLockedArtwork) canvas.remove(o);
-    });
-    canvas.discardActiveObject();
-    canvas.requestRenderAll();
-    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-    refreshAllProUI();
+    return window.deleteSelectedCanvasObjects?.();
   }
 
   function selectAllObjects() {
     const canvas = getCanvas();
     if (!canvas) return;
-    const objs = canvas.getObjects().filter(o => !isInternalOverlay(o) && !o.isLockedArtwork);
+    const objs = canvas.getObjects().filter(o => !isInternalOverlay(o) && !isProtectedStudioArtwork(o));
     if (!objs.length) return;
     canvas.discardActiveObject();
     const sel = new fabric.ActiveSelection(objs, { canvas });
@@ -614,7 +672,10 @@
     }
 
     if (isText) {
-      setVal('proTextFontSelect', active.fontFamily || 'Montserrat');
+      const fontSelect=document.getElementById('proTextFontSelect');
+      const family=active.fontFamily||'Montserrat';
+      if(fontSelect&&![...fontSelect.options].some(o=>o.value===family)){const opt=document.createElement('option');opt.value=family;opt.textContent=family;fontSelect.add(opt);}
+      setVal('proTextFontSelect', family);
       setVal('proTextSizeInput', Math.round(active.fontSize || 24));
       document.getElementById('proTextBoldBtn')?.classList.toggle('active', active.fontWeight === 'bold' || Number(active.fontWeight) >= 700);
       document.getElementById('proTextItalicBtn')?.classList.toggle('active', active.fontStyle === 'italic');
@@ -644,7 +705,11 @@
     const applyPageSizeFromInputs = () => {
       const wPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageWInput')?.value || 1536, state.unit)));
       const hPx = Math.max(100, Math.round(fromUnit(document.getElementById('proPageHInput')?.value || 512, state.unit)));
+      const c=getCanvas(),old=getLogicalDims(c);
+      if(wPx>8192||hPx>8192||wPx*hPx>16000000){notify('Page dimensions exceed editor bounds');return;}
+      if(c){pushCanvasHistory();c._physicalWidthMm=(c._physicalWidthMm||old.w*25.4/96)*wPx/old.w;c._physicalHeightMm=(c._physicalHeightMm||old.h*25.4/96)*hPx/old.h;}
       if (typeof resizeLogicalArtboard === 'function') resizeLogicalArtboard(wPx, hPx);
+      if(c){pushCanvasHistory();setSaveStatus('unsaved');}
       refreshStatusBar();
     };
     document.getElementById('proPageWInput')?.addEventListener('change', applyPageSizeFromInputs);
@@ -715,7 +780,82 @@
   // --------------------------------------------------------------------------
   // 4. LEFT GRAPHIC DESIGN TOOLBOX
   // --------------------------------------------------------------------------
+  let nodeTarget=null, savedControls=null, draft=null, anchors=[], anchorDrag=false;
+  function restoreNodes() {
+    if(nodeTarget&&savedControls){nodeTarget.controls=savedControls.controls;nodeTarget.hasBorders=savedControls.borders;nodeTarget.cornerColor=savedControls.color;nodeTarget.setCoords();}
+    nodeTarget=null;savedControls=null;
+  }
+  function activateNodes() {
+    const canvas=getCanvas(), target=canvas?.getActiveObject();
+    if(state.activeTool!=='shape'||target===nodeTarget)return;
+    restoreNodes();
+    if(!target||target.lockMovementX||target.isLockedArtwork)return;
+    try {
+      const controls=window.GomziVectorStudio.nodeControls(target);
+      savedControls={controls:target.controls,borders:target.hasBorders,color:target.cornerColor};
+      nodeTarget=target;target.controls=controls;target.hasBorders=false;target.cornerColor='#97c448';target.setCoords();
+      canvas.requestRenderAll();
+    }catch(e){notify(e.message)}
+  }
+  function removeDraft() {
+    const c=getCanvas();if(!draft||!c)return;
+    const was=isHistoryLocked;isHistoryLocked=true;
+    try{c.remove(draft);}finally{isHistoryLocked=was;}
+    draft=null;
+  }
+  function addDraft(obj) {
+    removeDraft();
+    const c=getCanvas(),was=isHistoryLocked;isHistoryLocked=true;
+    try{draft=obj;obj.set({selectable:false,evented:false,excludeFromExport:true,isTempSelectionRect:true});c.add(obj);}finally{isHistoryLocked=was;}
+    c.requestRenderAll();
+  }
+  const pathCommands=points=>{
+    if(!points.length)return [];
+    const commands=[['M',points[0].x,points[0].y]];
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      if(a.dx||a.dy||b.dx||b.dy)commands.push(['C',a.x+a.dx,a.y+a.dy,b.x-b.dx,b.y-b.dy,b.x,b.y]);
+      else commands.push(['L',b.x,b.y]);
+    }
+    return commands;
+  };
+  function updateBezierDraft() {
+    if(anchors.length<2)return;
+    addDraft(new fabric.Path(pathCommands(anchors),{fill:null,stroke:'#78a741',strokeWidth:2,strokeUniform:true}));
+  }
+  function finishBezier(close=false) {
+    if(anchors.length<2){notify('Add at least two nodes.');return;}
+    const canvas=getCanvas(),path=pathCommands(anchors);
+    if(close)path.push(['Z']);
+    removeDraft();anchors=[];anchorDrag=false;
+    const obj=new fabric.Path(path,{fill:close?state.activeFill:null,stroke:state.activeStroke,strokeWidth:2,strokeUniform:true,name:'Vector curve',assetType:'native_vector'});
+    canvas.add(obj);canvas.setActiveObject(obj);setActiveTool('pick');canvas.requestRenderAll();refreshAllProUI();
+  }
+  function cropArtboard(a,b) {
+    const canvas=getCanvas(),{w,h}=getLogicalDims(canvas);
+    const x=Math.max(0,Math.floor(Math.min(a.x,b.x))),y=Math.max(0,Math.floor(Math.min(a.y,b.y)));
+    const right=Math.min(w,Math.ceil(Math.max(a.x,b.x))),bottom=Math.min(h,Math.ceil(Math.max(a.y,b.y)));
+    const cw=right-x,ch=bottom-y;
+    if(cw<100||ch<100){notify('Crop must be at least 100 × 100 px.');return;}
+    if(canvas.clipPath){notify('Remove the existing page mask before cropping.');return;}
+    pushCanvasHistory();
+    const was=isHistoryLocked;isHistoryLocked=true;
+    try{
+      canvas.discardActiveObject();
+      for(const o of [...canvas.getObjects(),canvas.backgroundImage,canvas.overlayImage].filter(Boolean)){
+        o.set({left:(o.left||0)-x,top:(o.top||0)-y});o.setCoords();
+      }
+      canvas._physicalWidthMm=(canvas._physicalWidthMm||w*25.4/96)*cw/w;
+      canvas._physicalHeightMm=(canvas._physicalHeightMm||h*25.4/96)*ch/h;
+      resizeLogicalArtboard(cw,ch);
+    }finally{isHistoryLocked=was;}
+    pushCanvasHistory();canvas.requestRenderAll();setSaveStatus('unsaved');
+    notify('Artboard cropped; original objects remain editable. Undo restores page size.');
+  }
   function setActiveTool(toolName) {
+    if(toolName!=='shape')restoreNodes();
+    if(toolName!=='bezier'){anchors=[];anchorDrag=false;}
+    if(toolName!=='crop'&&toolName!=='bezier')removeDraft();
     state.activeTool = toolName;
     document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
@@ -732,6 +872,10 @@
 
     const selectable = toolName === 'pick' || toolName === 'shape';
     canvas.selection = selectable;
+    canvas.skipTargetFind=['crop','bezier','rect','ellipse','polygon','star','hand','zoom'].includes(toolName);
+    if(toolName==='shape')activateNodes();
+    if(toolName==='bezier')notify('Click nodes; drag for curve handles. Enter or double-click finishes; Shift+Enter closes.');
+    if(toolName==='crop')notify('Drag a page rectangle to crop non-destructively.');
     canvas.defaultCursor = toolName === 'hand' ? 'grab' : (toolName === 'zoom' ? 'zoom-in' : (selectable ? 'default' : 'crosshair'));
 
     if (toolName === 'smart_ai') {
@@ -799,6 +943,12 @@
       const tool = state.activeTool;
       const p = canvas.getPointer(opt.e);
 
+      if(tool==='bezier'){
+        const last=anchors.at(-1);
+        if(last && Math.hypot(last.x-p.x,last.y-p.y)<2){finishBezier();return;}
+        anchors.push({x:p.x,y:p.y,dx:0,dy:0});anchorDrag=true;updateBezierDraft();return;
+      }
+      if(tool==='crop'){state.drawStart=p;addDraft(new fabric.Rect({left:p.x,top:p.y,width:1,height:1,fill:'rgba(120,170,64,0.15)',stroke:'#78a741',strokeDashArray:[6,4],strokeWidth:1,strokeUniform:true}));return;}
       if (tool === 'hand') {
         state.isPanning = true;
         state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
@@ -812,11 +962,8 @@
       }
 
       if (tool === 'eraser') {
-        if (opt.target && !isInternalOverlay(opt.target) && !opt.target.isLockedArtwork) {
-          canvas.remove(opt.target);
-          canvas.requestRenderAll();
-          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-          refreshAllProUI();
+        if (!isInternalOverlay(opt.target) && !isInteractionRegion(opt.target)) {
+          window.deleteStudioTarget?.(opt.target);
         }
         return;
       }
@@ -892,6 +1039,14 @@
     });
 
     canvas.on('mouse:move', (opt) => {
+      if(state.activeTool==='bezier'&&anchorDrag&&anchors.length){
+        const p=canvas.getPointer(opt.e),a=anchors.at(-1);
+        a.dx=p.x-a.x;a.dy=p.y-a.y;updateBezierDraft();return;
+      }
+      if(state.activeTool==='crop'&&draft&&state.drawStart){
+        const p=canvas.getPointer(opt.e),a=state.drawStart;
+        draft.set({left:Math.min(a.x,p.x),top:Math.min(a.y,p.y),width:Math.abs(p.x-a.x),height:Math.abs(p.y-a.y)});draft.setCoords();canvas.requestRenderAll();return;
+      }
       if (state.isPanning && state.panStart) {
         const stage = document.getElementById('canvaStageWrapper');
         if (stage) {
@@ -919,7 +1074,12 @@
       canvas.requestRenderAll();
     });
 
-    canvas.on('mouse:up', () => {
+    canvas.on('mouse:dblclick',()=>{if(state.activeTool==='bezier'&&anchors.length>=2)finishBezier();});
+    canvas.on('mouse:up', (opt) => {
+      if(state.activeTool==='bezier'){anchorDrag=false;return;}
+      if(state.activeTool==='crop'&&draft&&state.drawStart){
+        const a=state.drawStart,b=canvas.getPointer(opt.e);removeDraft();state.drawStart=null;setActiveTool('pick');cropArtboard(a,b);return;
+      }
       state.isPanning = false;
       if (!state.isDrawingShape) return;
       state.isDrawingShape = false;
@@ -1132,81 +1292,95 @@
   // --------------------------------------------------------------------------
   // 7. MULTI-PAGE NAVIGATION
   // --------------------------------------------------------------------------
+  let pageBusy=false;
+  function pageSnapshot(canvas) {
+    const json=window.serializeCanvasCanonical(canvas);
+    json.objects=json.objects.filter(o=>o.assetType==="original_reference"||!o.excludeFromExport&&!o.isGuideLine&&!o.isTempOcrBox&&!o.isTempSelectionRect);
+    return {json, geometry:{width:canvas._logicalWidth||1536,height:canvas._logicalHeight||512,
+      physicalWidthMm:canvas._physicalWidthMm||160,physicalHeightMm:canvas._physicalHeightMm||65,
+      vectorSource:canvas._vectorSource||null,artifactId:canvas._artifactId||null,
+      referenceUrl:canvas._originalReferenceUrl||null}};
+  }
   function saveCurrentPageSnapshot() {
-    const canvas = getCanvas();
-    if (!canvas || state.currentPageIdx < 0 || state.currentPageIdx >= state.pages.length) return;
-    const props = (typeof window !== 'undefined' && Array.isArray(window.CANONICAL_CANVAS_PROPS))
-      ? window.CANONICAL_CANVAS_PROPS
-      : ['name', 'isLockedArtwork', 'ocrRegionId'];
-    state.pages[state.currentPageIdx].json = typeof canvas.toDatalessJSON === 'function'
-      ? canvas.toDatalessJSON(props)
-      : canvas.toJSON(props);
+    const canvas=getCanvas(),page=state.pages[state.currentPageIdx];
+    if(canvas&&page&&!pageBusy)Object.assign(page,pageSnapshot(canvas));
   }
-
-  function _applyPageToCanvas(idx) {
-    const canvas = getCanvas();
-    if (!canvas || idx < 0 || idx >= state.pages.length) return;
-    state.currentPageIdx = idx;
-    const target = state.pages[idx];
-    if (target && target.json) {
-      canvas.loadFromJSON(target.json, () => {
-        canvas.renderAll();
-        refreshAllProUI();
+  function serializePages(){
+    saveCurrentPageSnapshot();
+    return {version:1,active:state.currentPageIdx,pages:state.pages.map(p=>({name:p.name,json:p.json,geometry:p.geometry}))};
+  }
+  function resetPages(payload){
+    // Old projects hold only the active page. Preserve compatibility.
+    const pages=payload?.version===1&&Array.isArray(payload.pages)&&payload.pages.length>=1&&payload.pages.length<=30
+      ? payload.pages.map((p,i)=>({name:String(p.name||'Page '+(i+1)),json:p.json,geometry:p.geometry})) : [{name:'Page 1',json:null}];
+    state.pages=pages;state.currentPageIdx=Math.max(0,Math.min(pages.length-1,Number.isInteger(payload?.active)?payload.active:0));
+    pageBusy=false;saveCurrentPageSnapshot();renderPageNavTabs();
+  }
+  async function _applyPageToCanvas(idx,afterCommit){
+    const c=getCanvas();if(!c||pageBusy||idx<0||idx>=state.pages.length)return false;
+    const target=state.pages[idx],sourceDoc=c._activeDocId,revision=historyIndex;
+    const json=target.json||{objects:[],background:'#FFFFFF'},g=target.geometry||{width:1536,height:512,physicalWidthMm:160,physicalHeightMm:65};
+    if(!Array.isArray(json.objects)||json.objects.length>10000||![g.width,g.height,g.physicalWidthMm,g.physicalHeightMm].every(x=>Number.isFinite(x)&&x>0)||g.width>8192||g.height>8192||g.width*g.height>16000000){notify('Invalid or oversized page; existing page kept.');return false;}
+    pageBusy=true;let stage;
+    try{
+      stage=new fabric.StaticCanvas(null,{width:1,height:1,renderOnAddRemove:false});
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Page loading timed out.')),20000);
+        stage.loadFromJSON(json,()=>{clearTimeout(timer);resolve();});
       });
-    } else {
-      canvas.getObjects().filter(o => !isInternalOverlay(o)).forEach(o => canvas.remove(o));
-      canvas.renderAll();
-      refreshAllProUI();
-    }
-    renderPageNavTabs();
+      if(stage.getObjects().length!==json.objects.length)throw Error('Some page objects could not load.');
+      if(c!==getCanvas()||c._activeDocId!==sourceDoc||revision!==historyIndex)throw Error('Document changed while loading page.');
+      const objects=stage.getObjects().slice(),background=stage.backgroundColor,bg=stage.backgroundImage,overlay=stage.overlayImage,overlayColor=stage.overlayColor,clip=stage.clipPath;
+      stage.remove(...objects);stage.backgroundImage=null;stage.overlayImage=null;stage.clipPath=null;
+      const was=isHistoryLocked;isHistoryLocked=true;
+      try{
+        c.discardActiveObject();c.clear();c.backgroundColor=background||'#fff';c.backgroundImage=bg;c.overlayImage=overlay;c.overlayColor=overlayColor;c.clipPath=clip;
+        c._physicalWidthMm=g.physicalWidthMm;c._physicalHeightMm=g.physicalHeightMm;
+        c._vectorSource=g.vectorSource||null;c._artifactId=g.artifactId||null;c._originalReferenceUrl=g.referenceUrl||null;
+        c._ocrRegions=[];c._ocrLogInfo=null;c._lastFidelity=null;c._activeCdrDocId=null;c._activeDocId='page_'+Date.now();
+        window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
+        resizeLogicalArtboard(g.width,g.height);objects.forEach(o=>c.add(o));
+        brandLogoObject=objects.find(o=>o.isBrandLogo)||null;state.currentPageIdx=idx;
+        if(afterCommit)afterCommit();
+        canvasHistory=[];historyIndex=-1;
+      }finally{isHistoryLocked=was;}
+      pushCanvasHistory();updateUndoRedoBtnState();c.requestRenderAll();refreshLayersList();fitCanvasToStage();
+      if(typeof updateOcrStatusStrip==='function')updateOcrStatusStrip();
+      if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
+      refreshAllProUI();setSaveStatus('unsaved');
+      return true;
+    }catch(e){notify(e.message);return false;}
+    finally{if(stage)stage.dispose();pageBusy=false;renderPageNavTabs();}
   }
-
-  function switchToPage(idx) {
-    const canvas = getCanvas();
-    if (!canvas || idx < 0 || idx >= state.pages.length || idx === state.currentPageIdx) return;
+  async function switchToPage(idx) {
+    if(pageBusy||idx===state.currentPageIdx||idx<0||idx>=state.pages.length)return false;
+    saveCurrentPageSnapshot();return _applyPageToCanvas(idx);
+  }
+  async function addPage(duplicate) {
+    if(pageBusy||state.pages.length>=30)return notify('Maximum 30 pages, or wait for the current page.');
     saveCurrentPageSnapshot();
-    _applyPageToCanvas(idx);
+    const cur=state.pages[state.currentPageIdx],newIdx=state.pages.length;
+    const next=duplicate?JSON.parse(JSON.stringify(cur)):{json:null,geometry:{...cur.geometry,vectorSource:null,artifactId:null,referenceUrl:null}};
+    next.name='Page '+(newIdx+1);state.pages.push(next);
+    if(!await _applyPageToCanvas(newIdx)){state.pages.pop();renderPageNavTabs();}
   }
-
-  function addPage(duplicate) {
+  async function deleteCurrentPage() {
+    if(pageBusy||state.pages.length<=1)return notify('Cannot delete the only page.');
+    if(!window.confirm('Delete this page from the current project?'))return;
+    const old=state.currentPageIdx,next=old===0?1:old-1;
     saveCurrentPageSnapshot();
-    const curPage = state.pages[state.currentPageIdx] || {};
-    const curJson = duplicate ? JSON.parse(JSON.stringify(curPage.json || {})) : null;
-    const newIdx = state.pages.length;
-    state.pages.push({ id: `page_${Date.now()}_${newIdx + 1}`, name: `Page ${newIdx + 1}`, json: curJson });
-    renderPageNavTabs();
-    switchToPage(newIdx);
-    notify(duplicate ? `Duplicated as Page ${newIdx + 1}` : `Added Page ${newIdx + 1}`);
+    await _applyPageToCanvas(next,()=>{state.pages.splice(old,1);state.currentPageIdx=next>old?next-1:next;});
   }
-
-  function deleteCurrentPage() {
-    if (state.pages.length <= 1) {
-      notify('Cannot delete the only page');
-      return;
-    }
-    const delIdx = state.currentPageIdx;
-    if (delIdx < 0 || delIdx >= state.pages.length) return;
-    state.pages.splice(delIdx, 1);
-    const nextIdx = Math.max(0, Math.min(delIdx, state.pages.length - 1));
-    _applyPageToCanvas(nextIdx);
-  }
-
   function renderPageNavTabs() {
-    const tabsEl = document.getElementById('proPageTabs');
-    const counter = document.getElementById('proPageCounterLabel');
-    if (tabsEl) {
-      tabsEl.innerHTML = '';
-      state.pages.forEach((pg, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pro-page-tab' + (idx === state.currentPageIdx ? ' active' : '');
-        btn.setAttribute('data-page-idx', String(idx));
-        btn.textContent = pg.name;
-        btn.addEventListener('click', () => switchToPage(idx));
-        tabsEl.appendChild(btn);
-      });
-    }
-    if (counter) counter.textContent = `${state.currentPageIdx + 1} of ${state.pages.length}`;
+    const tabs=document.getElementById('proPageTabs'),counter=document.getElementById('proPageCounterLabel'),sel=document.getElementById('artboardSelector');
+    if(tabs)tabs.replaceChildren();if(sel)sel.replaceChildren();
+    state.pages.forEach((pg,idx)=>{
+      if(tabs){const btn=document.createElement('button');btn.type='button';btn.className='pro-page-tab'+(idx===state.currentPageIdx?' active':'');
+        btn.textContent=pg.name;btn.disabled=pageBusy;btn.setAttribute('data-page-idx',String(idx));btn.onclick=()=>switchToPage(idx);tabs.append(btn);}
+      if(sel){const opt=document.createElement('option');opt.value=String(idx);opt.textContent=pg.name;sel.append(opt);}
+    });
+    if(sel){sel.value=String(state.currentPageIdx);sel.disabled=pageBusy;}
+    if(counter)counter.textContent=(state.currentPageIdx+1)+' of '+state.pages.length;
   }
 
   function bindPageNavControls() {
@@ -1251,6 +1425,7 @@
       else if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(o.type)) curves++;
     });
 
+    setText('proStatVectorSource',canvas._vectorSource?.kind||'Design');
     setText('proStatObjects', String(objs.length));
     setText('proStatTexts', String(texts));
     setText('proStatCurves', String(curves));
@@ -1286,6 +1461,8 @@
   // --------------------------------------------------------------------------
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
+      if (document.body.dataset.activeView === 'photo-studio') return;
+      if (e.defaultPrevented || e.isComposing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
         return;
@@ -1297,17 +1474,15 @@
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
-      if (ctrl && key === 'z') { e.preventDefault(); executeProCommand('undo'); }
-      else if (ctrl && key === 'y') { e.preventDefault(); executeProCommand('redo'); }
-      else if (ctrl && key === 's') { e.preventDefault(); executeProCommand('save_doc'); }
-      else if (ctrl && key === 'c') { e.preventDefault(); executeProCommand('copy'); }
+      // Core handles Undo, Redo, Save, Delete and Backspace once at window level.
+      if (ctrl && key === 'c') { e.preventDefault(); executeProCommand('copy'); }
       else if (ctrl && key === 'v') { e.preventDefault(); executeProCommand('paste'); }
       else if (ctrl && key === 'x') { e.preventDefault(); executeProCommand('cut'); }
       else if (ctrl && key === 'd') { e.preventDefault(); executeProCommand('duplicate'); }
       else if (ctrl && key === 'g') { e.preventDefault(); executeProCommand('group'); }
       else if (ctrl && key === 'u') { e.preventDefault(); executeProCommand('ungroup'); }
       else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
-      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection(); }
+      else if (state.activeTool==='bezier'&&e.key==='Enter'){e.preventDefault();finishBezier(e.shiftKey);}
       else if (e.key === 'Escape') {
         setActiveTool('pick');
         if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }
@@ -1341,6 +1516,7 @@
       return;
     }
     bindToolboxCanvasEvents();
+    ['selection:created','selection:updated','selection:cleared'].forEach(ev=>canvas.on(ev,activateNodes));
     ['selection:created', 'selection:updated', 'selection:cleared', 'object:added', 'object:removed', 'object:modified'].forEach(ev => {
       canvas.on(ev, refreshAllProUI);
     });
@@ -1354,6 +1530,7 @@
     if (state.initialized) return;
     state.initialized = true;
     initMenuBar();
+    renderPageNavTabs();
     bindPropertyBarInputs();
     renderColorPalettes();
     bindInspectorControls();
@@ -1367,6 +1544,7 @@
     executeCommand: executeProCommand,
     setActiveTool,
     refreshAll: refreshAllProUI,
+    serializePages, resetPages, switchToPage, addPage,
     getState: () => state,
   };
 })();

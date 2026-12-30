@@ -590,10 +590,24 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
     scale = target_w / max(1.0, w_pt)
     target_h = max(120, int(round(h_pt * scale)))
 
-    # Reference bitmap for modal preview & SSIM comparison (NOT placed under vectors!)
-    pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
+    # Render from the original PDF vectors, not an enlarged low-resolution PNG.
+    # Match the Design Studio high-quality artboard budget and bound the allocation.
+    if not (math.isfinite(w_pt) and math.isfinite(h_pt) and w_pt > 0 and h_pt > 0):
+        raise ValueError("Invalid PDF page dimensions")
+    render_scale = min(300.0 / 72.0, 4095.0 / max(w_pt, h_pt), math.sqrt(15_900_000 / (w_pt * h_pt)))
+    pix = page.get_pixmap(matrix=fitz.Matrix(render_scale, render_scale), alpha=False)
+    if pix.width > 4096 or pix.height > 4096 or pix.width * pix.height > 16_000_000:
+        # Roundoff on near-square pages may cross the area ceiling.
+        render_scale *= min(4095 / max(pix.width, pix.height), math.sqrt(15_900_000 / (pix.width * pix.height)))
+        pix = page.get_pixmap(matrix=fitz.Matrix(render_scale, render_scale), alpha=False)
+    effective_dpi = render_scale * 72
+    pix.set_dpi(round(effective_dpi), round(effective_dpi))
     ref_png_bytes = pix.tobytes("png")
     preview_b64 = "data:image/png;base64," + base64.b64encode(ref_png_bytes).decode("ascii")
+    source_render = {"width": pix.width, "height": pix.height, "dpi": round(effective_dpi, 2),
+                     "requested_dpi": 300, "capped": effective_dpi < 299.99}
+    if source_render["capped"]:
+        warnings.append(f"Source PDF raster rendered at {effective_dpi:.1f} PPI to stay within the editor pixel budget (300 PPI requested).")
 
     objects = []
     vec_count = 0
@@ -776,6 +790,7 @@ def import_native_pdf_or_ai(file_bytes: bytes, filename: str = "artwork.pdf", fm
         "canvas_width": target_w,
         "canvas_height": target_h,
         "preview_url": preview_b64,
+        "source_render": source_render,
         "raw_objects": objects,
         "stats": {
             "total_objects": len(objects),

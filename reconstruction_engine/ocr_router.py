@@ -34,7 +34,7 @@ def _get_rapidocr_reader():
     global _RAPID_READER
     if _RAPID_READER is None:
         from rapidocr_onnxruntime import RapidOCR  # type: ignore
-        _RAPID_READER = RapidOCR()
+        _RAPID_READER = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
     return _RAPID_READER
 
 
