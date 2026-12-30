@@ -1906,3 +1906,21 @@ input[type=range] {
   background: rgba(0, 0, 0, 0.08);
   color: #142D19;
 }
+
+/* Vector Studio V3 — native operations, distinct from AI generation and photo editing. */
+.vector-primary-actions { display:grid; grid-template-columns:1fr; gap:7px; }
+.vector-primary-actions button { width:100%; justify-content:flex-start; min-height:36px; gap:9px; }
+.vector-primary-actions button svg { width:16px; height:16px; flex:0 0 16px; }
+.vector-file-formats { color:#68736d; font-size:10px; margin-top:-4px; padding-left:3px; }
+.vector-context { background:#f1f5e8; border:1px solid #dbe4c8; border-radius:7px; padding:9px; font-size:11px; line-height:1.5; color:#38502e; min-height:38px; }
+.vector-tool-section { border-top:1px solid #e0e6d9; padding-top:11px; }
+.vector-tool-section h3 { font-size:11px; margin:0 0 8px; font-weight:700; color:#30382a; }
+.vector-tool-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.vector-action { display:flex; align-items:center; gap:7px; padding:9px 7px; min-height:36px; min-width:0; border:1px solid #dfe5d8; border-radius:6px; background:#fff; color:#30382a; text-align:left; font:inherit; font-size:11px; cursor:pointer; }
+.vector-action svg { width:15px; height:15px; flex:0 0 15px; color:#687952; }
+.vector-action span { overflow-wrap:anywhere; }
+.vector-action:hover,.vector-action:focus-visible { background:#f1f6e5; border-color:#9db76a; }
+.vector-action[aria-pressed="true"] { background:#e7f2c9; border-color:#9bc028; color:#182410; }
+.vector-action:disabled { cursor:not-allowed; opacity:.55; }
+.vector-workspace-button { display:inline-flex; align-items:center; padding:0 9px; gap:5px; min-width:94px; width:auto; background:#e7f2c9; border:1px solid #c8da9b; border-radius:5px; }
+.vector-workspace-button span { font-size:11px; font-weight:600; white-space:nowrap; }

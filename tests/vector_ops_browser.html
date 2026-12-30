@@ -2,11 +2,11 @@
 <meta charset="utf-8">
 <title>GOMZI vector tools browser integration fixture</title>
 <link rel="stylesheet" href="../static/css/gomzi_studio.css">
-<style>body{background:#f5f7ef;font:15px system-ui;color:#2b4028;padding:20px}#controls{display:flex;gap:12px;align-items:center}#art{border:1px solid #bbc9b4}#note{font-size:13px;color:#526451}#proMenuBar{position:relative;display:flex!important;height:40px}#proMenuBar .pro-menu-dropdown{z-index:10000}dialog::backdrop{background:#2228}</style>
+<style>body{background:#f5f7ef;font:15px system-ui;color:#2b4028;padding:20px}#controls{display:flex;gap:12px;align-items:center}#art{border:1px solid #bbc9b4}#fixtureWork{display:flex;gap:20px;align-items:flex-start}#fixtureDrawer{width:280px;max-height:680px;overflow-y:auto;background:white;padding:12px;border:1px solid #bbc9b4;border-radius:8px}#note{font-size:13px;color:#526451}#proMenuBar{position:relative;display:flex!important;height:40px}#proMenuBar .pro-menu-dropdown{z-index:10000}dialog::backdrop{background:#2228}</style>
 <h1>GOMZI Design Studio — browser integration fixture</h1>
-<p id="note">Production Vector menu, dialog and Fabric editor. Backend/authentication not part of this fixture.</p>
+<p id="note">Production Vector drawer, menu, dialog and Fabric editor. Backend/authentication not part of this fixture.</p>
 <div id="controls"></div><div id="proPageTabs"></div><div id="proPageCounterLabel"></div>
-<div id="result" role="status"></div><canvas id="art" width="800" height="420"></canvas>
+<div id="result" role="status"></div><div id="fixtureWork"><aside id="fixtureDrawer"></aside><canvas id="art" width="800" height="420"></canvas></div>
 <script src="../static/js/vendor/fabric-5.3.0.min.js"></script>
 <script src="../static/js/studio_vector.js"></script>
 <script src="../static/js/studio_vector_ops.js"></script>
@@ -35,6 +35,8 @@ window.seedShapes=()=>{
  const source=await fetch('../templates/index.html').then(r=>r.text()),html=new DOMParser().parseFromString(source,'text/html');
  const bar=document.createElement('nav');bar.id='proMenuBar';bar.className='pro-menubar';bar.append(document.importNode(html.querySelector('[data-menu="vector"]'),true));document.getElementById('controls').append(bar);
  document.body.append(document.importNode(html.getElementById('gomziVectorDialog'),true));
+ document.getElementById('fixtureDrawer').append(document.importNode(html.getElementById('drawerVector'),true));
+ document.getElementById('controls').append(document.importNode(html.getElementById('proEngineModeTag'),true));
  for(const id of ['proPageAddBtn','proPageDupBtn','proPageDelBtn']){
   const button=document.importNode(html.getElementById(id),true);document.getElementById('controls').append(button);
  }

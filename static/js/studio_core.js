@@ -161,7 +161,9 @@ function switchMainView(viewName) {
 
   if (isStudioView) {
     document.getElementById('viewDesignStudio')?.classList.add('active');
-    if (viewName === 'ai-generator') {
+    if (viewName === 'studio') {
+      switchStudioDrawer('vector');
+    } else if (viewName === 'ai-generator') {
       switchStudioDrawer('aitools');
     } else if (viewName === '3d-studio') {
       const p = document.getElementById('canvaLiveJarPanel');
@@ -768,8 +770,10 @@ function initGomziStudio() {
   if (typeof initOcrTextBoxesAndQuickEdit === 'function') initOcrTextBoxesAndQuickEdit();
   initArtboardBar();
 
-  if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine();
-  if (typeof initAiStudioEngine === 'function') initAiStudioEngine();
+  try { if (typeof initThreePackagingEngine === 'function') initThreePackagingEngine(); }
+  catch (e) { console.warn('3D initialization failed; vector workspace remains available', e); }
+  try { if (typeof initAiStudioEngine === 'function') Promise.resolve(initAiStudioEngine()).catch(e => console.warn('AI initialization failed',e)); }
+  catch (e) { console.warn('AI initialization failed',e); }
   if (window.WORKSPACE_MODE !== 'customer' && typeof loadDashboardStats === 'function') loadDashboardStats();
 }
 
@@ -4714,7 +4718,7 @@ function initDrawerToolBindings() {
 
   // Shapes Drawer
   document.getElementById('shapeAddRectBtn')?.addEventListener('click', () => {
-    const r = new fabric.Rect({ left: 650, top: 180, width: 220, height: 110, rx: 10, ry: 10, fill: '#74883D', assetType: 'decorative_graphic', name: 'Rectangle Shape' });
+    const r = new fabric.Rect({ left: 650, top: 180, width: 220, height: 110, rx: 0, ry: 0, strokeWidth:0, fill: '#74883D', assetType: 'decorative_graphic', name: 'Rectangle Shape' });
     canvaCanvas.add(r); canvaCanvas.setActiveObject(r); canvaCanvas.renderAll();
   });
   document.getElementById('shapeAddCircleBtn')?.addEventListener('click', () => {

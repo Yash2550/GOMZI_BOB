@@ -16,13 +16,15 @@ const server=http.createServer((req,res)=>{
   await p.goto('http://127.0.0.1:'+server.address().port+'/tests/vector_ops_browser.html');
   await p.waitForFunction(()=>window.ready||window.fixtureError);
   assert.equal(await p.evaluate(()=>window.fixtureError),undefined);
-  async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-pro-cmd='+name+']').click();}
-  await cmd('vec_union');
+  async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-menu=vector] [data-pro-cmd='+name+']').click();}
+  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V3 · Ready');
+  assert.equal(await p.locator('#drawerVector').isVisible(),true);
+  await p.locator('#drawerVector [data-pro-cmd=vec_union]').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===1&&canvaCanvas.getObjects()[0].type==='path');
   await p.evaluate(()=>{const shapes=seedShapes();canvaCanvas.discardActiveObject();canvaCanvas.setActiveObject(shapes[0]);});
-  await cmd('vec_contour');await p.locator('[name=d]').fill('20');await p.locator('#gomziVectorDialogApply').click();
+  await p.locator('#drawerVector [data-pro-cmd=vec_contour]').click();await p.locator('[name=d]').fill('20');await p.locator('#gomziVectorDialogApply').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===3);
-  await p.locator('#proPageAddBtn').click();await p.waitForFunction(()=>canvaCanvas.getObjects().length===0&&gomziProV2.getState().currentPageIdx===1);
+  await p.locator('#drawerVector [data-pro-cmd=add_page]').click();await p.waitForFunction(()=>canvaCanvas.getObjects().length===0&&gomziProV2.getState().currentPageIdx===1);
   await cmd('vec_star');await p.locator('[name=sides]').fill('7');await p.locator('#gomziVectorDialogApply').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===1&&canvaCanvas.getObjects()[0].points.length===14);
   await p.locator('[data-page-idx="0"]').click();await p.waitForFunction(()=>canvaCanvas.getObjects().length===3&&gomziProV2.getState().currentPageIdx===0);
@@ -30,6 +32,6 @@ const server=http.createServer((req,res)=>{
   assert.equal(pages.pages.length,2);assert.equal(pages.pages[1].json.objects[0].points.length,14);
   assert.deepEqual(errors,[]);
   if(process.env.GOMZI_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_SCREENSHOT,fullPage:true});
-  console.log('PASS: clicked production Vector menu, union, contour dialog, page switching and custom star in Chromium.');
+  console.log('PASS: clicked production Vector drawer and menu, union, contour dialog, page switching and custom star in Chromium.');
  }finally{if(b)await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

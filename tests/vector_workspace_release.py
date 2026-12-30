@@ -1,0 +1,49 @@
+"""Check the exact served template/asset contract; no Flask/browser required."""
+from html.parser import HTMLParser
+from pathlib import Path
+import json
+import re
+
+ROOT=Path(__file__).resolve().parents[1]
+class Markup(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.nodes=[]
+    def handle_starttag(self,tag,attrs):
+        self.nodes.append((tag,dict(attrs)))
+
+p=Markup()
+p.feed((ROOT/'templates/index.html').read_text())
+nodes=p.nodes
+def attrs(**expected):
+    return [a for _,a in nodes if all(a.get(k)==v for k,v in expected.items())]
+by_id={a['id']:a for _,a in nodes if 'id' in a}
+assert 'active' in by_id['drawerVector']['class'].split()
+assert 'active' not in by_id['drawerAiTools']['class'].split()
+assert len(attrs(**{'data-drawer':'vector'}))==1
+assert 'active' in attrs(**{'data-drawer':'vector'})[0]['class'].split()
+release=json.loads((ROOT/'static/studio-release.json').read_text())
+assert release['release']=='vector-3' and release['default_drawer']=='vector'
+for script in release['required_modules']:
+    assert (ROOT/'static/js'/script).is_file()
+    assert attrs(src='/static/js/'+script+'?v=vector-3'), script
+script=(ROOT/'static/js/studio_pro_v2.js').read_text()
+core=(ROOT/'static/js/studio_core.js').read_text()
+all_commands={a.get('data-pro-cmd') for _,a in nodes}
+vector_commands={c for c in all_commands if c and c.startswith('vec_')}
+assert len(vector_commands)==17
+buttons=[a for _,a in nodes if 'vector-action' in a.get('class','').split()]
+assert len(buttons)>=30
+for button in buttons:
+    cmd=button['data-pro-cmd']
+    if cmd.startswith('draw_'):
+        assert attrs(**{'data-pro-tool':cmd[5:]}), cmd
+    else:
+        assert re.search(r"case\s+['\"]"+re.escape(cmd)+r"['\"]",script),cmd
+for cmd in ('open_file','open_ai_drawer','open_photo_workspace','open_vector_drawer','new_doc'):
+    assert cmd in all_commands
+assert "switchStudioDrawer('vector')" in core
+assert "switchMainView('photo-studio')" in script
+assert "strokeWidth: 0," in script
+assert "Vector Studio V3" in script
+print(f"PASS: Vector default drawer, release manifest, module cache versions, {len(buttons)} visible wired tool controls, Photo/AI routes.")

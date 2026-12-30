@@ -1,0 +1,7 @@
+{
+  "workspace": "GOMZI Design Studio",
+  "release": "vector-3",
+  "required_modules": ["studio_vector.js", "studio_vector_ops.js", "studio_pro_v2.js"],
+  "default_drawer": "vector",
+  "photo_workspace": "photo-studio"
+}

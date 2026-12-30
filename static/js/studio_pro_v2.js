@@ -188,6 +188,9 @@
 
   function executeProCommand(cmd) {
     if(cmd.startsWith('vec_'))return runVectorCommand(cmd);
+    if(cmd.startsWith('draw_')){setActiveTool(cmd.slice(5));refreshVectorContext();return;}
+    if(cmd==='open_vector_drawer'){openRailDrawer('vector');return;}
+    if(cmd==='open_photo_workspace'){if(typeof switchMainView==='function')switchMainView('photo-studio');return;}
     const canvas = getCanvas();
     switch (cmd) {
       case 'new_doc':
@@ -857,6 +860,7 @@
     if(toolName!=='bezier'){anchors=[];anchorDrag=false;}
     if(toolName!=='crop'&&toolName!=='bezier')removeDraft();
     state.activeTool = toolName;
+    refreshVectorContext();
     document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
     });
@@ -1017,8 +1021,8 @@
           left: p.x,
           top: p.y,
           fill: state.activeFill || '#788D43',
-          stroke: state.activeStroke || '#142D19',
-          strokeWidth: 1,
+          stroke: null,
+          strokeWidth: 0,
           originX: 'left',
           originY: 'top',
         };
@@ -1449,11 +1453,26 @@
   }
   window.updateProStatusBar = refreshStatusBar;
 
+  function refreshVectorContext() {
+    const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
+    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio);
+    if(tag)tag.textContent='Vector Studio V3 · '+(ready?'Ready':'Engine unavailable');
+    if(!el)return;
+    if(!ready){el.textContent='Vector engine unavailable. Reload the updated project.';return;}
+    const objects=c.getActiveObjects().filter(o=>!isInternalOverlay(o)),count=objects.length;
+    const drawing=state.activeTool==='pick'?'Pick / select':state.activeTool;
+    const locked=objects.some(o=>o.locked||o.isLockedArtwork||o.isProtectedBrandLogo||o.lockMovementX||o.lockMovementY);
+    el.textContent=drawing+' · '+(count?count+' selected'+(locked?' · Unlock artwork to edit':''):'No selection')+
+      (state.activeTool==='bezier'?' · Enter to finish, Shift+Enter to close':state.activeTool==='shape'?' · Select a path or polygon':'');
+    document.querySelectorAll('#drawerVector [data-pro-cmd^="draw_"]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.proCmd.slice(5)===state.activeTool)));
+  }
+
   function refreshAllProUI() {
     syncPropertyBarFromSelection();
     renderInspectorTree();
     refreshStatusBar();
     renderPageNavTabs();
+    refreshVectorContext();
   }
 
   // --------------------------------------------------------------------------
