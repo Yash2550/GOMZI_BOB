@@ -162,13 +162,14 @@ function switchMainView(viewName) {
   if (isStudioView) {
     document.getElementById('viewDesignStudio')?.classList.add('active');
     if (viewName === 'studio') {
-      switchStudioDrawer('vector');
+      closeStudioDrawer();
+      switchVectorDock('objects');
     } else if (viewName === 'ai-generator') {
       switchStudioDrawer('aitools');
+      switchVectorDock('objects');
     } else if (viewName === '3d-studio') {
-      const p = document.getElementById('canvaLiveJarPanel');
-      if (p) p.classList.remove('collapsed');
-      document.getElementById('studio3dToggleBtn')?.classList.add('active');
+      closeStudioDrawer();
+      switchVectorDock('preview');
     }
     setTimeout(() => {
       fitCanvasToStage();
@@ -202,6 +203,28 @@ function switchMainView(viewName) {
 /* ============================================================================
    VERTICAL EDITING TOOL RAIL & CONTEXTUAL DRAWERS
    ============================================================================ */
+function closeStudioDrawer() {
+  document.getElementById('studioLeftPanel')?.classList.add('collapsed');
+  document.querySelectorAll('#studioToolRail [data-drawer]').forEach(b => {
+    b.classList.remove('active');b.setAttribute('aria-expanded','false');
+  });
+  setTimeout(fitCanvasToStage, 220);
+}
+function switchVectorDock(mode) {
+  const objects = document.getElementById('vectorObjectsDock');
+  const preview = document.getElementById('canvaLiveJarPanel');
+  if(!objects||!preview)return;
+  const isPreview=mode==='preview';
+  objects.hidden=isPreview;preview.hidden=!isPreview;
+  document.getElementById('vectorObjectsDockBtn')?.setAttribute('aria-selected',String(!isPreview));
+  document.getElementById('vectorPreviewDockBtn')?.setAttribute('aria-selected',String(isPreview));
+  const toggle=document.getElementById('studio3dToggleBtn');
+  toggle?.classList.toggle('active',isPreview);toggle?.setAttribute('aria-pressed',String(isPreview));
+  if(isPreview)requestAnimationFrame(()=>{
+    if(typeof resizeThreeViewport==='function')resizeThreeViewport();
+    if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
+  });
+}
 function switchStudioDrawer(drawerKey) {
   const leftCol = document.getElementById('studioLeftPanel');
   if (leftCol && leftCol.classList.contains('collapsed')) {
@@ -209,7 +232,8 @@ function switchStudioDrawer(drawerKey) {
   }
 
   document.querySelectorAll('.rail-btn').forEach(b => {
-    b.classList.toggle('active', b.getAttribute('data-drawer') === drawerKey);
+    const active=b.getAttribute('data-drawer')===drawerKey;
+    b.classList.toggle('active',active);b.setAttribute('aria-expanded',String(active));
   });
   document.querySelectorAll('.drawer-view').forEach(v => {
     v.classList.remove('active');
@@ -567,14 +591,18 @@ function initGomziStudio() {
 
   // Rail clicks
   document.querySelectorAll('.rail-btn[data-drawer]').forEach(btn => {
-    btn.addEventListener('click', () => switchStudioDrawer(btn.getAttribute('data-drawer')));
+    btn.addEventListener('click', () => {
+      const panel=document.getElementById('studioLeftPanel');
+      if(btn.classList.contains('active')&&!panel?.classList.contains('collapsed'))closeStudioDrawer();
+      else switchStudioDrawer(btn.getAttribute('data-drawer'));
+    });
   });
 
+  closeStudioDrawer();
   // Drawer collapse buttons
   document.querySelectorAll('.drawer-collapse-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.getElementById('studioLeftPanel')?.classList.toggle('collapsed');
-      setTimeout(fitCanvasToStage, 220);
+      closeStudioDrawer();
     });
   });
 
@@ -1172,11 +1200,10 @@ function initToolbarAndContextControls() {
   document.getElementById('bottomFullscreenBtn')?.addEventListener('click', toggleStudioFullscreen);
   document.getElementById('studio3dToggleBtn')?.addEventListener('click', () => {
     const p = document.getElementById('canvaLiveJarPanel');
-    if (!p) return;
-    p.classList.toggle('collapsed');
-    document.getElementById('studio3dToggleBtn')?.classList.toggle('active', !p.classList.contains('collapsed'));
-    setTimeout(() => { fitCanvasToStage(); if (typeof resizeThreeViewport === 'function') resizeThreeViewport(); }, 220);
+    if (p) switchVectorDock(p.hidden ? 'preview' : 'objects');
   });
+  document.getElementById('vectorObjectsDockBtn')?.addEventListener('click',()=>switchVectorDock('objects'));
+  document.getElementById('vectorPreviewDockBtn')?.addEventListener('click',()=>switchVectorDock('preview'));
   document.getElementById('canvaApplyBtn')?.addEventListener('click', saveCurrentProject);
   document.getElementById('topShareBtn')?.addEventListener('click', () => {
     if (!activeProjectId) {

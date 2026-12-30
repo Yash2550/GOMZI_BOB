@@ -29,7 +29,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-3" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-4" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -181,7 +181,7 @@
         </div>
 
         <div class="topbar-right">
-          <button type="button" class="pill-toggle-3d active" id="studio3dToggleBtn" title="Show/Hide 3D Preview Panel" data-studio-only="true">
+          <button type="button" class="pill-toggle-3d" id="studio3dToggleBtn" aria-pressed="false" title="Show/Hide 3D Preview Panel" data-studio-only="true">
             <i data-lucide="box" style="width:14px;height:14px;"></i>
             <span>3D Preview</span>
           </button>
@@ -541,7 +541,7 @@
             </div>
           </div>
         </div>
-        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag" role="status">Vector Studio V3 · Loading engine</span>
+        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag" role="status">Vector Studio V4 · Loading engine</span>
       </nav>
 
       <!-- ====================================================================
@@ -691,7 +691,7 @@
         <!-- ==================================================================
              VIEW 1: DESIGN STUDIO WORKSPACE (4 Columns inside Main Workspace)
              ================================================================== -->
-        <section class="app-view active" id="viewDesignStudio">
+        <section class="app-view active vector-workbench-v4" id="viewDesignStudio">
           <div class="studio-body">
 
             <!-- REGION 3: VERTICAL EDITING TOOL RAIL -->
@@ -724,7 +724,7 @@
             </nav>
 
             <!-- REGION 4: CONTEXTUAL AI & TOOLS PANEL -->
-            <aside class="studio-left-col" id="studioLeftPanel">
+            <aside class="studio-left-col collapsed" id="studioLeftPanel">
 
               <div class="drawer-view active" id="drawerVector">
                 <div class="drawer-header">
@@ -1323,6 +1323,59 @@ Total Fat: -- g</textarea>
             <!-- REGION 5: CENTRAL ARTWORK WORKSPACE -->
             <section class="studio-center-col" id="studioCenterCol">
 
+              <div id="vectorCommandRibbon" class="vector-ribbon" aria-label="Vector commands">
+                <div class="vector-ribbon-tabs" role="tablist" aria-label="Vector operation groups">
+                  <button type="button" role="tab" id="vectorRibbonTab-create" aria-controls="vectorRibbon-create" aria-selected="true" data-vector-ribbon-tab="create">Draw</button>
+                  <button type="button" role="tab" id="vectorRibbonTab-shape" aria-controls="vectorRibbon-shape" aria-selected="false" data-vector-ribbon-tab="shape">Shaping</button>
+                  <button type="button" role="tab" id="vectorRibbonTab-text" aria-controls="vectorRibbon-text" aria-selected="false" data-vector-ribbon-tab="text">Text & color</button>
+                  <button type="button" role="tab" id="vectorRibbonTab-arrange" aria-controls="vectorRibbon-arrange" aria-selected="false" data-vector-ribbon-tab="arrange">Arrange & print</button>
+                  <button type="button" class="vector-ribbon-action" data-pro-cmd="open_ai_drawer"><i data-lucide="sparkles"></i>AI artwork</button>
+                  <button type="button" class="vector-ribbon-action" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>Photo Studio</button>
+                </div>
+                <div class="vector-ribbon-panel" id="vectorRibbon-create" role="tabpanel" aria-labelledby="vectorRibbonTab-create">
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="open_file" title="Open"><i data-lucide="folder-open"></i><span>Open</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="new_doc" title="New"><i data-lucide="file-plus"></i><span>New</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_rect" title="Rectangle"><i data-lucide="square"></i><span>Rectangle</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_ellipse" title="Ellipse"><i data-lucide="circle"></i><span>Ellipse</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_polygon" title="Polygon"><i data-lucide="pentagon"></i><span>Polygon</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_star" title="Star"><i data-lucide="star"></i><span>Star</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_bezier" title="Bézier"><i data-lucide="spline"></i><span>Bézier</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_pen" title="Freehand"><i data-lucide="pencil"></i><span>Freehand</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_shape" title="Nodes"><i data-lucide="waypoints"></i><span>Nodes</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_crop" title="Crop"><i data-lucide="crop"></i><span>Crop</span></button>
+                </div>
+                <div class="vector-ribbon-panel" id="vectorRibbon-shape" role="tabpanel" aria-labelledby="vectorRibbonTab-shape" hidden>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_union" title="Weld"><i data-lucide="combine"></i><span>Weld</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_difference" title="Trim"><i data-lucide="scissors"></i><span>Trim</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_intersection" title="Intersect"><i data-lucide="square-dashed"></i><span>Intersect</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_xor" title="Exclude"><i data-lucide="layers"></i><span>Exclude</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_regionfill" title="Region Fill"><i data-lucide="paint-bucket"></i><span>Region Fill</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_contour" title="Contour"><i data-lucide="layers"></i><span>Contour</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_blend" title="Blend"><i data-lucide="blend"></i><span>Blend</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_clip" title="Clip"><i data-lucide="frame"></i><span>Clip</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_release" title="Release"><i data-lucide="ungroup"></i><span>Release</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_envelope" title="Envelope"><i data-lucide="move-horizontal"></i><span>Envelope</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_extrude" title="Extrude"><i data-lucide="box"></i><span>Extrude</span></button>
+                </div>
+                <div class="vector-ribbon-panel" id="vectorRibbon-text" role="tabpanel" aria-labelledby="vectorRibbonTab-text" hidden>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_text" title="Text"><i data-lucide="type"></i><span>Text</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_para_text" title="Paragraph"><i data-lucide="align-left"></i><span>Paragraph</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_textpath" title="Text on Path"><i data-lucide="spline"></i><span>Text on Path</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_fill" title="Fill"><i data-lucide="paint-bucket"></i><span>Fill</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_gradient" title="Gradient"><i data-lucide="palette"></i><span>Gradient</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_eyedropper" title="Sample Color"><i data-lucide="pipette"></i><span>Sample Color</span></button>
+                </div>
+                <div class="vector-ribbon-panel" id="vectorRibbon-arrange" role="tabpanel" aria-labelledby="vectorRibbonTab-arrange" hidden>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="group" title="Group"><i data-lucide="group"></i><span>Group</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="ungroup" title="Ungroup"><i data-lucide="ungroup"></i><span>Ungroup</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_distx" title="Distribute X"><i data-lucide="align-horizontal-distribute-center"></i><span>Distribute X</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_disty" title="Distribute Y"><i data-lucide="align-vertical-distribute-center"></i><span>Distribute Y</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="bring_front" title="Bring Forward"><i data-lucide="arrow-up-to-line"></i><span>Bring Forward</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="send_back" title="Send Back"><i data-lucide="arrow-down-to-line"></i><span>Send Back</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="add_page" title="Add Page"><i data-lucide="file-plus"></i><span>Add Page</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_preflight" title="Preflight"><i data-lucide="file-check"></i><span>Preflight</span></button>
+                </div>
+              </div>
               <!-- Document Tab Strip -->
               <div class="pro-doc-tabs" id="proDocTabs">
                 <div class="pro-doc-tab active" id="proActiveDocTab">
@@ -1638,7 +1691,13 @@ Total Fat: -- g</textarea>
             <div class="pro-color-rail" id="proVerticalPalette" title="Click = Fill | Shift+Click = Outline"></div>
 
             <!-- REGION 6: RIGHT EDIT SELECTED TEXT + INSPECTOR + 3D PACKAGING PREVIEW PANEL -->
-            <aside class="studio-right-col" id="canvaLiveJarPanel">
+            <aside class="studio-right-col" id="vectorInspectorDock" aria-label="Design inspector and preview">
+              <div class="vector-dock-tabs" role="tablist" aria-label="Inspector view">
+                <button type="button" id="vectorObjectsDockBtn" role="tab" aria-selected="true" aria-controls="vectorObjectsDock"><i data-lucide="layers"></i>Inspector</button>
+                <button type="button" id="vectorPreviewDockBtn" role="tab" aria-selected="false" aria-controls="canvaLiveJarPanel"><i data-lucide="box"></i>3D preview</button>
+              </div>
+              <section id="vectorObjectsDock" class="vector-objects-dock" role="tabpanel" aria-labelledby="vectorObjectsDockBtn">
+                <div class="vector-inspector-heading"><strong>Document objects</strong><span id="vectorDockSelection">No selection</span></div>
               <!-- Objects | Layers | Pages Inspector -->
               <div class="pro-inspector-box" id="proInspectorBox">
                 <div class="pro-inspector-header">
@@ -1722,6 +1781,8 @@ Total Fat: -- g</textarea>
                     style="flex:1;justify-content:center;padding:6px;font-size:11.5px;">Cancel</button>
                 </div>
               </div>
+              </section>
+              <section id="canvaLiveJarPanel" class="vector-preview-dock" role="tabpanel" aria-labelledby="vectorPreviewDockBtn" hidden>
               <div class="preview-panel-header">
                 <div class="preview-panel-title">
                   <i data-lucide="box"></i>
@@ -2096,6 +2157,7 @@ Total Fat: -- g</textarea>
                   <span>Export 3D Mockup (PNG / 4K)</span>
                 </button>
               </div>
+              </section>
             </aside>
           </div>
         </section>
@@ -2972,18 +3034,18 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-3"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-3"></script>
-  <script src="/static/js/studio_core.js?v=vector-3"></script>
+  <script src="/static/js/studio_vector.js?v=vector-4"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-4"></script>
+  <script src="/static/js/studio_core.js?v=vector-4"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-3"></script>
-  <script src="/static/js/studio_modules.js?v=vector-3"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-3"></script>
+  <script src="/static/js/studio_ai.js?v=vector-4"></script>
+  <script src="/static/js/studio_modules.js?v=vector-4"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-4"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
@@ -3017,7 +3079,7 @@ Total Fat: -- g</textarea>
       } catch (err) {
         console.error('Studio initialization failed', err);
         const status = document.getElementById('proEngineModeTag');
-        if (status) status.textContent = 'Vector Studio V3 · Initialization failed';
+        if (status) status.textContent = 'Vector Studio V4 · Initialization failed';
         const panelStatus = document.getElementById('vectorSelectionStatus');
         if (panelStatus) panelStatus.textContent = 'Editor could not initialize. Reload and check the browser console.';
       }

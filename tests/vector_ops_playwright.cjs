@@ -17,9 +17,11 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>window.ready||window.fixtureError);
   assert.equal(await p.evaluate(()=>window.fixtureError),undefined);
   async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-menu=vector] [data-pro-cmd='+name+']').click();}
-  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V3 · Ready');
+  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V4 · Ready');
   assert.equal(await p.locator('#drawerVector').isVisible(),true);
-  await p.locator('#drawerVector [data-pro-cmd=vec_union]').click();
+  await p.locator('#vectorRibbonTab-shape').click();
+  assert.equal(await p.locator('#vectorRibbon-shape').isVisible(),true);
+  await p.locator('#vectorRibbon-shape [data-pro-cmd=vec_union]').click();
   await p.waitForFunction(()=>canvaCanvas.getObjects().length===1&&canvaCanvas.getObjects()[0].type==='path');
   await p.evaluate(()=>{const shapes=seedShapes();canvaCanvas.discardActiveObject();canvaCanvas.setActiveObject(shapes[0]);});
   await p.locator('#drawerVector [data-pro-cmd=vec_contour]').click();await p.locator('[name=d]').fill('20');await p.locator('#gomziVectorDialogApply').click();

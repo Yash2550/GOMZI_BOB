@@ -433,7 +433,8 @@
     const leftPanel = document.getElementById('studioLeftPanel');
     if (leftPanel) leftPanel.classList.remove('collapsed');
     const railBtn = document.querySelector(`#studioToolRail .rail-btn[data-drawer="${drawerName}"]`);
-    if (railBtn) railBtn.click();
+    if (typeof switchStudioDrawer==='function')switchStudioDrawer(drawerName);
+    else if (railBtn) railBtn.click();
   }
 
   // --------------------------------------------------------------------------
@@ -1453,10 +1454,34 @@
   }
   window.updateProStatusBar = refreshStatusBar;
 
+  function bindVectorRibbon() {
+    const tabs=Array.from(document.querySelectorAll('[data-vector-ribbon-tab]'));
+    function select(tab) {
+      for(const btn of tabs){
+        const active=btn===tab;
+        btn.setAttribute('aria-selected',String(active));btn.tabIndex=active?0:-1;
+        const panel=document.getElementById(btn.getAttribute('aria-controls'));
+        if(panel)panel.hidden=!active;
+      }
+    }
+    tabs.forEach((tab,i)=>{
+      tab.addEventListener('click',()=>select(tab));
+      tab.addEventListener('keydown',e=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+        e.preventDefault();
+        const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;
+        select(tabs[next]);tabs[next].focus();
+      });
+    });
+    if(tabs.length)select(tabs[0]);
+  }
+
   function refreshVectorContext() {
     const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
     const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio);
-    if(tag)tag.textContent='Vector Studio V3 · '+(ready?'Ready':'Engine unavailable');
+    if(tag)tag.textContent='Vector Studio V4 · '+(ready?'Ready':'Engine unavailable');
+    const dock=document.getElementById('vectorDockSelection');
+    if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
     if(!el)return;
     if(!ready){el.textContent='Vector engine unavailable. Reload the updated project.';return;}
     const objects=c.getActiveObjects().filter(o=>!isInternalOverlay(o)),count=objects.length;
@@ -1464,7 +1489,7 @@
     const locked=objects.some(o=>o.locked||o.isLockedArtwork||o.isProtectedBrandLogo||o.lockMovementX||o.lockMovementY);
     el.textContent=drawing+' · '+(count?count+' selected'+(locked?' · Unlock artwork to edit':''):'No selection')+
       (state.activeTool==='bezier'?' · Enter to finish, Shift+Enter to close':state.activeTool==='shape'?' · Select a path or polygon':'');
-    document.querySelectorAll('#drawerVector [data-pro-cmd^="draw_"]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.proCmd.slice(5)===state.activeTool)));
+    document.querySelectorAll('#drawerVector [data-pro-cmd^="draw_"], #vectorCommandRibbon [data-pro-cmd^="draw_"]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.proCmd.slice(5)===state.activeTool)));
   }
 
   function refreshAllProUI() {
@@ -1549,6 +1574,7 @@
     if (state.initialized) return;
     state.initialized = true;
     initMenuBar();
+    bindVectorRibbon();
     renderPageNavTabs();
     bindPropertyBarInputs();
     renderColorPalettes();

@@ -1924,3 +1924,45 @@ input[type=range] {
 .vector-action:disabled { cursor:not-allowed; opacity:.55; }
 .vector-workspace-button { display:inline-flex; align-items:center; padding:0 9px; gap:5px; min-width:94px; width:auto; background:#e7f2c9; border:1px solid #c8da9b; border-radius:5px; }
 .vector-workspace-button span { font-size:11px; font-weight:600; white-space:nowrap; }
+
+/* Vector Studio V4: canvas-first workbench, functional command ribbon and independent preview dock. */
+.vector-workbench-v4 .studio-body { background:#e8ebe6; }
+.vector-workbench-v4 .pro-toolbox { order:-2; width:44px; flex-shrink:0; background:#fbfcf9; padding:7px 4px; border-right:1px solid #d6ddd0; }
+.vector-workbench-v4 .tool-rail { order:-1; width:48px; padding:6px 3px; background:#f4f6ef; }
+.vector-workbench-v4 .rail-btn { width:42px; font-size:9px; line-height:1.2; padding:7px 2px; }
+.vector-workbench-v4 .rail-btn svg { width:17px; height:17px; }
+.vector-workbench-v4 .studio-left-col:not(.collapsed) { width:258px; }
+.vector-workbench-v4 .studio-left-col.collapsed { width:0; }
+.vector-workbench-v4 .studio-right-col { width:282px; overflow:hidden; background:#fff; }
+.vector-workbench-v4 .studio-center-col { background:#dfe3dc; }
+.vector-workbench-v4 .workspace-rulers-grid { min-height:0; }
+.vector-workbench-v4 .canvas-stage-wrapper { background:#e3e7df; }
+.vector-ribbon { background:#fcfdfb; border-bottom:1px solid #d5dfce; flex-shrink:0; }
+.vector-ribbon-tabs { display:flex; align-items:center; gap:3px; padding:4px 8px 0; overflow-x:auto; }
+.vector-ribbon-tabs button { display:flex; align-items:center; gap:5px; padding:7px 10px; white-space:nowrap; color:#414b3c; border:0; border-bottom:2px solid transparent; background:transparent; font-size:12px; font-weight:600; cursor:pointer; }
+.vector-ribbon-tabs button[aria-selected=true] { color:#314d13; border-bottom-color:#9bc028; background:#f1f5e9; }
+.vector-ribbon-tabs button:hover { background:#f0f4ea; }
+.vector-ribbon-action svg { width:14px; height:14px; }
+.vector-ribbon-panel { display:flex; align-items:stretch; gap:4px; padding:5px 8px; overflow-x:auto; min-height:62px; border-top:1px solid #e7ebe2; }
+.vector-ribbon-panel[hidden],.vector-preview-dock[hidden],.vector-objects-dock[hidden] { display:none!important; }
+.vector-ribbon-tool { background:#fff; border:1px solid #e0e5d9; border-radius:6px; min-width:68px; padding:6px 7px; display:flex; flex:0 0 auto; flex-direction:column; gap:4px; align-items:center; justify-content:center; color:#30382a; font-size:10px; cursor:pointer; }
+.vector-ribbon-tool:hover,.vector-ribbon-tool:focus-visible { background:#eaf4d5; border-color:#9bc028; }
+.vector-ribbon-tool svg { width:19px; height:19px; color:#526843; }
+.vector-ribbon-tool span { white-space:nowrap; }
+.vector-dock-tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:8px; border-bottom:1px solid #dce2d6; background:#f5f7f1; flex-shrink:0; }
+.vector-dock-tabs button { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:600; color:#4c5848; border:1px solid transparent; border-radius:6px; padding:8px 4px; background:transparent; cursor:pointer; }
+.vector-dock-tabs button[aria-selected=true] { background:#e7f2c9; border-color:#c8da9b; color:#182410; }
+.vector-dock-tabs svg { width:15px; height:15px; }
+.vector-objects-dock,.vector-preview-dock { display:flex; flex:1; min-height:0; flex-direction:column; overflow-y:auto; }
+.vector-inspector-heading { padding:13px 11px; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; border-bottom:1px solid #e6eae1; }
+.vector-inspector-heading span { font-size:10px; color:#677362; }
+.vector-objects-dock .pro-inspector-box:not(.collapsed) { flex:1; max-height:none; min-height:160px; resize:none; }
+.vector-objects-dock .pro-insp-tree { flex:1; max-height:none; min-height:0; overflow-y:auto; }
+.vector-workbench-v4 .pro-color-rail { display:none; } /* Bottom palette remains available. */
+.vector-workbench-v4 .pro-status-bar { overflow-x:auto; white-space:nowrap; }
+@media(max-width:1420px) {
+  .vector-workbench-v4 .studio-right-col { width:246px; }
+  .vector-workbench-v4 .studio-left-col:not(.collapsed) { width:224px; }
+}
+
+.vector-ribbon-tool[aria-pressed=true] { background:#e7f2c9; border-color:#9bc028; color:#182410; }

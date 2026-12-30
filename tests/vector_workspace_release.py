@@ -21,12 +21,14 @@ by_id={a['id']:a for _,a in nodes if 'id' in a}
 assert 'active' in by_id['drawerVector']['class'].split()
 assert 'active' not in by_id['drawerAiTools']['class'].split()
 assert len(attrs(**{'data-drawer':'vector'}))==1
-assert 'active' in attrs(**{'data-drawer':'vector'})[0]['class'].split()
+assert 'collapsed' in by_id['studioLeftPanel']['class'].split()
+assert 'hidden' in by_id['canvaLiveJarPanel']
+assert 'hidden' not in by_id['vectorObjectsDock']
 release=json.loads((ROOT/'static/studio-release.json').read_text())
-assert release['release']=='vector-3' and release['default_drawer']=='vector'
+assert release['release']=='vector-4' and release['default_drawer']=='collapsed'
 for script in release['required_modules']:
     assert (ROOT/'static/js'/script).is_file()
-    assert attrs(src='/static/js/'+script+'?v=vector-3'), script
+    assert attrs(src='/static/js/'+script+'?v=vector-4'), script
 script=(ROOT/'static/js/studio_pro_v2.js').read_text()
 core=(ROOT/'static/js/studio_core.js').read_text()
 all_commands={a.get('data-pro-cmd') for _,a in nodes}
@@ -42,8 +44,24 @@ for button in buttons:
         assert re.search(r"case\s+['\"]"+re.escape(cmd)+r"['\"]",script),cmd
 for cmd in ('open_file','open_ai_drawer','open_photo_workspace','open_vector_drawer','new_doc'):
     assert cmd in all_commands
-assert "switchStudioDrawer('vector')" in core
+assert 'closeStudioDrawer()' in core and "switchVectorDock('objects')" in core
 assert "switchMainView('photo-studio')" in script
 assert "strokeWidth: 0," in script
-assert "Vector Studio V3" in script
+assert "Vector Studio V4" in script
+ribbon_tabs=attrs(role='tab')
+for key in ('create','shape','text','arrange'):
+    tab=by_id['vectorRibbonTab-'+key];panel=by_id['vectorRibbon-'+key]
+    assert tab['aria-controls']==panel['id']
+    assert ('hidden' in panel)==(key!='create')
+ribbon=[a for _,a in nodes if 'vector-ribbon-tool' in a.get('class','').split()]
+assert len(ribbon)>=30
+for button in ribbon:
+    cmd=button['data-pro-cmd']
+    if cmd.startswith('draw_'):
+        assert attrs(**{'data-pro-tool':cmd[5:]}),cmd
+    else:
+        assert re.search(r"case\s+['\"]"+re.escape(cmd)+r"['\"]",script),cmd
+assert 'bindVectorRibbon();' in script
+assert 'switchVectorDock(p.hidden' in core
+print(f"PASS: canvas-first layout, {len(ribbon)} ribbon commands, independent 3D dock. ")
 print(f"PASS: Vector default drawer, release manifest, module cache versions, {len(buttons)} visible wired tool controls, Photo/AI routes.")

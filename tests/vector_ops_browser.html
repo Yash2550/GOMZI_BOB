@@ -36,6 +36,7 @@ window.seedShapes=()=>{
  const bar=document.createElement('nav');bar.id='proMenuBar';bar.className='pro-menubar';bar.append(document.importNode(html.querySelector('[data-menu="vector"]'),true));document.getElementById('controls').append(bar);
  document.body.append(document.importNode(html.getElementById('gomziVectorDialog'),true));
  document.getElementById('fixtureDrawer').append(document.importNode(html.getElementById('drawerVector'),true));
+ document.getElementById('controls').after(document.importNode(html.getElementById('vectorCommandRibbon'),true));
  document.getElementById('controls').append(document.importNode(html.getElementById('proEngineModeTag'),true));
  for(const id of ['proPageAddBtn','proPageDupBtn','proPageDelBtn']){
   const button=document.importNode(html.getElementById(id),true);document.getElementById('controls').append(button);
