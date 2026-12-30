@@ -4748,6 +4748,7 @@ async function openSourcePdfDesign(file, relevant) {
   const requestPage=async(pageIndex)=>{
     const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');form.append('vectors','1');form.append('page_index',String(pageIndex));
     const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
+    if(res.status===404)throw Error('PDF backend route is missing. Stop the old server and run Start-Vector-Studio.cmd from the updated project folder (port 5050)');
     if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
     return res;
   };

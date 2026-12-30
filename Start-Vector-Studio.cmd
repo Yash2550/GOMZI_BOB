@@ -1,9 +1,9 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-echo GOMZI Design Studio - Graphite V7.3
+echo GOMZI Design Studio - Graphite V7.3.1
 if not exist "static\studio-release.json" goto wrong_version
-findstr /C:"vector-7.3" "static\studio-release.json" >nul || goto wrong_version
+findstr /C:"vector-7.3.1" "static\studio-release.json" >nul || goto wrong_version
 findstr /C:"vectorCommandRibbon" "templates\index.html" >nul || goto wrong_version
 if not exist "static\js\studio_vector_workspace.js" goto wrong_version
 if not exist "static\js\studio_vector_ops.js" goto wrong_version
@@ -19,7 +19,7 @@ echo Project folder: "%CD%"
 echo Python: "%PYTHON_EXE%"
 "%PYTHON_EXE%" verify_studio_release.py
 if errorlevel 1 (
-    echo [ERROR] Mixed or incomplete Studio assets. Preserve local changes and update the recovery branch before launching.
+    echo [ERROR] Mixed or incomplete Studio frontend/backend files. Preserve local changes and update the recovery branch before launching.
     popd
     exit /b 1
 )

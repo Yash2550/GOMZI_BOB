@@ -1,6 +1,6 @@
 {
   "workspace": "GOMZI Design Studio",
-  "release": "vector-7.3",
+  "release": "vector-7.3.1",
   "required_modules": [
     "studio_vector.js",
     "studio_core.js",
@@ -17,9 +17,9 @@
   "default_port": 5050,
   "default_ocr_overlay": false,
   "asset_sha256": {
-    "templates/index.html": "e88590339f887d4ec9456db748554471a53486721f3469dabf9d1c6263b94431",
+    "templates/index.html": "28e8213009f0f98b072ba43329c68c7bcf7edfd86041c0ac079db48ae3ed6706",
     "templates/photo_studio.html": "7db612033febf61c8efe0139e0de0a5b678c084d824a97e8b03bda55f697d158",
-    "static/photo_editor.html": "452ca9d3162a508aa1a1bdac08c2626d6a0c0a88f898b3aa4110cd01cb91d368",
+    "static/photo_editor.html": "fe81c4432b9708aaec10b3e38f227dcd4427d6f113810e200337b8f0171207f5",
     "static/css/gomzi_studio.css": "757af0153882ce270858a942f290540f8529900661f686dd2129201879b23315",
     "static/css/photo_studio.css": "64d330cf8abf6df149fe617d0abaca61035e56269300e77afaeabada05b6a1c5",
     "static/js/photo_studio.js": "2680141ca1120df69c077dd18872c9b8f7a619ca5d600d25520835ffbab9beba",
@@ -27,11 +27,16 @@
     "static/js/vendor/fabric-5.3.0.min.js": "723f5a429fe3ce7d6db07c6c7870944a203c3686bcfd902e4a1820cf522307f5",
     "static/js/vendor/ag-psd-34.2.9.min.js": "ac3be269294a6f7a24a2b4bc4ed7c6d1e048c9792c696637c95eba3c0360320f",
     "static/js/studio_vector.js": "313b6a1f1d0ccacc4b89d1424076c0a732d6fef6d1d0c55071315bdba3b1f393",
-    "static/js/studio_core.js": "2d1fc1156f37b2298f09921d667620a3f766df1c7f9365af85f8cddb16cb660f",
+    "static/js/studio_core.js": "742624888aeb9f65832a8cee03a33ff3cfd593adce134617e7cbe152b4b2d80d",
     "static/js/studio_vector_ops.js": "c3ba1a8cedab59646b934a5bade14f77eb86791d6e99ca32b5256e9c9d237420",
     "static/js/studio_vector_workspace.js": "1aa626f828f42eb524682dcfb5be8094f042b36c2cb270f89e0b7109a86489ee",
     "static/js/studio_ai.js": "febac9ab5c3392117c676bd47fe58c060e994b944afba210b1e2ac36da8f9ec1",
     "static/js/studio_pro_v2.js": "5edd332af9981d40e6e3f67b14a9a49c31737af30ada4b4a86d9c326c9dbcc6a",
     "static/js/studio_modules.js": "333625960545e6af774ec67163bc69d95e00a488fd9b7c7975db3cc169300aeb"
+  },
+  "backend_sha256": {
+    "app.py": "a41a77baf73ab665c4c8bdd97c27c2849a59858dbbeba74ff333c17627094285",
+    "services/photo_document_preview.py": "de17a2a89ac4163426a81b82221c9aa52c77191cf2c5f031f67f1dd034cfbe8a",
+    "services/photo_editable_document.py": "51f68fd309ca931b61d03ebdb2efb0591ad11e18e45b7a025c74fb6fff06555d"
   }
 }

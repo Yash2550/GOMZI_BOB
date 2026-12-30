@@ -806,6 +806,7 @@ async function openBlob(b,name,place,requestId,dpiRequested=300){if(busyN){say({
       const form=new FormData();form.append('file',b,name);form.append('dpi',String([150,300,450,600].includes(dpiRequested)?dpiRequested:300));form.append('editable','1');
       const token=EMB?window.parent.document.querySelector('meta[name="csrf-token"]')?.content:null;
       busy('2 / 4 · Extracting source and rendering…');const response=await fetch('/api/photo-studio/render-document',{method:'POST',body:form,headers:token?{'X-CSRFToken':token}:{}});
+      if(response.status===404)throw Error('Document backend route is missing. Restart the updated project using Start-Vector-Studio.cmd on port 5050.');
       if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'Document preview failed.')}
       if((response.headers.get('content-type')||'').includes('application/json')){
         busy('3 / 4 · Preparing editable layers and fonts…');d=await hydratePhotoPdf(await response.json(),name);
