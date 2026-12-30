@@ -839,7 +839,7 @@ function _getActiveCleanLabelUrl(scale = 1) {
     return window._externalLabelDataUrl;
   }
   if (typeof getCleanCanvasDataURL === 'function') {
-    const u = getCleanCanvasDataURL(scale);
+    const u = getCleanCanvasDataURL(scale,{preview:true});
     if (u) return u;
   }
   const c = _getActiveLabelCanvas();
@@ -1773,7 +1773,13 @@ function buildSurfaceTextureMap(img, catId, preset) {
 
 let _threeTexRequestSeq = 0;
 
+// Bound only the disposable 3D-preview texture, never artwork or export.
+function boundedThreePreviewScale(w,h,targetEdge){
+  return Math.min(4,targetEdge/Math.max(w,h),Math.sqrt(8000000/(w*h)));
+}
 function updateThreeLabelTextureFromCanvas(immediate = false) {
+  const dock=document.getElementById('canvaLiveJarPanel');
+  if(dock&&(dock.hidden||!dock.getClientRects().length)){clearTimeout(_syncTexTimer);return;}
   const activeCanvas = _getActiveLabelCanvas();
   if (!isLiveSyncEnabled || (!activeCanvas && !window._externalLabelDataUrl && !window._externalLabelSvgUrl && !window._threeExplicitArtworkSource?.url) || !threeLabelMeshes.length) return;
   if (activeCanvas?.getActiveObject?.()?.isEditing) return;
@@ -1785,7 +1791,7 @@ function updateThreeLabelTextureFromCanvas(immediate = false) {
   const targetEdge = _getTargetTextureLongEdge();
   const logW = activeCanvas?._logicalWidth || 1536;
   const logH = activeCanvas?._logicalHeight || 512;
-  const dynScale = Math.min(4, Math.max(2, Math.round(targetEdge / Math.max(logW, logH))));
+  const dynScale = boundedThreePreviewScale(logW,logH,targetEdge);
   let cleanUrl = (!activeCanvas && window._externalLabelSvgUrl)
     ? window._externalLabelSvgUrl
     : _getActiveCleanLabelUrl(dynScale);

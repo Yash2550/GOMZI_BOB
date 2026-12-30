@@ -11,7 +11,8 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,headless:true,args:['--no-sandbox']});
   const p=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];
   p.on('pageerror',e=>errors.push(e.message));
-  p.on('dialog',d=>d.type()==='prompt'?d.accept('EDITED PDF TEXT'):d.accept());
+  let skipPdfVectors=false;
+  p.on('dialog',d=>d.type()==='prompt'?d.accept('EDITED PDF TEXT'):skipPdfVectors&&d.message().startsWith('Also check editable PDF graphic vectors?')?d.dismiss():d.accept());
   const tile=require('@napi-rs/canvas').createCanvas(180,60),ctx=tile.getContext('2d');
   ctx.fillStyle='#e9f0d4';ctx.fillRect(0,0,180,60);ctx.fillStyle='#32451c';ctx.fillRect(10,10,160,40);
   const png=tile.toDataURL('image/png');let traceCalls=0,reconstructionCalls=0,pdfVectorMode="";
@@ -24,6 +25,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
     if(f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile())return route.fulfill({path:f});
    }
    if(u.pathname==='/api/photo-studio/render-document'){
+    if(skipPdfVectors)assert.match(route.request().postData(),/name="vectors"\r\n\r\n0/);
     const bg=require('@napi-rs/canvas').createCanvas(600,200),bc=bg.getContext('2d');bc.fillStyle='#f3e6ce';bc.fillRect(0,0,600,200);
     const ink=require('@napi-rs/canvas').createCanvas(50,18),ic=ink.getContext('2d');ic.fillStyle='#663311';ic.fillRect(0,0,50,18);
     return route.fulfill({json:{vector_svg:pdfVectorMode?'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="'+(pdfVectorMode==="match"?"#f3e6ce":"#ff0000")+'"/></svg>':undefined,width:600,height:200,dpi:300,width_mm:50.8,height_mm:16.933333,layers:[{x:20,y:30,png:ink.toDataURL('image/png'),text:{str:'Original PDF text',x:20,y:30,size:18,font:'Arial',color:'#663311'}}],background:bg.toDataURL('image/png')}});
@@ -51,6 +53,11 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   assert.equal(await p.locator('body').getAttribute('data-studio-theme'),'dark');
   assert.equal(await p.locator('#vectorCommandRibbon').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(44, 47, 53)');
   assert.ok(await p.locator('#vectorCommandRibbon svg').count()>20);
+  assert.equal(await p.evaluate(()=>Math.ceil(4338*boundedThreePreviewScale(4338,1492,4096))),4096);
+  assert.ok(await p.evaluate(()=>{const m=boundedThreePreviewScale(8190,1950,8192);return 8190*1950*m*m<=8000001}));
+  const preview=await p.evaluate(()=>{const w=canvaCanvas.width,h=canvaCanvas.height,v=canvaCanvas.viewportTransform.slice();const src=getCleanCanvasDataURL(.25,{preview:true});return {src:src.slice(0,22),same:w===canvaCanvas.width&&h===canvaCanvas.height&&v.every((x,i)=>x===canvaCanvas.viewportTransform[i])};});
+  assert.deepEqual(preview,{src:'data:image/png;base64,',same:true});
+
   const color=await p.evaluate(()=>canvaCanvas.backgroundColor);
   await p.locator('#studioThemeToggle').click();
   assert.equal(await p.locator('body').getAttribute('data-studio-theme'),'light');
@@ -116,6 +123,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   const bad=await p.evaluate(async src=>{const a=await GomziVectorStudio.stageSvg(src,'damaged.svg');a.objects[0].set('fill','#ff0000');return (await GomziVectorStudio.compareAppearance(a)).passed;},svg);
   assert.equal(bad,false);
   // Source-backed PDF should not invoke destructive OCR reconstruction.
+  skipPdfVectors=true;
   await p.locator('#inputUploadFullLabel').setInputFiles({name:'source.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 fixture')});
   await p.waitForFunction(()=>canvaCanvas._vectorSource?.kind==='PDF original appearance');
   assert.equal(await p.evaluate(()=>canvaCanvas.getObjects().length),2);
@@ -128,6 +136,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[0].isLockedArtwork),true);
   await p.locator('#proInspSearchInput').fill('');
   if(process.env.GOMZI_PDF_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_PDF_SCREENSHOT});
+  skipPdfVectors=false;
   pdfVectorMode='match';
   await p.locator('#inputUploadFullLabel').setInputFiles({name:'vector.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 fixture')});
   await p.locator('#pdfVectorChoice').waitFor({state:'visible'});

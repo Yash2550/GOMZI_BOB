@@ -20,6 +20,8 @@ from services.photo_document_preview import MAX_BYTES, MAX_PIXELS, MAX_SIDE
 
 MAX_LAYERS = 140
 MAX_RESPONSE_BYTES = 48 * 1024 * 1024
+# Bound temporary NumPy work, not document dimensions or layer counts.
+WORK_PIXELS = 128 * 1024
 
 
 def _png(a):
@@ -54,7 +56,7 @@ def hydrate_pdf(data, dpi=300, *, page_index=0, include_vectors=False):
         W,H = original.width,original.height
         if W*H > MAX_PIXELS or max(W,H)>MAX_SIDE:
             raise ValueError("Document exceeds pixel budget.")
-        a = np.frombuffer(original.samples, np.uint8).reshape(H,W,3)
+        a = np.frombuffer(original.samples_mv, np.uint8).reshape(H,W,3)
         spans = []
         all_spans = page.get_texttrace()
         if len(all_spans)>3000:
@@ -121,8 +123,11 @@ def hydrate_pdf(data, dpi=300, *, page_index=0, include_vectors=False):
         clean = page.get_pixmap(matrix=mat,alpha=False)
         if (clean.width,clean.height)!=(W,H):
             raise ValueError("Source and clean render dimensions differ.")
-        b=np.frombuffer(clean.samples,np.uint8).reshape(H,W,3)
-        changed=np.any(a!=b,axis=2)
+        b=np.frombuffer(clean.samples_mv,np.uint8).reshape(H,W,3)
+        changed=np.empty((H,W),dtype=bool)
+        rows=max(1,WORK_PIXELS//W)
+        for y in range(0,H,rows):
+            changed[y:y+rows]=np.any(a[y:y+rows]!=b[y:y+rows],axis=2)
         claimed=np.zeros((H,W),dtype=bool)
         background=a.copy()
         layers=[]
@@ -136,30 +141,47 @@ def hydrate_pdf(data, dpi=300, *, page_index=0, include_vectors=False):
             if not local.any(): continue
             # Avoid attributing a neighbouring differently coloured text line
             # to this span merely because its font-metric rectangle overlaps.
-            orig=a[y0:y1,x0:x1].astype(np.float32)
-            under=b[y0:y1,x0:x1].astype(np.float32)
             ink=np.array([int(s["color"][i:i+2],16) for i in (1,3,5)],dtype=np.float32)
-            v=ink-under
-            delta=orig-under
-            alpha=np.sum(delta*v,axis=2)/np.maximum(np.sum(v*v,axis=2),1)
-            err=np.max(np.abs(delta-alpha[:,:,None]*v),axis=2)
-            local &= (alpha>=0)&(alpha<=1.04)&(err<=6)
+            rows=max(1,WORK_PIXELS//(x1-x0))
+            for y in range(y0,y1,rows):
+                end=min(y+rows,y1)
+                band=local[y-y0:end-y0]
+                if not band.any(): continue
+                orig=a[y:end,x0:x1].astype(np.float32)
+                under=b[y:end,x0:x1].astype(np.float32)
+                v=ink-under
+                delta=orig-under
+                alpha=np.sum(delta*v,axis=2)/np.maximum(np.sum(v*v,axis=2),1)
+                err=np.max(np.abs(delta-alpha[:,:,None]*v),axis=2)
+                band &= (alpha>=0)&(alpha<=1.04)&(err<=6)
+                del orig,under,v,delta,alpha,err
             if not local.any(): continue
-            yy,xx=np.where(local)
-            left,top,right,bottom=int(xx.min()),int(yy.min()),int(xx.max())+1,int(yy.max())+1
+            yy=np.flatnonzero(local.any(axis=1))
+            xx=np.flatnonzero(local.any(axis=0))
+            left,top,right,bottom=int(xx[0]),int(yy[0]),int(xx[-1])+1,int(yy[-1])+1
             rgba=np.zeros((bottom-top,right-left,4),dtype=np.uint8)
             m=local[top:bottom,left:right]
             region=a[y0+top:y0+bottom,x0+left:x0+right]
-            rgba[:,:,:3][m]=region[m]
+            np.copyto(rgba[:,:,:3],region,where=m[:,:,None])
             rgba[:,:,3][m]=255
-            background[y0:y1,x0:x1][local]=b[y0:y1,x0:x1][local]
+            np.copyto(background[y0:y1,x0:x1],b[y0:y1,x0:x1],where=local[:,:,None])
             claimed[y0:y1,x0:x1]|=local
+            del region,m
             t={k:v for k,v in s.items() if k not in ("seq","rect")}
             t["y"]-=t["size"]*.85
             layers.append(dict(seq=s["seq"],x=x0+left,y=y0+top,png=_png(rgba),text=t))
         layers.sort(key=lambda l:l["seq"])
-        result=dict(width=W,height=H,width_mm=w*25.4/72,height_mm=h*25.4/72,dpi=scale*72,pages=doc.page_count,page_index=page_index,background=_png(background),
-                    layers=layers,fonts=fonts,sourceSpans=len(all_spans),unassignedChangedPixels=int((changed&~claimed).sum()))
+        # Release native page buffers before PNG encoding and optional SVG extraction.
+        del a,b,original,clean
+        unassigned=0
+        rows=max(1,WORK_PIXELS//W)
+        for y in range(0,H,rows):
+            unassigned+=int((changed[y:y+rows]&~claimed[y:y+rows]).sum())
+        del changed,claimed
+        background_png=_png(background)
+        del background
+        result=dict(width=W,height=H,width_mm=w*25.4/72,height_mm=h*25.4/72,dpi=scale*72,pages=doc.page_count,page_index=page_index,background=background_png,
+                    layers=layers,fonts=fonts,sourceSpans=len(all_spans),unassignedChangedPixels=unassigned)
         if len(result["background"])+sum(len(l["png"]) for l in layers)+sum(len(f["data"]) for f in fonts.values())>MAX_RESPONSE_BYTES:
             raise ValueError("Editable hydration exceeds transfer budget; use source preview.")
         if include_vectors:

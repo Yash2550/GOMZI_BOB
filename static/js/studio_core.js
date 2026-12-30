@@ -4745,8 +4745,11 @@ function initOcrTextBoxesAndQuickEdit() {
 // PDF first-page text separation uses the same conservative pixel-cache service
 // as Photo Studio. Do not redraw untouched text or reconstruct arbitrary curves.
 async function openSourcePdfDesign(file, relevant) {
+  // Do not allocate a second, complex SVG scene unless the user requests it.
+  const checkVectors=confirm('Also check editable PDF graphic vectors? OK: compare vector artwork (uses extra memory). Cancel: keep original artwork pixels and all available editable text layers.');
+  if(!relevant())return;
   const requestPage=async(pageIndex)=>{
-    const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');form.append('vectors','1');form.append('page_index',String(pageIndex));
+    const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');form.append('vectors',checkVectors?'1':'0');form.append('page_index',String(pageIndex));
     const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
     if(res.status===404)throw Error('PDF backend route is missing. Stop the old server and run Start-Vector-Studio.cmd from the updated project folder (port 5050)');
     if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
@@ -4781,7 +4784,7 @@ async function openSourcePdfDesign(file, relevant) {
     }
     staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,pdfFonts:d.fonts||{},
       warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected. Page '+(pageIndex+1)+' of '+pages+'.']};
-    if(d.vector_svg&&window.GomziVectorStudio){
+    if(checkVectors&&d.vector_svg&&window.GomziVectorStudio){
       try{
         const vectorDoc=new DOMParser().parseFromString(d.vector_svg,'image/svg+xml');
         const root=vectorDoc.documentElement;root.setAttribute('width',String(d.width));root.setAttribute('height',String(d.height));
@@ -5160,7 +5163,7 @@ function initDrawerToolBindings() {
 /* ============================================================================
    CLEAN CANVAS DATA URL & PROJECT PERSISTENCE & EXPORT
    ============================================================================ */
-function getCleanCanvasDataURL(multiplier = 1) {
+function getCleanCanvasDataURL(multiplier = 1, {preview = false} = {}) {
   if (!canvaCanvas) return null;
   const prevZoom = typeof canvaCanvas.getZoom === 'function' ? canvaCanvas.getZoom() : 1;
   const prevVpt = canvaCanvas.viewportTransform ? canvaCanvas.viewportTransform.slice() : [1, 0, 0, 1, 0, 0];
@@ -5182,6 +5185,12 @@ function getCleanCanvasDataURL(multiplier = 1) {
       }
     });
 
+    // A 3D-only texture never needs to resize both interactive canvas buffers.
+    if(preview){
+      canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      const offscreen=canvaCanvas.toCanvasElement(multiplier,{left:0,top:0,width:logW,height:logH});
+      try{return offscreen.toDataURL("image/png");}finally{offscreen.width=offscreen.height=1;}
+    }
     canvaCanvas.setDimensions({ width: logW, height: logH });
     canvaCanvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
     canvaCanvas.renderAll();
@@ -5190,7 +5199,7 @@ function getCleanCanvasDataURL(multiplier = 1) {
   } finally {
     canvaCanvas._suppressOcrOverlays = prevSuppress;
     hidden.forEach(o => { o.visible = true; });
-    try { canvaCanvas.setDimensions({ width: prevW, height: prevH }); } catch (_) { }
+    if(!preview)try { canvaCanvas.setDimensions({ width: prevW, height: prevH }); } catch (_) { }
     try { canvaCanvas.setViewportTransform(prevVpt); } catch (_) { }
     if (typeof applyAdaptiveVectorRendering === 'function') {
       try { applyAdaptiveVectorRendering(canvaCanvas, prevZoom || 1); } catch (_) { }

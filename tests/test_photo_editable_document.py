@@ -45,3 +45,17 @@ def test_selected_page_and_source_vectors():
     assert "<path" in result["vector_svg"] and "Second page" not in result["vector_svg"]
     with pytest.raises(ValueError):
         hydrate_pdf(data,page_index=2)
+
+
+def test_chunked_hydration_preserves_every_layer_and_pixel(monkeypatch):
+    import services.photo_editable_document as service
+    with fitz.open() as doc:
+        p=doc.new_page(width=390,height=140)
+        p.draw_rect(p.rect,fill=(.9,.7,.2),color=None)
+        p.insert_text((8,55),"Large letter span",fontsize=40,color=(.3,.1,0))
+        p.insert_text((8,100),"Second line",fontsize=20)
+        data=doc.tobytes()
+    expected=service.hydrate_pdf(data,300,include_vectors=True)
+    monkeypatch.setattr(service,"WORK_PIXELS",121)
+    actual=service.hydrate_pdf(data,300,include_vectors=True)
+    assert actual==expected
