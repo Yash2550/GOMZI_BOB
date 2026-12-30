@@ -22,7 +22,7 @@ jobs:
         env:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
         run: |
-          pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v
+          pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py tests/test_photo_editable_document.py tests/test_photo_document_preview.py -v
 
   vector-browser:
     runs-on: ubuntu-24.04
@@ -40,6 +40,7 @@ jobs:
           node tests/vector_geometry.cjs
           node tests/vector_ai_safety.cjs
           python3 tests/vector_workspace_release.py
+          python3 verify_studio_release.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -58,6 +59,7 @@ jobs:
           GOMZI_AI_SCREENSHOT: design-studio-ai.png
           GOMZI_SVG_SCREENSHOT: design-studio-svg.png
           GOMZI_REVIEW_SCREENSHOT: design-studio-svg-review.png
+          GOMZI_PDF_SCREENSHOT: design-studio-pdf.png
         run: node tests/vector_full_workspace_playwright.cjs
       - name: Save browser screenshot
         if: always()
@@ -71,3 +73,4 @@ jobs:
             design-studio-ai.png
             design-studio-svg.png
             design-studio-svg-review.png
+            design-studio-pdf.png

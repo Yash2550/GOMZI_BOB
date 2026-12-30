@@ -2033,3 +2033,10 @@ body[data-studio-active="true"] .topbar-left{flex:1;min-width:0;}
 body[data-studio-active="true"] #canvaDocTitleInput{min-width:90px;width:clamp(90px,10vw,220px);text-overflow:ellipsis;}
 @media(max-width:2100px){body[data-studio-active="true"] .pro-title-badge .studio-brand-description{display:none!important;}}
 @media(max-width:1440px){body[data-studio-active="true"] .topbar-right :is(#studio3dToggleBtn,#topShareBtn,#canvaApplyBtn,#studioThemeToggle) span{display:none;}}
+
+/* Dark dialog and inspector readability; never change the document pixels. */
+body[data-studio-theme=dark] #designImportPreviewModal .modal-card{background:#292d33;color:#f1f3f5;border:1px solid #515762}
+body[data-studio-theme=dark] #designImportPreviewModal .modal-card :is(h2,strong,span){color:#f1f3f5}
+body[data-studio-theme=dark] #designImportPreviewModal .modal-card .btn-outline-clean{background:#343940;color:#f1f3f5;border-color:#606671}
+.pro-tree-row .pro-tree-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pro-tree-row .pro-tree-act{flex-shrink:0}

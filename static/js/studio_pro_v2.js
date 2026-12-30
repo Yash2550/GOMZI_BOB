@@ -1260,7 +1260,8 @@
     treeEl.innerHTML = '';
     const renderNode = (obj, depth, idx) => {
       const label = getObjectLabel(obj, idx);
-      if (query && !label.toLowerCase().includes(query)) return;
+      const matches=o=>getObjectLabel(o,0).toLowerCase().includes(query)||(o.type==='group'&&o.getObjects().some(matches));
+      if(query&&!matches(obj))return;
 
       const row = document.createElement('div');
       row.className = 'pro-tree-row' + (active === obj ? ' selected' : '');
@@ -1285,7 +1286,7 @@
       eyeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         obj.set('visible', obj.visible === false);
-        if(obj.group)obj.group.dirty=true;
+        for(let parent=obj.group;parent;parent=parent.group)parent.dirty=true;
         commitMutation(canvas,obj);
       });
 
@@ -1304,12 +1305,31 @@
       });
 
       row.appendChild(nameSpan);
+      // Nested children cannot safely become Fabric's active top-level object.
+      // Allow editing the actual text in place without ungrouping or moving siblings.
+      if(obj.pdfSourceText||['i-text','text','textbox'].includes(obj.type)){
+        const edit=document.createElement('button');edit.type='button';edit.className='pro-tree-act';
+        edit.title='Edit text';edit.setAttribute('aria-label','Edit text '+label);edit.textContent='✎';
+        const editText=()=>{
+          if(obj.pdfSourceText){if(typeof editPdfSourceText==='function')editPdfSourceText(obj);return;}
+          if(!editableObject(obj)){notify('Unlock text before editing');return;}
+          for(let parent=obj.group;parent;parent=parent.group)if(parent.lockMovementX||parent.locked){notify('Unlock parent group before editing');return;}
+          const next=prompt('Edit text',obj.text);if(next===null||next===obj.text)return;
+          if(typeof pushCanvasHistory==='function')pushCanvasHistory();
+          obj.set('text',next);obj.initDimensions?.();obj.setCoords();
+          for(let parent=obj.group;parent;parent=parent.group){parent.dirty=true;parent.objectCaching=false;}
+          commitMutation(canvas,obj);
+        };
+        edit.onclick=e=>{e.stopPropagation();editText();};
+        nameSpan.addEventListener('dblclick',editText);
+        row.appendChild(edit);
+      }
       row.appendChild(eyeBtn);
       row.appendChild(lockBtn);
       treeEl.appendChild(row);
 
       if (obj.type === 'group' && typeof obj.getObjects === 'function') {
-        obj.getObjects().forEach((child, cIdx) => renderNode(child, depth + 1, cIdx));
+        obj.getObjects().slice().reverse().forEach((child, cIdx) => renderNode(child, depth + 1, cIdx));
       }
     };
 
@@ -1534,12 +1554,13 @@
 
   function refreshVectorContext() {
     const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
-    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio&&window.GomziVectorWorkspace&&typeof runTraceSelectedImage==='function');
-    if(tag)tag.textContent='Design Studio V7 · '+(ready?'Ready':'Engine unavailable');
+    const missing=[!c&&'canvas',!window.GomziVectorOps&&'vector operations',!window.GomziVectorStudio&&'SVG engine',!window.GomziVectorWorkspace&&'workspace geometry',typeof runTraceSelectedImage!=='function'&&'AI trace'].filter(Boolean);
+    const ready=missing.length===0;
+    if(tag){tag.textContent='Design Studio V7 · '+(ready?'Ready':'Engine unavailable');tag.title=ready?'Verified loaded modules':('Missing: '+missing.join(', '));}
     const dock=document.getElementById('vectorDockSelection');
     if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
     if(!el)return;
-    if(!ready){el.textContent='Vector engine unavailable. Reload the updated project.';return;}
+    if(!ready){el.textContent='Missing: '+missing.join(', ')+'. Verify the project startup and reload.';return;}
     const objects=c.getActiveObjects().filter(o=>!isInternalOverlay(o)),count=objects.length;
     const drawing=state.activeTool==='pick'?'Pick / select':state.activeTool;
     const locked=objects.some(o=>o.locked||o.isLockedArtwork||o.isProtectedBrandLogo||o.lockMovementX||o.lockMovementY);

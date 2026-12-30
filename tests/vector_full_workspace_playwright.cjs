@@ -11,7 +11,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,headless:true,args:['--no-sandbox']});
   const p=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];
   p.on('pageerror',e=>errors.push(e.message));
-  p.on('dialog',d=>d.accept());
+  p.on('dialog',d=>d.type()==='prompt'?d.accept('EDITED PDF TEXT'):d.accept());
   const tile=require('@napi-rs/canvas').createCanvas(180,60),ctx=tile.getContext('2d');
   ctx.fillStyle='#e9f0d4';ctx.fillRect(0,0,180,60);ctx.fillStyle='#32451c';ctx.fillRect(10,10,160,40);
   const png=tile.toDataURL('image/png');let traceCalls=0,reconstructionCalls=0;
@@ -22,6 +22,11 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
    if(u.pathname.startsWith('/static/')){
     const f=path.resolve(root,'.'+u.pathname);
     if(f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile())return route.fulfill({path:f});
+   }
+   if(u.pathname==='/api/photo-studio/render-document'){
+    const bg=require('@napi-rs/canvas').createCanvas(600,200),bc=bg.getContext('2d');bc.fillStyle='#f3e6ce';bc.fillRect(0,0,600,200);
+    const ink=require('@napi-rs/canvas').createCanvas(50,18),ic=ink.getContext('2d');ic.fillStyle='#663311';ic.fillRect(0,0,50,18);
+    return route.fulfill({json:{width:600,height:200,dpi:300,width_mm:50.8,height_mm:16.933333,layers:[{x:20,y:30,png:ink.toDataURL('image/png'),text:{str:'Original PDF text',x:20,y:30,size:18,font:'Arial',color:'#663311'}}],background:bg.toDataURL('image/png')}});
    }
    if(u.pathname.includes('/api/canva/import-design')){reconstructionCalls++;return route.fulfill({status:500,json:{error:'SVG should never enter reconstruction'}});}
    if(u.pathname==='/api/ai/generate')return route.fulfill({json:{success:true,image_url:png,provider:'fixture',model:'deterministic test'}});
@@ -110,6 +115,21 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   // Prove substantial visual damage is detected and stays outside the document.
   const bad=await p.evaluate(async src=>{const a=await GomziVectorStudio.stageSvg(src,'damaged.svg');a.objects[0].set('fill','#ff0000');return (await GomziVectorStudio.compareAppearance(a)).passed;},svg);
   assert.equal(bad,false);
+  // Source-backed PDF should not invoke destructive OCR reconstruction.
+  await p.locator('#inputUploadFullLabel').setInputFiles({name:'source.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 fixture')});
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.kind==='PDF original appearance');
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects().length),2);
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[1].pdfSourceText.str),'Original PDF text');
+  assert.equal(await p.evaluate(()=>canvaCanvas._physicalWidthMm),50.8);
+  assert.equal(reconstructionCalls,0);
+  await p.locator('#proInspSearchInput').fill('Original PDF text');
+  await p.locator('#proInspTree button[aria-label^="Edit text"]').click();
+  await p.waitForFunction(()=>canvaCanvas.getObjects().some(o=>o.text==='EDITED PDF TEXT'));
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[0].isLockedArtwork),true);
+  await p.locator('#proInspSearchInput').fill('');
+  if(process.env.GOMZI_PDF_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_PDF_SCREENSHOT});
+  await p.locator('#inputUploadFullLabel').setInputFiles(input);
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.filename==='native-fidelity.svg');
   const mismatch='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#fff"/><text x="15" y="145" font-family="sans-serif" font-size="100" textLength="560" lengthAdjust="spacingAndGlyphs">WIDE</text></svg>';
   await p.locator('#universalDesignFileInput').setInputFiles({name:'needs-review.svg',mimeType:'image/svg+xml',buffer:Buffer.from(mismatch)});
   await p.locator('#nativeSvgReviewDialog').waitFor({state:'visible'});

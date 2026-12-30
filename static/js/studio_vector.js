@@ -190,12 +190,12 @@
   // Render actual SVG browser reference and actual Fabric scene at the same
   // zoom. This is a sampled appearance check, not proof of exact font parity.
   async function compareAppearance(page){
-    const image=await sourceImage(page.svg),scale=Math.min(1,1200/Math.max(page.width,page.height));
+    const image=page.referenceImage||await sourceImage(page.svg),scale=Math.min(1,1200/Math.max(page.width,page.height));
     const w=Math.max(1,Math.round(page.width*scale)),h=Math.max(1,Math.round(page.height*scale));
     const canvas=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
     const a=canvas(),b=canvas(),ac=a.getContext('2d',{willReadFrequently:true}),bc=b.getContext('2d',{willReadFrequently:true});
     ac.fillStyle='#fff';ac.fillRect(0,0,w,h);ac.drawImage(image,0,0,w,h);
-    bc.fillStyle='#fff';bc.fillRect(0,0,w,h);bc.save();bc.scale(w/page.width,h/page.height);
+    bc.fillStyle=page.background||'#fff';bc.fillRect(0,0,w,h);bc.save();bc.scale(w/page.width,h/page.height);
     for(const o of page.objects){const prev=o.objectCaching;o.objectCaching=false;try{o.render(bc);}finally{o.objectCaching=prev;}}
     bc.restore();
     const p=ac.getImageData(0,0,w,h).data,q=bc.getImageData(0,0,w,h).data;

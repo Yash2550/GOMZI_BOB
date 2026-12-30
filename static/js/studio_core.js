@@ -201,7 +201,13 @@ function switchMainView(viewName) {
     document.getElementById(elId).classList.add('active');
     if (viewName === 'photo-studio') {
       if (window.openPhotoWorkspace) window.openPhotoWorkspace();
-      else document.getElementById('photoStatus').textContent = 'Photo tools failed to load. Reload this page.';
+      else {
+        const status=document.getElementById('photoNativeStatus');
+        if(status){status.textContent='Photo controller unavailable. Open the standalone editor or refresh the verified release.';status.dataset.error='true';}
+        const frame=document.getElementById('photoNativeFrame');
+        if(frame&&!frame.getAttribute('src'))frame.src=frame.dataset.src;
+        document.getElementById('photoStandaloneLink')?.removeAttribute('hidden');
+      }
     }
   }
 
@@ -1357,7 +1363,7 @@ const CANONICAL_CANVAS_PROPS = [
   'semanticRole', 'layerCategory', 'ocrConfidence', 'ocrSource', 'needsReview',
   'isImportedText', 'editable', 'isOcrHotspot', 'ocrRegionMeta', 'ocrRegionId',
   'isProtectedBrandLogo', 'fontFaceId', 'fontFileId', 'fontFileUrl', '_wasEdited', 'isNativeVectorText',
-  'originalText', 'originalReferenceUrl', 'textRuns', 'charStyles', 'baselineOffset',
+  'pdfSourceText', 'originalText', 'originalReferenceUrl', 'textRuns', 'charStyles', 'baselineOffset',
   'repairPatchId', 'sourceRegionId', 'clipPathId', 'isLockedArtwork',
 ];
 if (typeof window !== 'undefined') {
@@ -2097,7 +2103,7 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
   try {
     canvaCanvas.discardActiveObject();
     canvaCanvas.clear();
-    canvaCanvas.backgroundColor = '#ffffff';
+    canvaCanvas.backgroundColor = staged.background || '#ffffff';
     canvaCanvas._physicalWidthMm = staged.dimensions.width;
     canvaCanvas._physicalHeightMm = staged.dimensions.height;
     canvaCanvas._artifactId = data.artifact_id || null;
@@ -2268,8 +2274,26 @@ async function hydrateReconstructedScene(data, onComplete, options = {}) {
 
     if(options.strict){
       if(!(logW>0&&logH>0&&logW<=8192&&logH<=8192&&logW*logH<=16000000)){showToast('Reconstructed page exceeds safe bounds.','error');return false;}
-      commitNativeVectorDocument({objects:stagedObjects,width:logW,height:logH,dimensions:dimsMm,
-        filename:data.filename||'Reconstructed artwork',warnings:['Approximate reconstruction; inspect before print.',...warnings]},'Reconstructed vectors',data);
+      const staged={objects:stagedObjects,width:logW,height:logH,dimensions:dimsMm,background:data.background_color||'#fff',
+        filename:data.filename||'Reconstructed artwork',warnings:['Approximate reconstruction; inspect before print.',...warnings]};
+      if(!data.preview_url||!window.GomziVectorStudio){showToast('No original preview or visual verification engine. Current artwork kept.','error');return false;}
+      try {
+        staged.referenceImage=await new Promise((resolve,reject)=>{const im=new Image(),timer=setTimeout(()=>reject(Error('Original preview timed out')),12000);im.onload=()=>{clearTimeout(timer);resolve(im);};im.onerror=()=>{clearTimeout(timer);reject(Error('Original preview unavailable'));};im.src=data.preview_url;});
+        const check=await GomziVectorStudio.compareAppearance(staged);
+        if(!relevant())return false;
+        const dialog=document.getElementById('reconstructionFidelityDialog');
+        const choice=await new Promise(resolve=>{
+          document.getElementById('reconstructionReference').src=check.originalPreview;
+          document.getElementById('reconstructionCandidate').src=check.editablePreview;
+          document.getElementById('reconstructionFidelityText').textContent=check.passed?'Sampled appearance check passed; inspect fonts and small details.':'Visual mismatch detected. Keep original artwork unless you explicitly accept the changed preview.';
+          const finish=value=>{dialog.onclose=null;dialog.close();resolve(value);};
+          document.getElementById('reconstructionKeep').onclick=()=>finish(false);
+          document.getElementById('reconstructionAccept').onclick=()=>finish(true);
+          dialog.onclose=()=>resolve(false);dialog.showModal();
+        });
+        if(!choice||!relevant()){showToast('Reconstruction not applied. Current artwork kept.','info');return false;}
+      }catch(e){showToast('Cannot verify reconstruction: '+e.message,'error');return false;}
+      commitNativeVectorDocument(staged,'Reconstructed vectors — review required',data);
       if(typeof onComplete==='function')onComplete();
       return true;
     }
@@ -4686,6 +4710,7 @@ function initOcrTextBoxesAndQuickEdit() {
       }
     });
     canvaCanvas.on('mouse:dblclick', (e) => {
+      if(e.target?.pdfSourceText){editPdfSourceText(e.target);return;}
       if (e.target && !e.target.isNativeVectorText && (e.target.isOcrHotspot || e.target.assetType === 'editable_text')) {
         _syncPopover(e.target, { enterInline: true });
       }
@@ -4711,6 +4736,55 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 }
 
+// PDF first-page text separation uses the same conservative pixel-cache service
+// as Photo Studio. Do not redraw untouched text or reconstruct arbitrary curves.
+async function openSourcePdfDesign(file, relevant) {
+  const form=new FormData();form.append('file',file);form.append('dpi','300');form.append('editable','1');
+  const res=await fetch('/api/photo-studio/render-document',{method:'POST',body:form});
+  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PDF render failed');
+  const imageFrom=(src,props)=>new Promise((resolve,reject)=>{
+    if(!/^data:image\/png;base64,/i.test(src))return reject(Error('Invalid PDF layer'));
+    fabric.Image.fromURL(src,(im,err)=>{if(err||!im?.width)return reject(Error('PDF layer decode failed'));im.set({originX:'left',originY:'top',...props});resolve(im);});
+  });
+  let staged;
+  if((res.headers.get('content-type')||'').includes('application/json')){
+    const d=await res.json();
+    if(!Number.isInteger(d.width)||!Number.isInteger(d.height)||d.width<1||d.height<1||d.width*d.height>16000000||!Array.isArray(d.layers)||d.layers.length>140||!(d.dpi>0))throw Error('Invalid PDF editable response');
+    const base=await imageFrom(d.background,{left:0,top:0,assetType:'original_artwork',name:'PDF artwork — protected',isLockedArtwork:true,locked:true,selectable:false,evented:false});
+    if(base.width!==d.width||base.height!==d.height)throw Error('PDF background dimensions differ');
+    const objects=[base];
+    for(const l of d.layers){
+      const t=l.text;
+      if(!t||typeof t.str!=='string'||!Number.isFinite(t.x)||!Number.isFinite(t.y)||!Number.isFinite(t.size)||!Number.isFinite(l.x)||!Number.isFinite(l.y))throw Error('Invalid PDF text layer');
+      // Keep original ink until a user explicitly edits; never replace it at import.
+      const im=await imageFrom(l.png,{left:l.x,top:l.y,assetType:'pdf_source_text',name:'Text: '+t.str.slice(0,80),lockMovementX:true,lockMovementY:true,lockScalingX:true,lockScalingY:true,lockRotation:true,hasControls:false,pdfSourceText:{...t,cacheX:l.x,cacheY:l.y}});
+      objects.push(im);
+    }
+    staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,
+      warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected; first page only.']};
+  }else{
+    const blob=await res.blob();if(blob.type!=='image/png')throw Error('Unexpected PDF response');
+    const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+    const base=await imageFrom(src,{left:0,top:0,assetType:'original_artwork',name:'PDF original preview — protected',isLockedArtwork:true,locked:true,selectable:false,evented:false});
+    const dpi=Number(res.headers.get('X-Photo-DPI'))||300;
+    staged={objects:[base],width:base.width,height:base.height,dimensions:{width:base.width*25.4/dpi,height:base.height*25.4/dpi},filename:file.name,warnings:['Source preview only; no supported editable text separation.']};
+  }
+  if(!relevant())throw Error('Document changed during PDF import.');
+  if(!confirm('Open PDF as a new unsaved design? Save current work first.'))return;
+  commitNativeVectorDocument(staged,'PDF original appearance');
+}
+function editPdfSourceText(obj) {
+  if(!obj?.pdfSourceText||!canvaCanvas?.getObjects().includes(obj))return;
+  const t=obj.pdfSourceText;
+  const next=prompt('Edit PDF text. The original ink is retained until you confirm; the replacement uses an available font and may differ.',t.str);
+  if(next===null||next===t.str)return;
+  const text=new fabric.IText(next,{left:t.x+(obj.left-(obj.pdfSourceText.cacheX??obj.left)),top:t.y+(obj.top-(obj.pdfSourceText.cacheY??obj.top)),originX:'left',originY:'top',fontFamily:t.font||'Arial',fontSize:t.size,fill:t.color||'#000000',fontWeight:t.bold?'bold':'normal',fontStyle:t.italic?'italic':'normal',name:'PDF text',assetType:'editable_text',isNativeVectorText:true,originalText:t.str});
+  pushCanvasHistory();const idx=canvaCanvas.getObjects().indexOf(obj),old=isHistoryLocked;isHistoryLocked=true;
+  try{canvaCanvas.remove(obj);canvaCanvas.insertAt(text,idx,false);canvaCanvas.setActiveObject(text);}finally{isHistoryLocked=old;}
+  canvaCanvas.requestRenderAll();pushCanvasHistory();refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
+  showToast('Text edited; review font and position before export.','info');
+}
+
 let universalImportGeneration=0;
 async function processUniversalDesignFile(file) {
   if(!file)return;
@@ -4724,6 +4798,12 @@ async function processUniversalDesignFile(file) {
   const gen=universalImportGeneration,source=canvaCanvas,doc=source?._activeDocId,rev=historyIndex;
   pendingImportData=null;
   const relevant=()=>gen===universalImportGeneration&&source===canvaCanvas&&doc===source?._activeDocId&&rev===historyIndex;
+  if(/\.(pdf|ai)$/i.test(file.name)){
+    try{
+      const signature=await file.slice(0,5).text();
+      if(signature==='%PDF-'){showToast('Preserving PDF appearance and source text layers…','info',12000);return await openSourcePdfDesign(file,relevant);}
+    }catch(e){showToast('PDF import failed: '+e.message+'; current artwork kept.','error');return;}
+  }
   showToast(`Analyzing & reconstructing ${file.name}...`, 'info', 8000);
   const formData = new FormData();
   formData.append('file', file);

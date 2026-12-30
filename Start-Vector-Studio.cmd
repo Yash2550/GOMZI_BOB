@@ -1,9 +1,9 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-echo GOMZI Design Studio - Graphite V7
+echo GOMZI Design Studio - Graphite V7.1
 if not exist "static\studio-release.json" goto wrong_version
-findstr /C:"vector-7" "static\studio-release.json" >nul || goto wrong_version
+findstr /C:"vector-7.1" "static\studio-release.json" >nul || goto wrong_version
 findstr /C:"vectorCommandRibbon" "templates\index.html" >nul || goto wrong_version
 if not exist "static\js\studio_vector_workspace.js" goto wrong_version
 if not exist "static\js\studio_vector_ops.js" goto wrong_version
@@ -17,6 +17,12 @@ if exist ".venv\Scripts\python.exe" set "PYTHON_EXE=.venv\Scripts\python.exe"
 if defined GOMZI_PYTHON set "PYTHON_EXE=%GOMZI_PYTHON%"
 echo Project folder: "%CD%"
 echo Python: "%PYTHON_EXE%"
+"%PYTHON_EXE%" verify_studio_release.py
+if errorlevel 1 (
+    echo [ERROR] Mixed or incomplete Studio assets. Preserve local changes and update the recovery branch before launching.
+    popd
+    exit /b 1
+)
 "%PYTHON_EXE%" -c "import flask, flask_login, flask_sqlalchemy, flask_wtf, flask_limiter, authlib"
 if errorlevel 1 (
     echo [ERROR] Missing project dependencies. Use the listed Python environment and install requirements.

@@ -156,7 +156,7 @@ def hydrate_pdf(data, dpi=300):
             t["y"]-=t["size"]*.85
             layers.append(dict(seq=s["seq"],x=x0+left,y=y0+top,png=_png(rgba),text=t))
         layers.sort(key=lambda l:l["seq"])
-        result=dict(width=W,height=H,dpi=scale*72,pages=doc.page_count,background=_png(background),
+        result=dict(width=W,height=H,width_mm=w*25.4/72,height_mm=h*25.4/72,dpi=scale*72,pages=doc.page_count,background=_png(background),
                     layers=layers,fonts=fonts,sourceSpans=len(all_spans),unassignedChangedPixels=int((changed&~claimed).sum()))
         if len(result["background"])+sum(len(l["png"]) for l in layers)+sum(len(f["data"]) for f in fonts.values())>MAX_RESPONSE_BYTES:
             raise ValueError("Editable hydration exceeds transfer budget; use source preview.")
