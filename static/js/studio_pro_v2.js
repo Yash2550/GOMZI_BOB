@@ -274,6 +274,7 @@
       case 'ai_clean':clickIfExists('canvaToolCleanPlateBtn');break;
       case 'ai_bg':clickIfExists('canvaToolBgRemoverBtn');break;
       case 'ai_upscale':clickIfExists('canvaToolUpscaleBtn');break;
+      case 'source_svg_edit':if(typeof openSourceSvgInspector==='function')openSourceSvgInspector();break;
       case 'new_doc':
         if (canvas) {
           if ((state.pages.length>1||canvas.getObjects().some(o=>!isInternalOverlay(o))) &&
@@ -1534,7 +1535,7 @@
   function refreshVectorContext() {
     const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
     const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio&&window.GomziVectorWorkspace&&typeof runTraceSelectedImage==='function');
-    if(tag)tag.textContent='Design Studio V6 · '+(ready?'Ready':'Engine unavailable');
+    if(tag)tag.textContent='Design Studio V7 · '+(ready?'Ready':'Engine unavailable');
     const dock=document.getElementById('vectorDockSelection');
     if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
     if(!el)return;

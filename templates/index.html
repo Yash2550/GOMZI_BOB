@@ -26,10 +26,10 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="/static/js/vendor/gomzi-lucide-icons.js?v=1"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-6" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-7" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -181,6 +181,7 @@
         </div>
 
         <div class="topbar-right">
+          <button type="button" class="btn-outline-clean" id="studioThemeToggle" data-studio-only="true" aria-pressed="true" title="Switch workspace theme"><i data-lucide="sun-moon"></i><span>Light</span></button>
           <button type="button" class="pill-toggle-3d" id="studio3dToggleBtn" aria-pressed="false" title="Show/Hide 3D Preview Panel" data-studio-only="true">
             <i data-lucide="box" style="width:14px;height:14px;"></i>
             <span>3D Preview</span>
@@ -1334,6 +1335,7 @@ Total Fat: -- g</textarea>
                   <button type="button" class="vector-ribbon-action" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>Photo Studio</button>
                 </div>
                 <div class="vector-ribbon-panel" id="vectorRibbon-create" role="tabpanel" aria-labelledby="vectorRibbonTab-create">
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="source_svg_edit" title="Edit original SVG elements without reconstruction"><i data-lucide="file-code"></i><span>SVG source</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="open_file" title="Open"><i data-lucide="folder-open"></i><span>Open</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="new_doc" title="New"><i data-lucide="file-plus"></i><span>New</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_rect" title="Rectangle"><i data-lucide="square"></i><span>Rectangle</span></button>
@@ -2575,11 +2577,41 @@ Total Fat: -- g</textarea>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="cancelImportModalBtn" class="btn-outline-clean">Cancel</button>
-        <button type="button" id="applyImportImageBtn" class="btn-outline-clean">Open as Full Label Image</button>
-        <button type="button" id="applyImportEditableBtn" class="btn-olive-primary">Import Editable Layers</button>
+        <button type="button" id="applyImportImageBtn" class="btn-olive-primary">Open original appearance</button>
+        <button type="button" id="applyImportEditableBtn" class="btn-outline-clean">Reconstruct editable (review)</button>
       </div>
     </div>
   </div>
+
+  <dialog id="nativeSvgReviewDialog" class="native-svg-review">
+    <h2>Check SVG appearance</h2>
+    <p id="nativeSvgReviewInfo" role="status"></p>
+    <div class="native-svg-comparison">
+      <figure><figcaption>Original SVG</figcaption><img id="nativeSvgOriginalPreview" alt="Original SVG rendered by browser"></figure>
+      <figure><figcaption>Editable vector preview</figcaption><img id="nativeSvgEditablePreview" alt="Editable vector preview"></figure>
+    </div>
+    <p>Original appearance mode keeps the source SVG intact; use SVG source to edit its text and paint. Canvas-editable conversion may differ from the original.</p>
+    <div class="native-svg-actions">
+      <button type="button" id="nativeSvgCancel" class="btn-outline-clean">Cancel</button>
+      <button type="button" id="nativeSvgAcceptEditable" class="btn-outline-clean">Open editable with review</button>
+      <button type="button" id="nativeSvgAcceptProtected" class="btn-olive-primary">Keep original appearance</button>
+    </div>
+  </dialog>
+
+  <dialog id="sourceSvgEditor" class="native-svg-review" style="max-width:560px">
+    <h2>Edit original SVG elements</h2>
+    <p>Changes apply directly to the source SVG, not an OCR or reconstructed replacement.</p>
+    <label for="sourceSvgElement">Source element</label>
+    <select id="sourceSvgElement" class="studio-select" style="width:100%;margin:6px 0 12px;"></select>
+    <label for="sourceSvgText">Text content (leaf text only)</label>
+    <textarea id="sourceSvgText" class="studio-input" style="width:100%;min-height:80px;margin:6px 0 12px;"></textarea>
+    <label for="sourceSvgFill">Fill override (leave blank to keep original)</label>
+    <input id="sourceSvgFill" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#c6ad73 or none">
+    <label for="sourceSvgStroke">Stroke override (leave blank to keep original)</label>
+    <input id="sourceSvgStroke" class="studio-input" style="width:100%;margin:6px 0 12px;" placeholder="#30271e or none">
+    <p id="sourceSvgStatus" role="status"></p>
+    <div class="native-svg-actions"><button type="button" id="sourceSvgClose" class="btn-outline-clean">Close</button><button type="button" id="sourceSvgDownload" class="btn-outline-clean">Download editable SVG source</button><button type="button" id="sourceSvgApply" class="btn-olive-primary">Apply to source</button></div>
+  </dialog>
 
   <!-- MODAL 2: 3D MOCKUP EXPORT -->
   <div id="mockupExportModal" class="modal-backdrop">
@@ -3065,19 +3097,19 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-6"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-6"></script>
-  <script src="/static/js/studio_vector_workspace.js?v=vector-6"></script>
-  <script src="/static/js/studio_core.js?v=vector-6"></script>
+  <script src="/static/js/studio_vector.js?v=vector-7"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-7"></script>
+  <script src="/static/js/studio_vector_workspace.js?v=vector-7"></script>
+  <script src="/static/js/studio_core.js?v=vector-7"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-6"></script>
-  <script src="/static/js/studio_modules.js?v=vector-6"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-6"></script>
+  <script src="/static/js/studio_ai.js?v=vector-7"></script>
+  <script src="/static/js/studio_modules.js?v=vector-7"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-7"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
@@ -3111,7 +3143,7 @@ Total Fat: -- g</textarea>
       } catch (err) {
         console.error('Studio initialization failed', err);
         const status = document.getElementById('proEngineModeTag');
-        if (status) status.textContent = 'Vector Studio V5 · Initialization failed';
+        if (status) status.textContent = 'Design Studio V7 · Initialization failed';
         const panelStatus = document.getElementById('vectorSelectionStatus');
         if (panelStatus) panelStatus.textContent = 'Editor could not initialize. Reload and check the browser console.';
       }

@@ -1,9 +1,9 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-echo GOMZI Design Studio - Integrated V6
+echo GOMZI Design Studio - Graphite V7
 if not exist "static\studio-release.json" goto wrong_version
-findstr /C:"vector-6" "static\studio-release.json" >nul || goto wrong_version
+findstr /C:"vector-7" "static\studio-release.json" >nul || goto wrong_version
 findstr /C:"vectorCommandRibbon" "templates\index.html" >nul || goto wrong_version
 if not exist "static\js\studio_vector_workspace.js" goto wrong_version
 if not exist "static\js\studio_vector_ops.js" goto wrong_version
@@ -39,7 +39,7 @@ set "SERVER_RESULT=%ERRORLEVEL%"
 popd
 exit /b %SERVER_RESULT%
 :wrong_version
-echo [ERROR] This folder does not contain Design Studio V6.
+echo [ERROR] This folder does not contain Design Studio V7.
 echo Fetch the recovery/design-studio-vector branch and launch this file from that checkout.
 popd
 exit /b 1

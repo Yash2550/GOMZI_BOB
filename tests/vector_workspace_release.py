@@ -25,10 +25,10 @@ assert 'collapsed' in by_id['studioLeftPanel']['class'].split()
 assert 'hidden' in by_id['canvaLiveJarPanel']
 assert 'hidden' not in by_id['vectorObjectsDock']
 release=json.loads((ROOT/'static/studio-release.json').read_text())
-assert release['release']=='vector-6' and release['default_drawer']=='collapsed'
+assert release['release']=='vector-7' and release['default_drawer']=='collapsed'
 for script in release['required_modules']:
     assert (ROOT/'static/js'/script).is_file()
-    assert attrs(src='/static/js/'+script+'?v=vector-6'), script
+    assert attrs(src='/static/js/'+script+'?v=vector-7'), script
 script=(ROOT/'static/js/studio_pro_v2.js').read_text()
 core=(ROOT/'static/js/studio_core.js').read_text()
 all_commands={a.get('data-pro-cmd') for _,a in nodes}
@@ -47,7 +47,7 @@ for cmd in ('open_file','open_ai_drawer','open_photo_workspace','open_vector_dra
 assert 'closeStudioDrawer()' in core and "switchVectorDock('objects')" in core
 assert "switchMainView('photo-studio')" in script
 assert "strokeWidth: 0," in script
-assert "Design Studio V6" in script
+assert "Design Studio V7" in script
 ribbon_tabs=attrs(role='tab')
 for key in ('create','shape','text','arrange','ai'):
     tab=by_id['vectorRibbonTab-'+key];panel=by_id['vectorRibbon-'+key]
@@ -67,6 +67,11 @@ assert 'vectorAlignReference' in by_id
 for mode in ('left','right','center','top','middle','bottom'):
     assert attrs(**{'data-pro-cmd':'align_'+mode})
 assert release['default_port']==5050
+assert 'nativeSvgReviewDialog' in by_id
+assert 'studioThemeToggle' in by_id
+assert 'gomzi-lucide-icons.js' in (ROOT/'templates/index.html').read_text()
+assert 'return openNativeVectorFile(file)' in core
+assert 'compareAppearance(staged)' in core
 assert 'PORT=5050' in (ROOT/'Start-Vector-Studio.cmd').read_text()
 assert release['default_ocr_overlay'] is False
 assert 'let _showOcrBoxOverlays = false' in core

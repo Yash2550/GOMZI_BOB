@@ -23,6 +23,17 @@ let studioArtboards = [
 ];
 let activeArtboardIdx = 0;
 
+function initStudioTheme(){
+  const button=document.getElementById('studioThemeToggle');
+  const apply=theme=>{
+    document.body.dataset.studioTheme=theme;
+    if(button){button.setAttribute('aria-pressed',String(theme==='dark'));button.title=theme==='dark'?'Switch to light workspace':'Switch to charcoal workspace';button.querySelector('span').textContent=theme==='dark'?'Light':'Dark';}
+    if(canvaCanvas){canvaCanvas.requestRenderAll();drawRulers();}
+  };
+  let theme='dark';try{theme=localStorage.getItem('gomzi-studio-theme')==='light'?'light':'dark';}catch(_){}
+  apply(theme);
+  if(button)button.onclick=()=>{theme=theme==='dark'?'light':'dark';try{localStorage.setItem('gomzi-studio-theme',theme);}catch(_){}apply(theme);};
+}
 function refreshLucideIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -272,9 +283,9 @@ function drawRulers() {
   rTop.height = 22;
   const ctxX = rTop.getContext('2d');
   ctxX.clearRect(0, 0, rTop.width, 22);
-  ctxX.fillStyle = '#68736D';
+  ctxX.fillStyle = document.body.dataset.studioTheme==='dark'?'#c2c7ce':'#68736D';
   ctxX.font = '600 9.5px Inter, sans-serif';
-  ctxX.strokeStyle = '#CBD3D6';
+  ctxX.strokeStyle = document.body.dataset.studioTheme==='dark'?'#666970':'#CBD3D6';
   ctxX.lineWidth = 1;
 
   const step = zoom >= 4 ? 10 : zoom >= 1.8 ? 25 : zoom < 0.2 ? 500 : zoom < 0.45 ? 250 : zoom < 0.9 ? 100 : 50;
@@ -293,9 +304,9 @@ function drawRulers() {
   rLeft.height = Math.max(200, stage.clientHeight);
   const ctxY = rLeft.getContext('2d');
   ctxY.clearRect(0, 0, 22, rLeft.height);
-  ctxY.fillStyle = '#68736D';
+  ctxY.fillStyle = document.body.dataset.studioTheme==='dark'?'#c2c7ce':'#68736D';
   ctxY.font = '600 9.5px Inter, sans-serif';
-  ctxY.strokeStyle = '#CBD3D6';
+  ctxY.strokeStyle = document.body.dataset.studioTheme==='dark'?'#666970':'#CBD3D6';
   ctxY.lineWidth = 1;
 
   for (let val = 0; val <= hPx; val += step) {
@@ -665,6 +676,14 @@ function initGomziStudio() {
   });
   canvaCanvas._logicalWidth = 1536;
   canvaCanvas._logicalHeight = 512;
+  const renderBaseBackground=canvaCanvas._renderBackground;
+  canvaCanvas._renderBackground=function(ctx){
+    renderBaseBackground.call(this,ctx);
+    if(this._suppressOcrOverlays||document.body.dataset.studioTheme!=='dark')return;
+    const v=this.viewportTransform,w=this._logicalWidth||1536,h=this._logicalHeight||512;
+    ctx.save();ctx.beginPath();ctx.rect(0,0,this.width,this.height);ctx.rect(v[4],v[5],w*v[0],h*v[3]);ctx.clip('evenodd');ctx.fillStyle='#27292d';ctx.fillRect(0,0,this.width,this.height);ctx.restore();
+  };
+  initStudioTheme();
 
   // CorelDRAW-style Cursor-Centered Mouse Wheel Zoom (5% to 6400%)
   canvaCanvas.on('mouse:wheel', (opt) => {
@@ -1874,13 +1893,12 @@ function initUniversalImportEngine() {
   cdrVectorBtn?.addEventListener('click', () => _runCdrModeImport('vector'));
   cdrProtectedBtn?.addEventListener('click', () => _runCdrModeImport('protected'));
 
+  window.openCdrImportMode=_openCdrModeDialog;
   if (fileInput) {
     fileInput.onchange = (e) => {
       const file = e.target.files?.[0];
       if (file) {
-        if (/\.cdr$/i.test(file.name)) _openCdrModeDialog(file);
-        else if (/\.svg$/i.test(file.name) && window.GomziVectorStudio) openNativeVectorFile(file);
-        else processUniversalDesignFile(file);
+        processUniversalDesignFile(file);
       }
       fileInput.value = '';
     };
@@ -1893,7 +1911,8 @@ function initUniversalImportEngine() {
     document.getElementById('designImportPreviewModal').style.display = 'none';
   });
   document.getElementById('applyImportEditableBtn')?.addEventListener('click', () => {
-    if (!pendingImportData) return;
+    if (!pendingImportData?._relevant?.()) return showToast('Import is no longer current. Please reopen the file.','warn');
+    if(!confirm('Reconstructed layers are approximate and may change source artwork, fonts or paths. Open a new unsaved design?'))return;
     hydrateReconstructedScene(pendingImportData, () => {
       document.getElementById('designImportPreviewModal').style.display = 'none';
       const st = pendingImportData.stats || {};
@@ -1902,10 +1921,10 @@ function initUniversalImportEngine() {
         'success',
         3800
       );
-    });
+    },{strict:true});
   });
   document.getElementById('applyImportImageBtn')?.addEventListener('click', () => {
-    if (pendingImportData?.preview_url) {
+    if (pendingImportData?.preview_url && pendingImportData?._relevant?.()) {
       document.getElementById('designImportPreviewModal').style.display = 'none';
       const {source_render: sourceRender, dimensions_mm: dimensions} = pendingImportData;
       openImageAsFullLabel(pendingImportData.preview_url, pendingImportData.filename || 'Imported Design',
@@ -2085,7 +2104,8 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
     window._activeLabelDocRev=(window._activeLabelDocRev||0)+1;
     // Opening a source creates an unsaved new document; don't overwrite a loaded project.
     activeProjectId=null;window.activeProjectId=null;window.INITIAL_PROJECT_ID=null;
-    resizeLogicalArtboard(staged.width,staged.height);
+    if(typeof _showOcrBoxOverlays!=='undefined')_showOcrBoxOverlays=false;
+    resizeLogicalArtboard(staged.width,staged.height,'Imported');
     staged.objects.forEach(obj=>canvaCanvas.add(obj));
     brandLogoObject=null;
     if(typeof updateOcrStatusStrip==='function')updateOcrStatusStrip();
@@ -2098,19 +2118,95 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
   window.gomziProV2?.refreshAll();
   if(typeof updateThreeLabelTextureFromCanvas==='function')updateThreeLabelTextureFromCanvas(true);
   const warnings=canvaCanvas._vectorSource.warnings;
-  showToast(kind+': '+staged.objects.length+' editable objects'+(warnings.length?' · '+warnings.join(' · '):''),warnings.length?'info':'success',6500);
+  const protectedArtwork=staged.objects.some(o=>o.assetType==='protected_svg');
+  showToast(kind+': '+staged.objects.length+(protectedArtwork?' protected artwork layer(s)':' top-level objects')+(warnings.length?' · '+warnings.join(' · '):''),warnings.length?'info':'success',6500);
 }
 async function openNativeVectorFile(file) {
   if (!canvaCanvas) return;
-  const sourceCanvas=canvaCanvas, sourceDoc=sourceCanvas._activeDocId, revision=historyIndex;
+  const sourceCanvas=canvaCanvas, sourceDoc=sourceCanvas._activeDocId, revision=historyIndex,generation=universalImportGeneration;
+  const relevant=()=>sourceCanvas===canvaCanvas&&sourceDoc===canvaCanvas._activeDocId&&revision===historyIndex&&generation===universalImportGeneration;
   try {
     if (file.size > 12*1024*1024) throw Error('SVG exceeds 12 MiB.');
-    showToast('Reading vector shapes and text…','info');
-    const staged=await window.GomziVectorStudio.stageSvg(await file.text(),file.name);
-    if(sourceCanvas!==canvaCanvas||sourceDoc!==canvaCanvas._activeDocId||revision!==historyIndex) throw Error('Document changed during import; try again.');
-    if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open as a new vector document? Save your current work first.'))return;
-    commitNativeVectorDocument(staged,'Native SVG');
-  } catch(e){showToast('SVG import: '+e.message,'error',6000);}
+    showToast('Reading original SVG geometry and checking source appearance…','info',10000);
+    const raw=await file.text();
+    let staged,fidelity,sourceOnly=false;
+    try{staged=await window.GomziVectorStudio.stageSvg(raw,file.name,{preserveGroups:true});}
+    catch(e){
+      staged={...window.GomziVectorStudio.prepareSvg(raw,{sourceMode:true}),filename:file.name,objects:[],warnings:['Editable Canvas conversion unavailable: '+e.message]};
+      sourceOnly=true;
+    }
+    try{fidelity=await window.GomziVectorStudio.compareAppearance(staged);}catch(e){staged.warnings.push('Appearance check unavailable: '+e.message);fidelity={passed:false};}
+    if(!relevant())throw Error('Document changed during import; try again.');
+    const modality=document.getElementById('nativeSvgReviewDialog');
+    const accept=async(protectedMode=false)=>{
+      if(!relevant())return showToast('Document changed. Reopen the SVG.','warn');
+      const result=protectedMode?await window.GomziVectorStudio.protectedSource(staged):staged;
+      if(!relevant())return showToast('Document changed. Original kept.','warn');
+      if(canvaCanvas.getObjects().some(o=>!o.excludeFromExport)&&!confirm('Open as a new unsaved document? Save current work first.'))return;
+      modality?.close();
+      commitNativeVectorDocument(result,protectedMode?'SVG protected appearance':fidelity.passed?'Native SVG — checked':'Native SVG — review required');
+    };
+    if(!sourceOnly&&fidelity.passed&&!staged.unresolvedFonts?.length)return await accept();
+    if(!modality)throw Error('SVG needs visual review. Current design unchanged.');
+    document.getElementById('nativeSvgOriginalPreview').src=fidelity.originalPreview||'';
+    document.getElementById('nativeSvgEditablePreview').src=fidelity.editablePreview||'';
+    document.getElementById('nativeSvgReviewInfo').textContent=(fidelity.passed?'Appearance sample passed, but fonts need review.':'The editable rendering differs from the original or could not be verified.')+' '+staged.warnings.join(' · ');
+    document.getElementById('nativeSvgAcceptEditable').disabled=sourceOnly;
+    document.getElementById('nativeSvgAcceptEditable').onclick=()=>accept().catch(e=>showToast(e.message,'error'));
+    document.getElementById('nativeSvgAcceptProtected').onclick=()=>accept(true).catch(e=>showToast(e.message,'error'));
+    document.getElementById('nativeSvgCancel').onclick=()=>modality.close();
+    if(!modality.open)modality.showModal();
+  }catch(e){showToast('SVG import: '+e.message,'error',8000);}
+}
+function getSourceSvgLayer(){
+  const objects=canvaCanvas?.getObjects().filter(o=>o.assetType==='protected_svg')||[];
+  return objects.length===1?objects[0]:null;
+}
+function readSourceSvgImage(obj){
+  const src=obj?.getSrc?.()||'';
+  if(!/^data:image\/svg\+xml;charset=utf-8,/i.test(src))throw Error('Original SVG source is unavailable.');
+  return decodeURIComponent(src.slice(src.indexOf(',')+1));
+}
+function openSourceSvgInspector(){
+  const engine=window.GomziVectorStudio,canvas=canvaCanvas,source=getSourceSvgLayer();
+  if(!source)return showToast('Open an SVG in original appearance mode to edit its source elements.','info');
+  try{
+    let svg=readSourceSvgImage(source),doc=canvas._activeDocId,rev=historyIndex,activeSource=source;
+    const dialog=document.getElementById('sourceSvgEditor'),select=document.getElementById('sourceSvgElement'),text=document.getElementById('sourceSvgText'),fill=document.getElementById('sourceSvgFill'),stroke=document.getElementById('sourceSvgStroke'),status=document.getElementById('sourceSvgStatus');
+    const elements=()=>engine.sourceElementList(svg).elements;
+    const rebuild=()=>{select.replaceChildren();elements().forEach((el,i)=>{const op=document.createElement('option');op.value=i;op.textContent=el.localName+' · '+(el.getAttribute('id')||el.textContent?.trim().slice(0,45)||'Element '+(i+1));select.append(op);});};
+    const load=()=>{const el=elements()[Number(select.value)];text.disabled=!el||!['text','tspan'].includes(el.localName)||el.children.length>0;text.value=text.disabled?'':el.textContent;fill.value='';stroke.value='';status.textContent=el?'Current fill: '+(el.getAttribute('fill')||'inherited')+' · stroke: '+(el.getAttribute('stroke')||'inherited'):'No editable source nodes';};
+    rebuild();load();select.onchange=load;
+    document.getElementById('sourceSvgClose').onclick=()=>dialog.close();
+    document.getElementById('sourceSvgDownload').onclick=()=>downloadOriginalSourceSvg(activeSource);
+    document.getElementById('sourceSvgApply').onclick=async()=>{
+      const btn=document.getElementById('sourceSvgApply');btn.disabled=true;
+      try{
+        if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(activeSource))throw Error('Document changed. Reopen source editor.');
+        const changes={};if(!text.disabled)changes.text=text.value;if(fill.value.trim())changes.fill=fill.value;if(stroke.value.trim())changes.stroke=stroke.value;
+        const updated=engine.updateSourceElement(svg,Number(select.value),changes);
+        const page=engine.prepareSvg(updated,{sourceMode:true}),staged=await engine.protectedSource({...page,filename:'Edited SVG source'});
+        const replacement=staged.objects[0];
+        if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(activeSource))throw Error('Document changed during source render.');
+        pushCanvasHistory();const prev=isHistoryLocked;isHistoryLocked=true;
+        try{const layerIndex=canvas.getObjects().indexOf(activeSource);canvas.remove(activeSource);canvas.insertAt(replacement,layerIndex,false);}
+        finally{isHistoryLocked=prev;}
+        canvas.requestRenderAll();pushCanvasHistory();rev=historyIndex;activeSource=replacement;svg=page.svg;
+        refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
+        status.textContent='Source updated. Other SVG elements and their styles were retained.';
+      }catch(e){status.textContent=e.message;}finally{btn.disabled=false;}
+    };
+    if(!dialog.open)dialog.showModal();
+  }catch(e){showToast(e.message,'error');}
+}
+function downloadOriginalSourceSvg(obj=getSourceSvgLayer()){
+  try{
+    const raw=readSourceSvgImage(obj),doc=new DOMParser().parseFromString(raw,'image/svg+xml');
+    doc.documentElement.setAttribute('width',canvaCanvas._physicalWidthMm+'mm');
+    doc.documentElement.setAttribute('height',canvaCanvas._physicalHeightMm+'mm');
+    const blob=new Blob([new XMLSerializer().serializeToString(doc)],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),anchor=document.createElement('a');
+    anchor.href=url;anchor.download=(canvaCanvas._vectorSource?.filename||'source.svg').replace(/\.[^.]+$/,'')+'-original-source.svg';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){showToast(e.message,'error');}
 }
 async function hydrateReconstructedScene(data, onComplete, options = {}) {
   if (!canvaCanvas || !data) return;
@@ -4609,7 +4705,19 @@ function initOcrTextBoxesAndQuickEdit() {
   }
 }
 
+let universalImportGeneration=0;
 async function processUniversalDesignFile(file) {
+  if(!file)return;
+  ++universalImportGeneration;
+  // All paths (Open, Full Label, drop, Photo Studio exchange) use native SVG.
+  if(/\.svg$/i.test(file.name)){
+    if(!window.GomziVectorStudio)return showToast('Native SVG engine unavailable; reload the studio. Original unchanged.','error');
+    return openNativeVectorFile(file);
+  }
+  if(/\.cdr$/i.test(file.name)&&window.openCdrImportMode)return window.openCdrImportMode(file);
+  const gen=universalImportGeneration,source=canvaCanvas,doc=source?._activeDocId,rev=historyIndex;
+  pendingImportData=null;
+  const relevant=()=>gen===universalImportGeneration&&source===canvaCanvas&&doc===source?._activeDocId&&rev===historyIndex;
   showToast(`Analyzing & reconstructing ${file.name}...`, 'info', 8000);
   const formData = new FormData();
   formData.append('file', file);
@@ -4643,7 +4751,8 @@ async function processUniversalDesignFile(file) {
     }
     if (!data?.success) return showToast(`Import error: ${data?.error || 'Failed'}`, 'error', 4500);
 
-    pendingImportData = data;
+    if(!relevant())return showToast('Document changed during import; current artwork kept.','warn');
+    pendingImportData = {...data,_relevant:relevant};
     const st = data.stats || {};
     document.getElementById('importModalTitle').textContent = `Reconstructed ${data.format?.toUpperCase()} Design: ${file.name}`;
     document.getElementById('importModalPreviewImg').src = data.preview_url || (data.format === 'svg' && data.svg_content ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data.svg_content) : '');
@@ -4652,7 +4761,7 @@ async function processUniversalDesignFile(file) {
     document.getElementById('importModalTextObjs').textContent = st.text_objects || '0';
     document.getElementById('importModalVectorObjs').textContent = `${st.vector_objects || 0} (${st.illustrations_vectorized || 0} illust., ${st.icons_vectorized || 0} icons, ${st.retained_rasters || 0} raster)`;
     const warnEl = document.getElementById('importModalWarning');
-    const warnMsgs = [...(data.warnings || [])];
+    const warnMsgs = ['Reconstruction is an approximation. Choose original appearance for fidelity; editable reconstruction requires review.',...(data.warnings || [])];
     if (data.source_render) warnMsgs.unshift(`Original PDF image: ${data.source_render.width} × ${data.source_render.height} px at ${data.source_render.dpi} PPI. Import as image preserves this render; raster source detail cannot be invented.`);
     if (data.vision_provider) warnMsgs.unshift(`Engine: Hybrid Tiled OCR + ${data.vision_provider} + VTracer`);
     if (warnMsgs.length) {
@@ -5108,6 +5217,7 @@ function initExportControls() {
     if (['svg','svg_outlined','pdf','cdr','native_cdr','open_coreldraw'].includes(fmt) && hasPathText(canvaCanvas.getObjects())) {
       return showToast('Text-on-path is retained in editable project JSON. Vector export of this effect is not verified; save the project or use a raster export.','warn',6500);
     }
+    if(fmt==='svg'&&getSourceSvgLayer()&&canvaCanvas.getObjects().filter(o=>!o.excludeFromExport).length===1)return downloadOriginalSourceSvg();
     if (fmt === 'svg' && canvaCanvas._vectorSource) {
       const oldViewport = canvaCanvas.svgViewportTransformation;
       try {

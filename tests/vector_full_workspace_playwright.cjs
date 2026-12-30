@@ -11,9 +11,10 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,headless:true,args:['--no-sandbox']});
   const p=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];
   p.on('pageerror',e=>errors.push(e.message));
+  p.on('dialog',d=>d.accept());
   const tile=require('@napi-rs/canvas').createCanvas(180,60),ctx=tile.getContext('2d');
   ctx.fillStyle='#e9f0d4';ctx.fillRect(0,0,180,60);ctx.fillStyle='#32451c';ctx.fillRect(10,10,160,40);
-  const png=tile.toDataURL('image/png');let traceCalls=0;
+  const png=tile.toDataURL('image/png');let traceCalls=0,reconstructionCalls=0;
   await p.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin!=='http://localhost')return route.abort();
@@ -22,6 +23,7 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
     const f=path.resolve(root,'.'+u.pathname);
     if(f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile())return route.fulfill({path:f});
    }
+   if(u.pathname.includes('/api/canva/import-design')){reconstructionCalls++;return route.fulfill({status:500,json:{error:'SVG should never enter reconstruction'}});}
    if(u.pathname==='/api/ai/generate')return route.fulfill({json:{success:true,image_url:png,provider:'fixture',model:'deterministic test'}});
    if(u.pathname==='/api/canva/convert-to-vector'){
     traceCalls++;assert.match(route.request().postDataJSON().image_data,/^data:image\/png;base64,/);
@@ -35,12 +37,20 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
    return route.fulfill({status:404,json:{}});
   });
   await p.goto('http://localhost/design-studio');
-  await p.waitForFunction(()=>document.querySelector('#proEngineModeTag')?.textContent==='Design Studio V6 · Ready');
+  await p.waitForFunction(()=>document.querySelector('#proEngineModeTag')?.textContent==='Design Studio V7 · Ready');
   assert.equal(await p.locator('#viewDesignStudio').isVisible(),true);
   assert.equal(await p.locator('#studioLeftPanel').evaluate(el=>el.classList.contains('collapsed')),true);
   assert.equal(await p.locator('#canvaLiveJarPanel').isVisible(),false);
   assert.equal(await p.locator('#vectorObjectsDock').isVisible(),true);
   await p.waitForFunction(()=>canvaCanvas.getObjects().length>0);
+  assert.equal(await p.locator('body').getAttribute('data-studio-theme'),'dark');
+  assert.equal(await p.locator('#vectorCommandRibbon').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(44, 47, 53)');
+  assert.ok(await p.locator('#vectorCommandRibbon svg').count()>20);
+  const color=await p.evaluate(()=>canvaCanvas.backgroundColor);
+  await p.locator('#studioThemeToggle').click();
+  assert.equal(await p.locator('body').getAttribute('data-studio-theme'),'light');
+  await p.locator('#studioThemeToggle').click();
+  assert.equal(await p.evaluate(()=>canvaCanvas.backgroundColor),color);
   const width=await p.locator('#canvaStageWrapper').evaluate(el=>el.clientWidth);
   await p.locator('#vectorFocusBtn').click();
   await p.waitForFunction(w=>document.querySelector('#canvaStageWrapper').clientWidth>w,width);
@@ -83,7 +93,42 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   if(process.env.GOMZI_PHOTO_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_PHOTO_SCREENSHOT});
   await p.locator('#sidebarNavStudio').click();
   assert.equal(await p.locator('#viewDesignStudio').isVisible(),true);
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 900 300"><defs><linearGradient id="shade"><stop offset="0" stop-color="#30261d"/><stop offset="1" stop-color="#886746"/></linearGradient></defs><rect id="base" width="900" height="300" fill="#f4efe4"/><g id="artwork"><rect id="bar" x="30" y="30" width="840" height="60" rx="8" fill="url(#shade)"/><g id="details" transform="translate(40 110)"><path id="motif" d="M0 0 L100 0 L150 160 L0 160 Z" fill="#8f9a56"/><rect x="200" width="600" height="160" fill="#d2c6ae"/></g></g></svg>';
+  const input={name:'native-fidelity.svg',mimeType:'image/svg+xml',buffer:Buffer.from(svg)};
+  await p.locator('#inputUploadFullLabel').setInputFiles(input);
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.filename==='native-fidelity.svg');
+  assert.equal(reconstructionCalls,0);
+  assert.equal(await p.evaluate(()=>canvaCanvas._vectorSource.kind),'Native SVG — checked');
+  assert.equal(await p.evaluate(()=>Math.round(canvaCanvas._physicalWidthMm)),300);
+  assert.equal(await p.evaluate(()=>{const g=canvaCanvas.getObjects().find(o=>o.name==='artwork');return g?.type==='group'&&g.getObjects().some(o=>o.name==='details'&&o.type==='group')}),true);
+  if(process.env.GOMZI_SVG_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_SVG_SCREENSHOT});
+  const textSvg='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#eee"/><text x="20" y="50" font-family="sans-serif" font-size="20"><tspan x="20" y="50" fill="#333">GOMZI</tspan><tspan x="20" y="90" fill="#575">NUTRITION</tspan></text></svg>';
+  const textResult=await p.evaluate(async src=>{const a=await GomziVectorStudio.stageSvg(src,'text.svg');return a.objects.filter(o=>o.type==='i-text').map(o=>[o.text,o.fill]);},textSvg);
+  assert.deepEqual(textResult,[['GOMZI','#333'],['NUTRITION','#575']]);
+  // Prove substantial visual damage is detected and stays outside the document.
+  const bad=await p.evaluate(async src=>{const a=await GomziVectorStudio.stageSvg(src,'damaged.svg');a.objects[0].set('fill','#ff0000');return (await GomziVectorStudio.compareAppearance(a)).passed;},svg);
+  assert.equal(bad,false);
+  const mismatch='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#fff"/><text x="15" y="145" font-family="sans-serif" font-size="100" textLength="560" lengthAdjust="spacingAndGlyphs">WIDE</text></svg>';
+  await p.locator('#universalDesignFileInput').setInputFiles({name:'needs-review.svg',mimeType:'image/svg+xml',buffer:Buffer.from(mismatch)});
+  await p.locator('#nativeSvgReviewDialog').waitFor({state:'visible'});
+  assert.equal(await p.evaluate(()=>canvaCanvas._vectorSource.filename),'native-fidelity.svg');
+  if(process.env.GOMZI_REVIEW_SCREENSHOT)await p.screenshot({path:process.env.GOMZI_REVIEW_SCREENSHOT});
+  await p.locator('#nativeSvgAcceptProtected').click();
+  await p.waitForFunction(()=>canvaCanvas._vectorSource?.kind==='SVG protected appearance');
+  assert.equal(await p.evaluate(()=>canvaCanvas.getObjects()[0].assetType),'protected_svg');
+  assert.equal(reconstructionCalls,0);
+  await p.locator('#vectorRibbonTab-create').click();
+  await p.locator('[data-pro-cmd=source_svg_edit]').click();
+  await p.locator('#sourceSvgEditor').waitFor({state:'visible'});
+  await p.locator('#sourceSvgElement').selectOption({label:'text · WIDE'});
+  await p.locator('#sourceSvgText').fill('SOURCE EDIT');
+  await p.locator('#sourceSvgFill').fill('#ba5522');
+  await p.locator('#sourceSvgApply').click();
+  await p.waitForFunction(()=>document.querySelector('#sourceSvgStatus').textContent.includes('Source updated'));
+  assert.equal(await p.evaluate(()=>{const raw=readSourceSvgImage(getSourceSvgLayer());return raw.includes('SOURCE EDIT')&&raw.includes('textLength="560"')&&raw.includes('#ba5522')}),true);
+  await p.locator('#sourceSvgClose').click();
   assert.deepEqual(errors,[]);
+  console.log('PASS: graphite/light switching preserves artwork colors, local icons, both SVG upload entry points, nested groups, original physical size, positioned text, sampled visual fidelity gate, protected source fallback and direct source text/paint editing.');
   console.log('PASS: production Design Studio template, focus canvas, AI generation + trace + selected raster trace, dock switching, native Photo Studio and back in Chromium (API stubs).');
  }finally{if(browser)await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

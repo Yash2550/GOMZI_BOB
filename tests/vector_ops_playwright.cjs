@@ -17,7 +17,7 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>window.ready||window.fixtureError);
   assert.equal(await p.evaluate(()=>window.fixtureError),undefined);
   async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-menu=vector] [data-pro-cmd='+name+']').click();}
-  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Design Studio V6 · Ready');
+  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Design Studio V7 · Ready');
   assert.equal(await p.locator('#drawerVector').isVisible(),true);
   await p.locator('#vectorRibbonTab-arrange').click();
   await p.locator('#vectorRibbon-arrange [data-pro-cmd=align_left]').click();

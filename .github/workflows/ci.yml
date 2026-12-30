@@ -56,6 +56,8 @@ jobs:
           GOMZI_FULL_SCREENSHOT: design-studio-full.png
           GOMZI_PHOTO_SCREENSHOT: photo-studio-full.png
           GOMZI_AI_SCREENSHOT: design-studio-ai.png
+          GOMZI_SVG_SCREENSHOT: design-studio-svg.png
+          GOMZI_REVIEW_SCREENSHOT: design-studio-svg-review.png
         run: node tests/vector_full_workspace_playwright.cjs
       - name: Save browser screenshot
         if: always()
@@ -67,3 +69,5 @@ jobs:
             design-studio-full.png
             photo-studio-full.png
             design-studio-ai.png
+            design-studio-svg.png
+            design-studio-svg-review.png

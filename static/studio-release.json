@@ -1,6 +1,6 @@
 {
   "workspace": "GOMZI Design Studio",
-  "release": "vector-6",
+  "release": "vector-7",
   "required_modules": [
     "studio_vector.js",
     "studio_vector_ops.js",
