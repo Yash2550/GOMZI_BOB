@@ -95,6 +95,8 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   assert.equal(await p.locator('#viewDesignStudio').isVisible(),true);
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 900 300"><defs><linearGradient id="shade"><stop offset="0" stop-color="#30261d"/><stop offset="1" stop-color="#886746"/></linearGradient></defs><rect id="base" width="900" height="300" fill="#f4efe4"/><g id="artwork"><rect id="bar" x="30" y="30" width="840" height="60" rx="8" fill="url(#shade)"/><g id="details" transform="translate(40 110)"><path id="motif" d="M0 0 L100 0 L150 160 L0 160 Z" fill="#8f9a56"/><rect x="200" width="600" height="160" fill="#d2c6ae"/></g></g></svg>';
   const input={name:'native-fidelity.svg',mimeType:'image/svg+xml',buffer:Buffer.from(svg)};
+  const check=await p.evaluate(async src=>{const st=await GomziVectorStudio.stageSvg(src,'fixture.svg',{preserveGroups:true});const v=await GomziVectorStudio.compareAppearance(st);return {passed:v.passed,mean:v.mean,different:v.different,local:v.local,objects:st.objects.map(o=>({name:o.name,type:o.type}))};},svg);
+  console.log('SVG geometry fidelity:',JSON.stringify(check));assert.equal(check.passed,true);
   await p.locator('#inputUploadFullLabel').setInputFiles(input);
   await p.waitForFunction(()=>canvaCanvas._vectorSource?.filename==='native-fidelity.svg');
   assert.equal(reconstructionCalls,0);

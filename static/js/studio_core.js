@@ -24,6 +24,12 @@ let studioArtboards = [
 let activeArtboardIdx = 0;
 
 function initStudioTheme(){
+  // Admin template starts directly in Design Studio, before any navigation
+  // event. Initialize the same lifecycle flags that switchMainView sets.
+  if(!document.body.dataset.activeView&&document.getElementById('viewDesignStudio')?.classList.contains('active')){
+    if(window.GomziWorkspaceManager?.activate)window.GomziWorkspaceManager.activate('studio');
+    else{document.body.dataset.activeView='studio';document.body.dataset.studioActive='true';}
+  }
   const button=document.getElementById('studioThemeToggle');
   const apply=theme=>{
     document.body.dataset.studioTheme=theme;
