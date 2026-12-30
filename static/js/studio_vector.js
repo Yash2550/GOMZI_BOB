@@ -138,6 +138,9 @@
   // Leave unsupported runs intact for the source-vs-editor fidelity gate.
   function prepareTextRuns(source){
     const doc=new DOMParser().parseFromString(source,'image/svg+xml');
+    // Fabric inserts its own anonymous viewBox transform group. Only reify
+    // source groups, not the parser-generated wrapper.
+    for(const group of Array.from(doc.documentElement.querySelectorAll('g')))group.setAttribute('data-gomzi-source-group','1');
     for(const text of Array.from(doc.documentElement.querySelectorAll('text'))){
       const spans=Array.from(text.children);
       if(!spans.length||spans.some(n=>n.localName!=='tspan'||n.children.length||['dx','dy','rotate','transform','textLength'].some(k=>n.hasAttribute(k))))continue;
@@ -268,7 +271,7 @@
           } catch(err){reject(err);}
         },(el,obj)=>{
           if(!obj)return;
-          const names=[],trail=[];for(let p=el.parentNode;p&&p.localName!=='svg';p=p.parentNode){if(p.localName==='g'){trail.unshift(p);if(p.getAttribute('id'))names.unshift(p.getAttribute('id'));}}
+          const names=[],trail=[];for(let p=el.parentNode;p&&p.localName!=='svg';p=p.parentNode){if(p.localName==='g'&&p.getAttribute('data-gomzi-source-group')==='1'){trail.unshift(p);if(p.getAttribute('id'))names.unshift(p.getAttribute('id'));}}
           trails.set(obj,trail);
           obj.name=el.getAttribute('id')||el.localName;
           obj.layerCategory=names.join(' / ')||'Vector Artwork';
