@@ -4,6 +4,10 @@ from __future__ import annotations
 import io
 import os
 import sys
+import tempfile
+import shutil
+
+import pytest
 
 import fitz  # PyMuPDF
 from lxml import etree
@@ -19,14 +23,18 @@ from reconstruction_engine.vector_exporter import (
 )
 
 
-def _ensure_static_cdr_asset() -> str:
-    rel = "static/cdr_assets/v8_test_fixture/test_badge.png"
-    abs_p = os.path.join(ROOT_DIR, rel)
-    os.makedirs(os.path.dirname(abs_p), exist_ok=True)
-    if not os.path.isfile(abs_p):
-        im = Image.new("RGB", (32, 32), (220, 40, 40))
-        im.save(abs_p, format="PNG")
-    return "/" + rel
+@pytest.fixture
+def managed_asset_url():
+    """Build a real PNG even in a shallow, LFS-unhydrated CI checkout."""
+    parent = os.path.join(ROOT_DIR, "static", "cdr_assets")
+    os.makedirs(parent, exist_ok=True)
+    folder = tempfile.mkdtemp(prefix="v8_runtime_", dir=parent)
+    try:
+        abs_p = os.path.join(folder, "test_badge.png")
+        Image.new("RGB", (32, 32), (220, 40, 40)).save(abs_p, format="PNG")
+        yield "/" + os.path.relpath(abs_p, ROOT_DIR).replace(os.sep, "/")
+    finally:
+        shutil.rmtree(folder)
 
 
 def test_v8_zero_opacity_hidden_in_svg_and_pdf():
@@ -71,8 +79,8 @@ def test_v8_svg_preserves_exact_z_order_across_layers():
     assert 0 < idx_rect1 < idx_txt < idx_rect2, "SVG layer grouping broke original z-order!"
 
 
-def test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset():
-    asset_url = _ensure_static_cdr_asset()
+def test_v8_pdf_multi_stop_gradient_and_polygon_and_evenodd_and_managed_asset(managed_asset_url):
+    asset_url = managed_asset_url
     scene = {
         "width": 300,
         "height": 150,

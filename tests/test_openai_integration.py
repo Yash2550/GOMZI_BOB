@@ -38,7 +38,10 @@ def test_gitignore_and_env_example_and_no_hardcoded_key():
         assert "sk-proj-" not in txt, f"Hardcoded OpenAI key found in {rel}!"
 
 
-def test_provider_status_masks_openai_key_and_exposes_v11_models():
+def test_provider_status_masks_openai_key_and_exposes_v11_models(monkeypatch):
+    # Unit test must not depend on a paid provider credential or local .env.
+    monkeypatch.setattr(ai_provider_service, "load_dotenv", lambda **kwargs: None)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-provider-mask-fixture-12345678")
     providers = ai_provider_service.get_provider_status()
     oa = next((p for p in providers if p["id"] == "openai"), None)
     assert oa is not None
