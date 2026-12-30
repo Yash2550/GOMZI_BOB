@@ -1072,6 +1072,8 @@
       }
 
       if (tool === 'text' || tool === 'para_text') {
+        const target=typeof studioTextTarget==='function'?studioTextTarget(opt):null;
+        if(target&&typeof editStudioTextTarget==='function'&&editStudioTextTarget(target))return;
         insertTextAtCenter(tool === 'para_text', p);
         return;
       }
@@ -1310,16 +1312,7 @@
       if(obj.pdfSourceText||['i-text','text','textbox'].includes(obj.type)){
         const edit=document.createElement('button');edit.type='button';edit.className='pro-tree-act';
         edit.title='Edit text';edit.setAttribute('aria-label','Edit text '+label);edit.textContent='✎';
-        const editText=()=>{
-          if(obj.pdfSourceText){if(typeof editPdfSourceText==='function')editPdfSourceText(obj);return;}
-          if(!editableObject(obj)){notify('Unlock text before editing');return;}
-          for(let parent=obj.group;parent;parent=parent.group)if(parent.lockMovementX||parent.locked){notify('Unlock parent group before editing');return;}
-          const next=prompt('Edit text',obj.text);if(next===null||next===obj.text)return;
-          if(typeof pushCanvasHistory==='function')pushCanvasHistory();
-          obj.set('text',next);obj.initDimensions?.();obj.setCoords();
-          for(let parent=obj.group;parent;parent=parent.group){parent.dirty=true;parent.objectCaching=false;}
-          commitMutation(canvas,obj);
-        };
+        const editText=()=>{if(typeof editStudioTextTarget==='function')editStudioTextTarget(obj);};
         edit.onclick=e=>{e.stopPropagation();editText();};
         nameSpan.addEventListener('dblclick',editText);
         row.appendChild(edit);

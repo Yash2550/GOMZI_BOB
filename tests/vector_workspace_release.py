@@ -25,10 +25,10 @@ assert 'collapsed' in by_id['studioLeftPanel']['class'].split()
 assert 'hidden' in by_id['canvaLiveJarPanel']
 assert 'hidden' not in by_id['vectorObjectsDock']
 release=json.loads((ROOT/'static/studio-release.json').read_text())
-assert release['release']=='vector-7.4' and release['default_drawer']=='collapsed'
+assert release['release']=='vector-7.4.1' and release['default_drawer']=='collapsed'
 for script in release['required_modules']:
     assert (ROOT/'static/js'/script).is_file()
-    assert attrs(src='/static/js/'+script+'?v=vector-7.4'), script
+    assert attrs(src='/static/js/'+script+'?v=vector-7.4.1'), script
 script=(ROOT/'static/js/studio_pro_v2.js').read_text()
 core=(ROOT/'static/js/studio_core.js').read_text()
 all_commands={a.get('data-pro-cmd') for _,a in nodes}
@@ -76,7 +76,7 @@ assert 'PORT=5050' in (ROOT/'Start-Vector-Studio.cmd').read_text()
 assert release['default_ocr_overlay'] is False
 assert 'let _showOcrBoxOverlays = false' in core
 assert 'window.GomziVectorWorkspace.nearestSnap' in core
-assert '!e.target.isNativeVectorText' in core
+assert 'editStudioTextTarget(target)' in core and 'editStudioTextTarget(target)' in script
 
 assert 'switchVectorDock(p.hidden' in core
 print(f"PASS: canvas-first layout, {len(ribbon)} ribbon commands, independent 3D dock. ")

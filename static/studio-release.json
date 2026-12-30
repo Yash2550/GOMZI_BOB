@@ -1,6 +1,6 @@
 {
   "workspace": "GOMZI Design Studio",
-  "release": "vector-7.4",
+  "release": "vector-7.4.1",
   "required_modules": [
     "studio_vector.js",
     "studio_core.js",
@@ -17,8 +17,8 @@
   "default_port": 5050,
   "default_ocr_overlay": false,
   "asset_sha256": {
-    "templates/index.html": "e980cc2ad08bfdfeef8b6a6963ebff63c8481f94e302667719bb0eab6e49e1af",
-    "templates/photo_studio.html": "a12ed9ff9977708830a0083ade12c02d1480376c218b35774b92476e6ed56172",
+    "templates/index.html": "233ae7870ca6fdff76bcec89f1e5466b95988cdc597d6c3bb8f19d97a60a89aa",
+    "templates/photo_studio.html": "91ed00ca2ea810f8f3835acfba18f28231d70db102bbd98f67674a9616317746",
     "static/photo_editor.html": "bb50493c1db74650a555f779142486b35ee04ce9d399d8d4278542adf40a6de7",
     "static/css/gomzi_studio.css": "757af0153882ce270858a942f290540f8529900661f686dd2129201879b23315",
     "static/css/photo_studio.css": "64d330cf8abf6df149fe617d0abaca61035e56269300e77afaeabada05b6a1c5",
@@ -27,17 +27,18 @@
     "static/js/vendor/fabric-5.3.0.min.js": "723f5a429fe3ce7d6db07c6c7870944a203c3686bcfd902e4a1820cf522307f5",
     "static/js/vendor/ag-psd-34.2.9.min.js": "ac3be269294a6f7a24a2b4bc4ed7c6d1e048c9792c696637c95eba3c0360320f",
     "static/js/studio_vector.js": "313b6a1f1d0ccacc4b89d1424076c0a732d6fef6d1d0c55071315bdba3b1f393",
-    "static/js/studio_core.js": "3fc966b9011da88a7106f39597a2874aa353f12bfc7b58caee06b3df48631866",
+    "static/js/studio_core.js": "884be2f6062b5ce2e1d08c2bc0ea79c6eaa80a4839eb82497e5f48c6ac6d2686",
     "static/js/studio_vector_ops.js": "c3ba1a8cedab59646b934a5bade14f77eb86791d6e99ca32b5256e9c9d237420",
     "static/js/studio_vector_workspace.js": "1aa626f828f42eb524682dcfb5be8094f042b36c2cb270f89e0b7109a86489ee",
     "static/js/studio_ai.js": "febac9ab5c3392117c676bd47fe58c060e994b944afba210b1e2ac36da8f9ec1",
-    "static/js/studio_pro_v2.js": "5edd332af9981d40e6e3f67b14a9a49c31737af30ada4b4a86d9c326c9dbcc6a",
+    "static/js/studio_pro_v2.js": "0e0c3a3539e3cf2dabb7f64ef050afe30869a5e83766e8fe6cfb3d70e86e9c5f",
     "static/js/studio_modules.js": "333625960545e6af774ec67163bc69d95e00a488fd9b7c7975db3cc169300aeb",
     "static/js/studio_3d.js": "20d01ea62317689d1d6c9fd4943ddb06cf4cf4d3a00020e5f0e0ed901dea082e"
   },
   "backend_sha256": {
-    "app.py": "a41a77baf73ab665c4c8bdd97c27c2849a59858dbbeba74ff333c17627094285",
+    "app.py": "74303911d08abb5a3ec7a924ad77345c9b15308b58b90c6eb0fdc7c69bfd5b71",
     "services/photo_document_preview.py": "de17a2a89ac4163426a81b82221c9aa52c77191cf2c5f031f67f1dd034cfbe8a",
-    "services/photo_editable_document.py": "1f13c9fc1e079b7c95da6f1547dde46e925b25b06cf32bdebc306bd4ea8b903c"
+    "services/photo_editable_document.py": "1f13c9fc1e079b7c95da6f1547dde46e925b25b06cf32bdebc306bd4ea8b903c",
+    "verify_studio_release.py": "25057253558b90a42be2e7d9fabcd82256239929266836e0bf3ab1608d5be095"
   }
 }

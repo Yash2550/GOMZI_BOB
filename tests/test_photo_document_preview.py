@@ -78,3 +78,12 @@ def test_real_pdf_render_endpoint_authenticated(monkeypatch):
     assert result["layers"][0]["text"]["str"] == "GOMZI PDF"
     assert "<path" in result["vector_svg"]
     assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_running_studio_release_health():
+    from app import app
+    response=app.test_client().get("/health/studio")
+    assert response.status_code==200, response.get_json()
+    result=response.get_json()
+    assert result["ready"] and result["pdf_route"] and result["backend"]>=3
+    assert response.headers["Cache-Control"]=="no-store"

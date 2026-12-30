@@ -51,6 +51,28 @@ print(Environment(loader=FileSystemLoader('templates')).get_template('index.html
   assert.equal(await p.locator('#vectorObjectsDock').isVisible(),true);
   await p.waitForFunction(()=>canvaCanvas.getObjects().length>0);
   assert.equal(await p.locator('body').getAttribute('data-studio-theme'),'dark');
+  // Actual pointer + keyboard edits, not a synthetic modification of text.
+  const getTitle=()=>p.evaluate(()=>{
+    const o=canvaCanvas.getObjects().find(x=>x.name==='Main Product Title');
+    const point=fabric.util.transformPoint(o.getCenterPoint(),canvaCanvas.viewportTransform),r=canvaCanvas.upperCanvasEl.getBoundingClientRect();
+    return {x:r.left+point.x,y:r.top+point.y,text:o.text,weight:o.fontWeight,family:o.fontFamily,size:o.fontSize,left:o.left,top:o.top,count:canvaCanvas.getObjects().length,editing:o.isEditing};
+  });
+  const titleBefore=await getTitle();
+  await p.mouse.dblclick(titleBefore.x,titleBefore.y);
+  await p.waitForFunction(()=>canvaCanvas.getObjects().find(x=>x.name==='Main Product Title').isEditing);
+  await p.keyboard.press('Control+a');await p.keyboard.insertText('EDITED WHEY');
+  await p.waitForFunction(()=>canvaCanvas.getObjects().find(x=>x.name==='Main Product Title').text==='EDITED WHEY');
+  const titleAfter=await getTitle();
+  for(const k of ['weight','family','size','left','top','count'])assert.equal(titleAfter[k],titleBefore[k],k);
+  await p.evaluate(()=>canvaCanvas.getActiveObject().exitEditing());
+  await p.locator('#proToolbox [data-pro-tool=text]').click();
+  await p.mouse.click(titleAfter.x,titleAfter.y);
+  await p.waitForFunction(()=>canvaCanvas.getObjects().find(x=>x.name==='Main Product Title').isEditing);
+  assert.equal((await getTitle()).count,titleBefore.count);
+  await p.keyboard.press('Control+a');await p.keyboard.insertText(titleBefore.text);
+  await p.evaluate(()=>{canvaCanvas.getActiveObject().exitEditing();gomziProV2.setActiveTool('pick');});
+  await p.waitForFunction(t=>canvaCanvas.getObjects().find(x=>x.name==='Main Product Title').text===t,titleBefore.text);
+
   assert.equal(await p.locator('#vectorCommandRibbon').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(44, 47, 53)');
   assert.ok(await p.locator('#vectorCommandRibbon svg').count()>20);
   assert.equal(await p.evaluate(()=>Math.ceil(4338*boundedThreePreviewScale(4338,1492,4096))),4096);

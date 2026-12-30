@@ -237,6 +237,20 @@ def api_liveness_health():
     return jsonify({"status": "ok", "pid": os.getpid(), "uptime_seconds": int(time.time() - _APP_START_TS)}), 200
 
 
+@app.route("/health/studio", methods=["GET"])
+def api_studio_release_health():
+    """Check the running server's route and release files, without exposing paths."""
+    from verify_studio_release import verify_release
+    result = verify_release()
+    pdf_route = any(rule.rule == "/api/photo-studio/render-document" and "POST" in rule.methods
+                    for rule in app.url_map.iter_rules())
+    ready = result["ready"] and pdf_route
+    response = jsonify(release=result["release"], ready=ready, pdf_route=pdf_route,
+                       assets=result["assets"], backend=result["backend"])
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if ready else 503
+
+
 @app.route("/ready", methods=["GET"])
 @app.route("/health/ready", methods=["GET"])
 def api_readiness_health():
@@ -306,7 +320,7 @@ def enforce_workspace_auth():
     """Server-side authentication and RBAC guard for all Admin Workspace pages & APIs."""
     endpoint = request.endpoint or ""
     if (
-        endpoint in ("static", "health", "api_liveness_health", "api_readiness_health")
+        endpoint in ("static", "health", "api_liveness_health", "api_readiness_health", "api_studio_release_health")
         or request.path in ("/health", "/ready", "/health/live", "/health/ready")
         or endpoint.startswith("auth.")
         or request.path.startswith("/static/")
@@ -5763,6 +5777,9 @@ def api_inpaint_multi_mask():
 
 
 if __name__ == "__main__":
+    from verify_studio_release import main as verify_studio_startup
+    if verify_studio_startup():
+        raise SystemExit("Studio release files do not match. Preserve local work and update the recovery branch.")
     use_reloader = os.getenv("FLASK_USE_RELOADER", "0") == "1"
     app.run(
         host="127.0.0.1",

@@ -3455,13 +3455,9 @@ function initOcrTextBoxesAndQuickEdit() {
     editLabelBtn.onclick = () => {
       activateSmartTextEditMode(true);
       if (canvaCanvas) {
-        const firstText = canvaCanvas.getObjects().find(o => (o.isOcrHotspot || o.assetType === 'editable_text') && o.visible !== false);
+        const firstText = canvaCanvas.getObjects().find(o => (o.pdfSourceText || o.isOcrHotspot || ['i-text','textbox','text'].includes(o.type)) && o.visible !== false && !o.isProtectedBrandLogo);
         if (firstText) {
-          canvaCanvas.setActiveObject(firstText);
-          canvaCanvas.renderAll();
-          if (typeof window._openQuickEditForTarget === 'function') {
-            window._openQuickEditForTarget(firstText, { enterInline: false });
-          }
+          editStudioTextTarget(firstText);
         } else {
           showToast('Upload a label or click Detect Text (OCR) to detect editable text regions.', 'info');
         }
@@ -4546,23 +4542,11 @@ function initOcrTextBoxesAndQuickEdit() {
   const _restoreOriginalStyle = () => {
     if (!origState) return;
     if (preserveStyleChk) preserveStyleChk.checked = true;
-    const confBadge = document.getElementById('quickEditFontConfBadge');
-    if (confBadge) {
-      if (obj.isNativeVectorText) {
-        confBadge.textContent = 'Native Vector';
-      } else {
-        const pct = Math.round((src.fontConfidence || src.conf || 0.85) * 100);
-        confBadge.textContent = `${pct}% match`;
-      }
-    }
     const gradBar = document.getElementById('quickEditGradientPreview');
-    if (gradBar) {
-      if (Array.isArray(detectedGrad) && detectedGrad.length >= 3) {
-        gradBar.style.display = 'block';
-        gradBar.style.background = `linear-gradient(90deg, ${detectedGrad[0]}, ${detectedGrad[1]}, ${detectedGrad[2]})`;
-      } else {
-        gradBar.style.display = 'none';
-      }
+    if(gradBar){
+      const colors=origState.gradientColors;
+      gradBar.style.display=Array.isArray(colors)&&colors.length>=3?'block':'none';
+      if(Array.isArray(colors)&&colors.length>=3)gradBar.style.background='linear-gradient(90deg, '+colors.slice(0,3).join(', ')+')';
     }
     const cmpStrip = document.getElementById('quickEditCompareStrip');
     if (cmpStrip) cmpStrip.style.display = 'none';
@@ -4716,10 +4700,8 @@ function initOcrTextBoxesAndQuickEdit() {
       }
     });
     canvaCanvas.on('mouse:dblclick', (e) => {
-      if(e.target?.pdfSourceText){editPdfSourceText(e.target);return;}
-      if (e.target && !e.target.isNativeVectorText && (e.target.isOcrHotspot || e.target.assetType === 'editable_text')) {
-        _syncPopover(e.target, { enterInline: true });
-      }
+      const target=studioTextTarget(e);
+      if(target)editStudioTextTarget(target);
     });
     canvaCanvas.on('selection:created', (e) => {
       const sel = e.selected?.[0];
@@ -4838,6 +4820,47 @@ async function loadPdfSourceFonts(source) {
     const task=new FontFace(family,'url("'+f.data+'")').load().then(face=>{document.fonts.add(face);return family;}).catch(()=>null);
     loadedPdfFaces.set(f.id,task);return await task;
   }));
+}
+// One text interaction path. Native text is not routed through OCR or
+// reconstructed with different typography just because the text tool was used.
+function studioTextTarget(event){
+  const targets=[...(event?.subTargets||[]),event?.target];
+  return targets.find(o=>o&&(o.pdfSourceText||o.isOcrHotspot||['text','i-text','textbox'].includes(o.type)))||null;
+}
+function editStudioTextTarget(obj){
+  const canvas=canvaCanvas;
+  if(!canvas||!obj||!(obj.pdfSourceText||obj.isOcrHotspot||['text','i-text','textbox'].includes(obj.type)))return false;
+  if(obj.pdfSourceText){editPdfSourceText(obj);return true;}
+  if(obj.visible===false||obj.isLockedArtwork||obj.locked||(obj.isProtectedBrandLogo&&!obj._logoUnlocked)){
+    showToast('Unlock the text layer before editing.','info');return true;
+  }
+  // OCR hit regions are intentionally movement-locked; text repair still works.
+  if(obj.isOcrHotspot){window._openQuickEditForTarget?.(obj,{enterInline:true});return true;}
+  if(obj.lockMovementX||obj.lockMovementY){showToast('Unlock the text layer before editing.','info');return true;}
+  for(let parent=obj.group;parent;parent=parent.group){
+    if(parent.locked||parent.lockMovementX||parent.lockMovementY||parent.visible===false){
+      showToast('Unlock the parent group before editing.','info');return true;
+    }
+  }
+  if(obj.isOcrHotspot||obj.ocrRegionMeta){
+    window._openQuickEditForTarget?.(obj,{enterInline:true});return true;
+  }
+  // Native top-level IText/Textbox edits in place. Preserve the original
+  // object, font weight, styles, position, transforms and layer identity.
+  if(!obj.group&&typeof obj.enterEditing==='function'){
+    canvas.setActiveObject(obj);
+    if(!obj.isEditing)obj.enterEditing();
+    obj.hiddenTextarea?.focus();canvas.requestRenderAll();return true;
+  }
+  // Fabric groups and plain Text are edited in place via the text dialog.
+  const next=prompt('Edit text',obj.text);
+  if(next!==null&&next!==obj.text){
+    pushCanvasHistory();obj.set('text',next);obj.initDimensions?.();obj.setCoords();
+    for(let parent=obj.group;parent;parent=parent.group){parent.dirty=true;}
+    canvas.fire('object:modified',{target:obj});canvas.requestRenderAll();
+    pushCanvasHistory();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
+  }
+  return true;
 }
 async function editPdfSourceText(obj) {
   const canvas=canvaCanvas,doc=canvas?._activeDocId,rev=historyIndex;
