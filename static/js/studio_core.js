@@ -1413,12 +1413,13 @@ function redoCanvas() {
   loadHistoryIndex(historyIndex);
 }
 
-function loadHistoryIndex(idx) {
+async function loadHistoryIndex(idx) {
   if (!canvaCanvas || !canvasHistory[idx]) return;
   isHistoryLocked = true;
   const snapshot = JSON.parse(canvasHistory[idx]);
   const geometry = snapshot._documentGeometry;
   delete snapshot._documentGeometry;
+  await loadPdfSourceFonts(geometry?.vectorSource);
   canvaCanvas.loadFromJSON(snapshot, () => {
     if (geometry && geometry.width && geometry.height) {
       canvaCanvas._physicalWidthMm = geometry.physicalWidthMm;
@@ -2109,7 +2110,7 @@ function commitNativeVectorDocument(staged, kind, data = {}) {
     canvaCanvas._artifactId = data.artifact_id || null;
     canvaCanvas._activeCdrDocId = data.doc_id || null;
     canvaCanvas._originalReferenceUrl = data.original_url || null;
-    canvaCanvas._vectorSource = {filename:staged.filename,kind,warnings:[...staged.warnings,...(data.warnings||[])]};
+    canvaCanvas._vectorSource = {filename:staged.filename,kind,...(staged.pdfFonts?{pdfFonts:staged.pdfFonts}:{}),warnings:[...staged.warnings,...(data.warnings||[])]};
     canvaCanvas._ocrRegions=[];canvaCanvas._ocrLogInfo=null;canvaCanvas._lastFidelity=null;
     canvaCanvas._lastHydrationStats = {requested:staged.objects.length,hydrated:staged.objects.length,skipped:0,aborted:false};
     canvaCanvas._activeDocId = 'vector_'+Date.now();
@@ -4760,7 +4761,7 @@ async function openSourcePdfDesign(file, relevant) {
       const im=await imageFrom(l.png,{left:l.x,top:l.y,assetType:'pdf_source_text',name:'Text: '+t.str.slice(0,80),lockMovementX:true,lockMovementY:true,lockScalingX:true,lockScalingY:true,lockRotation:true,hasControls:false,pdfSourceText:{...t,cacheX:l.x,cacheY:l.y}});
       objects.push(im);
     }
-    staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,
+    staged={objects,width:d.width,height:d.height,dimensions:{width:d.width_mm||d.width*25.4/d.dpi,height:d.height_mm||d.height*25.4/d.dpi},filename:file.name,pdfFonts:d.fonts||{},
       warnings:['Original PDF pixels retained; '+d.layers.length+' individual text cache layers. Double-click a text layer to edit. Graphics and unsupported text remain protected; first page only.']};
   }else{
     const blob=await res.blob();if(blob.type!=='image/png')throw Error('Unexpected PDF response');
@@ -4773,16 +4774,38 @@ async function openSourcePdfDesign(file, relevant) {
   if(!confirm('Open PDF as a new unsaved design? Save current work first.'))return;
   commitNativeVectorDocument(staged,'PDF original appearance');
 }
-function editPdfSourceText(obj) {
-  if(!obj?.pdfSourceText||!canvaCanvas?.getObjects().includes(obj))return;
+// PDF font aliases avoid substituting another locally installed face with the
+// same family name. Only fonts already cleared for embedding by the backend
+// are sent here. A subset cannot be used for characters it does not contain.
+const loadedPdfFaces=new Map();
+async function loadPdfSourceFonts(source) {
+  const faces=Object.values(source?.pdfFonts||{}).slice(0,32);
+  let budget=0;
+  await Promise.all(faces.map(async f=>{
+    if(!/^pdf-[a-f0-9]{20}$/.test(f?.id||'')||!/^data:font\/ttf;base64,[a-z0-9+/=]+$/i.test(f.data||'')||
+       !Array.isArray(f.codes)||(budget+=f.data.length)>4*1024*1024)return;
+    if(loadedPdfFaces.has(f.id))return await loadedPdfFaces.get(f.id);
+    const family='GomziPDF-'+f.id;
+    const task=new FontFace(family,'url("'+f.data+'")').load().then(face=>{document.fonts.add(face);return family;}).catch(()=>null);
+    loadedPdfFaces.set(f.id,task);return await task;
+  }));
+}
+async function editPdfSourceText(obj) {
+  const canvas=canvaCanvas,doc=canvas?._activeDocId,rev=historyIndex;
+  if(!obj?.pdfSourceText||!canvas?.getObjects().includes(obj))return;
   const t=obj.pdfSourceText;
-  const next=prompt('Edit PDF text. The original ink is retained until you confirm; the replacement uses an available font and may differ.',t.str);
+  const next=prompt('Edit PDF text. Original ink stays until confirmed; review replacement spacing before export.',t.str);
   if(next===null||next===t.str)return;
-  const text=new fabric.IText(next,{left:t.x+(obj.left-(obj.pdfSourceText.cacheX??obj.left)),top:t.y+(obj.top-(obj.pdfSourceText.cacheY??obj.top)),originX:'left',originY:'top',fontFamily:t.font||'Arial',fontSize:t.size,fill:t.color||'#000000',fontWeight:t.bold?'bold':'normal',fontStyle:t.italic?'italic':'normal',name:'PDF text',assetType:'editable_text',isNativeVectorText:true,originalText:t.str});
-  pushCanvasHistory();const idx=canvaCanvas.getObjects().indexOf(obj),old=isHistoryLocked;isHistoryLocked=true;
-  try{canvaCanvas.remove(obj);canvaCanvas.insertAt(text,idx,false);canvaCanvas.setActiveObject(text);}finally{isHistoryLocked=old;}
-  canvaCanvas.requestRenderAll();pushCanvasHistory();refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
-  showToast('Text edited; review font and position before export.','info');
+  const source=canvas._vectorSource,face=source?.pdfFonts?.[t.sourceFont];
+  await loadPdfSourceFonts(source);
+  const embedded=face&&Array.isArray(face.codes)&&[...next].every(ch=>face.codes.includes(ch.codePointAt(0)))&&await loadedPdfFaces.get(face.id);
+  if(canvas!==canvaCanvas||doc!==canvas._activeDocId||rev!==historyIndex||!canvas.getObjects().includes(obj))return showToast('Document changed; edit cancelled.','warn');
+  if(!embedded&&!confirm('Original embedded font is unavailable for the replacement characters. Use '+(t.font||'Arial')+' and review appearance?'))return;
+  const text=new fabric.IText(next,{left:t.x+(obj.left-(t.cacheX??obj.left)),top:t.y+(obj.top-(t.cacheY??obj.top)),originX:'left',originY:'top',fontFamily:embedded||t.font||'Arial',fontSize:t.size,fill:t.color||'#000000',fontWeight:embedded?'normal':t.bold?'bold':'normal',fontStyle:embedded?'normal':t.italic?'italic':'normal',name:'PDF text',assetType:'editable_text',isNativeVectorText:true,originalText:t.str,fontFaceId:embedded?face.id:undefined});
+  pushCanvasHistory();const idx=canvas.getObjects().indexOf(obj),old=isHistoryLocked;isHistoryLocked=true;
+  try{canvas.remove(obj);canvas.insertAt(text,idx,false);canvas.setActiveObject(text);}finally{isHistoryLocked=old;}
+  canvas.requestRenderAll();pushCanvasHistory();refreshLayersList();window.gomziProV2?.refreshAll();setSaveStatus('unsaved');
+  showToast(embedded?'Original embedded font used; review spacing before export.':'Text edited with a fallback font; review before export.','info');
 }
 
 let universalImportGeneration=0;

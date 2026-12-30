@@ -158,6 +158,8 @@ async function openProjectById(projId) {
       try { cj = JSON.parse(cj); } catch (_) { cj = {}; }
     }
     cj = cj || {};
+    if(typeof loadPdfSourceFonts==='function')await loadPdfSourceFonts(cj.vectorSource);
+    if(loadToken!==_activeDocLoadToken)return;
 
     // Clear previous document objects and OCR state immediately so stale artwork/regions never linger
     if (canvaCanvas) {

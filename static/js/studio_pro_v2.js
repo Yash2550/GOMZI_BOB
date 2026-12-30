@@ -1404,6 +1404,7 @@
     if(!Array.isArray(json.objects)||json.objects.length>10000||![g.width,g.height,g.physicalWidthMm,g.physicalHeightMm].every(x=>Number.isFinite(x)&&x>0)||g.width>8192||g.height>8192||g.width*g.height>16000000){notify('Invalid or oversized page; existing page kept.');return false;}
     pageBusy=true;let stage;
     try{
+      if(typeof loadPdfSourceFonts==='function')await loadPdfSourceFonts(g.vectorSource);
       stage=new fabric.StaticCanvas(null,{width:1,height:1,renderOnAddRemove:false});
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>reject(Error('Page loading timed out.')),20000);

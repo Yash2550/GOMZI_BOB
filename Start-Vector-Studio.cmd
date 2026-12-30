@@ -1,9 +1,9 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-echo GOMZI Design Studio - Graphite V7.1
+echo GOMZI Design Studio - Graphite V7.2
 if not exist "static\studio-release.json" goto wrong_version
-findstr /C:"vector-7.1" "static\studio-release.json" >nul || goto wrong_version
+findstr /C:"vector-7.2" "static\studio-release.json" >nul || goto wrong_version
 findstr /C:"vectorCommandRibbon" "templates\index.html" >nul || goto wrong_version
 if not exist "static\js\studio_vector_workspace.js" goto wrong_version
 if not exist "static\js\studio_vector_ops.js" goto wrong_version
