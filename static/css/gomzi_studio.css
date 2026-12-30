@@ -1966,3 +1966,11 @@ input[type=range] {
 }
 
 .vector-ribbon-tool[aria-pressed=true] { background:#e7f2c9; border-color:#9bc028; color:#182410; }
+
+/* V5 focus mode and precise alignment controls. */
+.vector-workbench-v4.vector-focus #studioLeftPanel,
+.vector-workbench-v4.vector-focus #studioToolRail,
+.vector-workbench-v4.vector-focus #vectorInspectorDock { display:none!important; }
+.vector-ribbon-action[aria-pressed=true] { color:#314d13;background:#e7f2c9; }
+.vector-align-reference { display:flex;flex:0 0 auto;flex-direction:column;justify-content:center;gap:4px;padding:4px 7px;color:#394834;font-size:10px; }
+.vector-align-reference select { max-width:156px;border:1px solid #cfd9c7;border-radius:4px;padding:4px;background:#fff;color:#30382a;font-size:11px; }

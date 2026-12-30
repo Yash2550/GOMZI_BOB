@@ -2,7 +2,7 @@ name: GOMZI BOB PRO CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main, develop, recovery/design-studio-vector ]
   pull_request:
     branches: [ main, develop ]
 
@@ -23,3 +23,32 @@ jobs:
           SECRET_KEY: ci-ephemeral-test-secret-key-000000000000000000000000
         run: |
           pytest tests/test_v10_job_lifecycle_and_security.py tests/test_v8_export_regressions.py tests/test_v7_quality_and_persistence.py tests/test_openai_integration.py tests/test_system_health_and_ci.py -v
+
+  vector-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install vector test dependencies
+        run: npm install --no-save --no-package-lock playwright@1.51.1 @napi-rs/canvas@0.1.100
+      - name: Run vector geometry and release checks
+        run: |
+          node tests/vector_workspace_geometry.cjs
+          node tests/vector_ops_geometry.cjs
+          node tests/vector_geometry.cjs
+          node tests/vector_ai_safety.cjs
+          python3 tests/vector_workspace_release.py
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run vector editor in Chromium
+        env:
+          GOMZI_SCREENSHOT: vector-browser-fixture.png
+        run: node tests/vector_ops_playwright.cjs
+      - name: Save browser screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vector-browser-fixture
+          path: vector-browser-fixture.png

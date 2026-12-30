@@ -1,6 +1,6 @@
-# Vector Studio V4 — launch and verify
+# Vector Studio V5 — launch and verify
 
-The Design Studio opens with the drawing ribbon, large canvas, object inspector, and collapsed optional drawer. AI artwork is a separate drawer, 3D preview is an independent inspector tab, and PSD remains in Photo Studio. The top menu shows **Vector Studio V4 · Ready** after both the native vector modules and canvas are loaded.
+The Design Studio opens with the drawing ribbon, large canvas, object inspector, and collapsed optional drawer. AI artwork is a separate drawer, 3D preview is an independent inspector tab, and PSD remains in Photo Studio. The top menu shows **Vector Studio V5 · Ready** after both the native vector modules and canvas are loaded.
 
 This release is on `recovery/design-studio-vector`. A running server from `main` will continue serving its own template and assets until the local project is updated. Refreshing the old branch cannot retrieve these changes.
 
@@ -13,12 +13,23 @@ git fetch origin recovery/design-studio-vector
 git switch --track origin/recovery/design-studio-vector
 ```
 
-If that local branch already exists, switch to it and use `git pull --ff-only origin recovery/design-studio-vector`. Do not force reset. Run `Start-Vector-Studio.cmd` from this checkout. It uses port 5051 by default so a previous process on 5050 cannot mask the new UI. Keep the original local environment/database backed up; do not copy secrets into Git. Install missing project requirements in the Python environment if necessary.
+If that local branch already exists, switch to it and use `git pull --ff-only origin recovery/design-studio-vector`. Do not force reset. Run `Start-Vector-Studio.cmd` from this checkout. It always uses port 5050. If a previous server is listening, the launcher prints the PID and exits without stopping it. Stop the old server in its terminal with Ctrl+C; then launch from the updated root. Do not launch the nested app.py. Keep the original local environment/database backed up; do not copy secrets into Git. Install missing project requirements in the Python environment if necessary.
 
-Check `http://127.0.0.1:5051/static/studio-release.json` for `vector-4`, then open the UI and look for the visible Draw/Shaping/Text & color/Arrange & print ribbon and readiness label. Existing projects should continue to use their existing file data; the operation controls open in the editor rather than overwriting them.
+Check `http://127.0.0.1:5050/static/studio-release.json` for `vector-5`, then open the UI and look for the visible Draw/Shaping/Text & color/Arrange & print ribbon and readiness label. Existing projects should continue to use their existing file data; the operation controls open in the editor rather than overwriting them.
+
+## Vector Studio V5 workflow
+
+- Draw, Shaping, Text & color, and Arrange & print remain in the ribbon. The AI drawer and 3D dock open only on demand; Focus canvas hides the optional panels.
+- Native SVG text uses normal Fabric text editing; OCR annotations are off until explicitly enabled to review scanned text.
+- Selection zoom fits actual object bounds. The hand tool and Space/middle-button drag translate the viewport rather than scrolling a fixed canvas. Snap uses a six-screen-pixel threshold against visible bounding-box edges/centers and page edges/center. Hold Alt to temporarily bypass snapping.
+- Align to selection or page with six alignment choices. A single selected object aligns to the page. Gradients have editable linear/radial geometry, angle and two independently transparent color stops.
+- Property and text style changes, nudging, visibility and locking invoke the normal canvas mutation/history pathway. Protected source artwork cannot be restyled by the new property controls.
+- This is an original GOMZI editor; no exact proprietary UI recreation. Bounding-box snapping is not yet node/tangent/baseline snapping. Gradients support two stops, not arbitrary imported gradient editing.
+- Native CDR export depends on the Windows CorelDRAW bridge. SVG/PDF-compatible import has format-specific limitations; unsupported content must never be silently presented as fully editable.
 
 ## Verification
 
+- `node tests/vector_workspace_geometry.cjs`
 - `node tests/vector_ops_geometry.cjs`
 - `node tests/vector_geometry.cjs`
 - `node tests/vector_svg_node.cjs`
@@ -26,6 +37,6 @@ Check `http://127.0.0.1:5051/static/studio-release.json` for `vector-4`, then op
 - `python tests/vector_workspace_release.py`
 - For actual Chromium: `node tests/vector_ops_playwright.cjs` (Playwright and Chromium must be installed). Set `CHROMIUM_EXECUTABLE` to the browser binary when needed, and `GOMZI_SCREENSHOT` to save the browser fixture screenshot.
 
-The browser fixture exercises the production command handlers but is not the full authenticated app or live AI backend. Curved boolean operations, native CDR/AI round-trip, ICC/spot-color printing, and broad real-file fidelity remain explicitly unverified.
+The GitHub vector-browser workflow is designed to run these checks on the recovery branch and upload a screenshot after successful browser assertions. The browser fixture exercises the production command handlers but is not the full authenticated app or live AI backend. Curved boolean operations, native CDR/AI round-trip, ICC/spot-color printing, and broad real-file fidelity remain explicitly unverified.
 
 If you have a venv in an older nested project folder, launch the updated root project, not the old app. In PowerShell from the updated root, set `$env:GOMZI_PYTHON = (Resolve-Path '.\NEWWWW - Copy - Copy\venv\Scripts\python.exe').Path` and run `.\Start-Vector-Studio.cmd`. Its working directory remains the updated root. Do not commit local credentials or database changes.

@@ -89,6 +89,45 @@
     return !!(obj && obj.isOcrHotspot);
   }
 
+  function editableObject(obj) {
+    if(!obj||isInternalOverlay(obj)||isInteractionRegion(obj)||obj.visible===false||
+       obj.isLockedArtwork||obj.locked||obj.lockMovementX||obj.lockMovementY||
+       (obj.isProtectedBrandLogo&&!obj._logoUnlocked)||
+       (typeof isProtectedStudioArtwork==='function'&&isProtectedStudioArtwork(obj)))return false;
+    return !['group','activeSelection'].includes(obj.type)||obj.getObjects().every(editableObject);
+  }
+  function commitMutation(canvas,obj) {
+    obj?.setCoords();canvas.requestRenderAll();
+    canvas.fire('object:modified',{target:obj});
+    if(typeof pushCanvasHistory==='function')pushCanvasHistory();
+    if(typeof setSaveStatus==='function')setSaveStatus('unsaved');
+    refreshAllProUI();
+  }
+  window.setVectorFocusMode=function(enabled) {
+    const view=document.getElementById('viewDesignStudio');
+    if(!view)return;
+    const next=enabled??!view.classList.contains('vector-focus');
+    if(view.classList.contains('vector-focus')===next)return;
+    view.classList.toggle('vector-focus',next);
+    const button=document.getElementById('vectorFocusBtn');
+    button?.setAttribute('aria-pressed',String(next));
+    if(button)button.querySelector('span').textContent=next?'Show panels':'Focus canvas';
+    requestAnimationFrame(()=>{if(typeof fitCanvasToStage==='function')fitCanvasToStage();});
+  };
+  function alignSelection(mode) {
+    const c=getCanvas(), objects=c?.getActiveObjects()||[];
+    if(!objects.length){notify('Select objects to align');return;}
+    if(!objects.every(editableObject)){notify('Unlock editable objects first');return;}
+    const page=document.getElementById('vectorAlignReference')?.value==='page'||objects.length===1;
+    const {w,h}=getLogicalDims(c);
+    if(typeof pushCanvasHistory==='function')pushCanvasHistory();
+    c.discardActiveObject();
+    const bounds=objects.map(o=>o.getBoundingRect(true,true));
+    const offset=window.GomziVectorWorkspace.alignOffsets(bounds,mode,page?{left:0,top:0,width:w,height:h}:null);
+    objects.forEach((o,i)=>{o.set({left:o.left+offset[i].dx,top:o.top+offset[i].dy});o.setCoords();});
+    c.setActiveObject(objects.length>1?new fabric.ActiveSelection(objects,{canvas:c}):objects[0]);
+    commitMutation(c,c.getActiveObject());
+  }
   function getLogicalDims(canvas) {
     const w = (canvas && (canvas._logicalWidth || canvas.logicalWidth)) || 1536;
     const h = (canvas && (canvas._logicalHeight || canvas.logicalHeight)) || 512;
@@ -142,7 +181,10 @@
     container.replaceChildren();error.textContent='';
     for(const field of fields){
       const label=document.createElement('label');label.style.cssText='display:grid;gap:4px;font-size:12px;font-weight:600';label.textContent=field.label;
-      const input=document.createElement('input');input.name=field.name;input.type=field.type||'number';input.value=field.value;input.required=true;
+      const input=document.createElement(field.options?'select':'input');input.name=field.name;
+      if(field.options){for(const choice of field.options){const option=document.createElement('option');option.value=choice.value;option.textContent=choice.label;input.append(option);}}
+      else input.type=field.type||'number';
+      input.value=field.value;input.required=true;
       input.style.cssText='padding:8px;border:1px solid #c6d3bf;border-radius:6px;width:100%';
       if(input.type==='number'){input.step=field.step||'any';if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;}
       label.append(input);container.append(label);
@@ -156,6 +198,28 @@
     dialog.showModal();
   }
 
+  function editGradient(target=getCanvas()?.getActiveObject()) {
+    const c=getCanvas();
+    if(!editableObject(target)||['image','group','activeSelection','line'].includes(target.type)){notify('Select one unlocked filled vector shape or text object');return;}
+    const page=c._activeDocId,old=target.fill,stops=old?.colorStops||[],first=stops[0],last=stops.at(-1);
+    const coords=old?.coords;
+    const oldAngle=old?.type==='linear'&&coords?Math.atan2(coords.y2-coords.y1,coords.x2-coords.x1)*180/Math.PI:0;
+    openVectorDialog('Gradient fill','Create a two-stop editable vector gradient in object-local coordinates. Existing complex gradients are replaced only when you apply.',[
+      {name:'kind',label:'Type',value:old?.type==='radial'?'radial':'linear',options:[{value:'linear',label:'Linear'},{value:'radial',label:'Radial'}]},
+      {name:'start',label:'Start color',type:'color',value:normalizeHex(first?.color||old)},
+      {name:'end',label:'End color',type:'color',value:normalizeHex(last?.color||'#142D19')},
+      {name:'angle',label:'Linear angle (degrees)',value:Math.round(oldAngle),min:-360,max:360},
+      {name:'opacityStart',label:'Start opacity (%)',value:Math.round((first?.opacity??1)*100),min:0,max:100},
+      {name:'opacityEnd',label:'End opacity (%)',value:Math.round((last?.opacity??1)*100),min:0,max:100}
+    ],data=>{
+      if(c._activeDocId!==page||!c.contains(target)||!editableObject(target))throw Error('Selection changed. Select the object again.');
+      const coords=window.GomziVectorWorkspace.gradientGeometry(target.width,target.height,+data.angle,data.kind);
+      target.set('fill',new fabric.Gradient({type:data.kind,gradientUnits:'pixels',coords,colorStops:[
+        {offset:0,color:data.start,opacity:+data.opacityStart/100},{offset:1,color:data.end,opacity:+data.opacityEnd/100}]}));
+      commitMutation(c,target);
+      setActiveTool('pick');
+    });
+  }
   async function runVectorCommand(cmd) {
     const c=getCanvas(),v=window.GomziVectorOps;
     if(!c||!v)return notify('Vector engine unavailable.');
@@ -291,8 +355,7 @@
         toggleCanvasGrid();
         break;
       case 'toggle_snap':
-        state.snapEnabled = !state.snapEnabled;
-        document.getElementById('proSnapToggleBtn')?.classList.toggle('active', state.snapEnabled);
+        state.snapEnabled=window.setVectorSnap?.() ?? !state.snapEnabled;
         notify(`Snap to Objects: ${state.snapEnabled ? 'ON' : 'OFF'}`);
         break;
       case 'toggle_ocr_boxes':
@@ -342,17 +405,11 @@
       case 'lock_toggle':
         clickIfExists('ctxLockBtn');
         break;
-      case 'align_left':
-        clickIfExists('ctxAlignLeftBtn');
-        break;
-      case 'align_center':
-        clickIfExists('ctxAlignCenterBtn');
-        break;
-      case 'align_right':
-        clickIfExists('ctxAlignRightBtn');
-        break;
-      case 'align_middle':
-        clickIfExists('ctxAlignMiddleBtn');
+      case 'focus_canvas':window.setVectorFocusMode();break;
+      case 'gradient_settings':editGradient();break;
+      case 'align_left':case 'align_center':case 'align_right':
+      case 'align_top':case 'align_middle':case 'align_bottom':
+        alignSelection(cmd.slice(6));
         break;
       case 'effect_shadow':
         toggleDropShadow();
@@ -532,7 +589,8 @@
       if (typeof fitCanvasToStage === 'function') fitCanvasToStage();
       return;
     }
-    setZoomFactor(1.25);
+    if(window.fitVectorSelection)window.fitVectorSelection();
+    else {const v=window.GomziVectorWorkspace.fitBounds(active.getBoundingRect(true,true),canvas.getWidth(),canvas.getHeight());canvas.setViewportTransform(v);canvas.requestRenderAll();}
     notify('Focused on selected object');
   }
 
@@ -573,35 +631,30 @@
   function toggleDropShadow() {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!active) return;
+    if (!editableObject(active)) return;
     if (active.shadow) {
       active.set('shadow', null);
     } else {
       active.set('shadow', new fabric.Shadow({ color: 'rgba(0,0,0,0.28)', blur: 12, offsetX: 4, offsetY: 6 }));
     }
-    canvas.requestRenderAll();
-    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    commitMutation(canvas,active);
   }
 
   function setSelectedOpacity(val) {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!active) return;
+    if (!editableObject(active)) return;
     active.set('opacity', val);
-    canvas.requestRenderAll();
-    syncPropertyBarFromSelection();
-    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    commitMutation(canvas,active);
   }
 
   function toggleTextProp(prop, onVal, offVal) {
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
-    if (!active || !['i-text', 'text', 'textbox'].includes(active.type)) return;
+    if (!editableObject(active) || !['i-text', 'text', 'textbox'].includes(active.type)) return;
     const next = active[prop] === onVal ? offVal : onVal;
     active.set(prop, next);
-    canvas.requestRenderAll();
-    syncPropertyBarFromSelection();
-    if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+    commitMutation(canvas,active);
   }
 
   // --------------------------------------------------------------------------
@@ -727,12 +780,11 @@
       document.getElementById(id)?.addEventListener('change', (e) => {
         const canvas = getCanvas();
         const active = canvas?.getActiveObject();
-        if (!active) return;
-        fn(active, Number(e.target.value), canvas);
-        active.setCoords();
-        canvas.requestRenderAll();
-        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-        refreshStatusBar();
+        if (!editableObject(active)) {notify('Select an unlocked editable object');return;}
+        const n=Number(e.target.value);
+        if(!e.target.value.trim()||!Number.isFinite(n)||Math.abs(n)>1000000){notify('Enter a valid property value');syncPropertyBarFromSelection();return;}
+        fn(active,n,canvas);
+        commitMutation(canvas,active);
       });
     };
 
@@ -740,11 +792,11 @@
     bindObjNum('proObjYInput', (o, v) => o.set('top', fromUnit(v, state.unit)));
     bindObjNum('proObjWInput', (o, v) => {
       const px = Math.max(4, fromUnit(v, state.unit));
-      o.set('scaleX', px / (o.width || 1));
+      o.set('scaleX', px / Math.max(1,(o.width||0)+(o.strokeWidth||0)));
     });
     bindObjNum('proObjHInput', (o, v) => {
       const px = Math.max(4, fromUnit(v, state.unit));
-      o.set('scaleY', px / (o.height || 1));
+      o.set('scaleY', px / Math.max(1,(o.height||0)+(o.strokeWidth||0)));
     });
     bindObjNum('proObjAngleInput', (o, v) => o.set('angle', v));
     bindObjNum('proObjStrokeWInput', (o, v) => o.set('strokeWidth', Math.max(0, v)));
@@ -763,17 +815,17 @@
     document.getElementById('proTextFontSelect')?.addEventListener('change', (e) => {
       const canvas = getCanvas();
       const active = canvas?.getActiveObject();
-      if (active) {
+      if (editableObject(active)&&['i-text','text','textbox'].includes(active.type)) {
         active.set('fontFamily', e.target.value);
-        canvas.requestRenderAll();
+        commitMutation(canvas,active);
       }
     });
     document.getElementById('proTextSizeInput')?.addEventListener('change', (e) => {
       const canvas = getCanvas();
       const active = canvas?.getActiveObject();
-      if (active) {
-        active.set('fontSize', Math.max(6, Number(e.target.value) || 24));
-        canvas.requestRenderAll();
+      if (editableObject(active)&&['i-text','text','textbox'].includes(active.type)&&Number.isFinite(Number(e.target.value))) {
+        active.set('fontSize', Math.min(4096,Math.max(6, Number(e.target.value) || 24)));
+        commitMutation(canvas,active);
       }
     });
     document.getElementById('proTextBoldBtn')?.addEventListener('click', () => toggleTextProp('fontWeight', 'bold', 'normal'));
@@ -793,7 +845,7 @@
     const canvas=getCanvas(), target=canvas?.getActiveObject();
     if(state.activeTool!=='shape'||target===nodeTarget)return;
     restoreNodes();
-    if(!target||target.lockMovementX||target.isLockedArtwork)return;
+    if(!editableObject(target))return;
     try {
       const controls=window.GomziVectorStudio.nodeControls(target);
       savedControls={controls:target.controls,borders:target.hasBorders,color:target.cornerColor};
@@ -861,6 +913,8 @@
     if(toolName!=='bezier'){anchors=[];anchorDrag=false;}
     if(toolName!=='crop'&&toolName!=='bezier')removeDraft();
     state.activeTool = toolName;
+    document.getElementById('ctxSelectToolBtn')?.classList.toggle('active',toolName==='pick');
+    document.getElementById('ctxHandToolBtn')?.classList.toggle('active',toolName==='hand');
     refreshVectorContext();
     document.querySelectorAll('#proToolbox .pro-tool-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-pro-tool') === toolName);
@@ -945,6 +999,8 @@
     });
 
     canvas.on('mouse:down', (opt) => {
+      if(opt.e.button!==undefined&&opt.e.button!==0)return;
+      if(opt.e.__gomziViewportPan||canvas.__gomziSpacePan)return;
       const tool = state.activeTool;
       const p = canvas.getPointer(opt.e);
 
@@ -962,7 +1018,9 @@
 
       if (tool === 'zoom') {
         const cur = canvas.getZoom() || 1;
-        setZoomFactor(opt.e.altKey ? Math.max(0.25, cur * 0.8) : Math.min(3, cur * 1.25));
+        const z=opt.e.altKey?Math.max(.05,cur*.8):Math.min(64,cur*1.25);
+        if(window.applyViewportZoomAtPoint)window.applyViewportZoomAtPoint(z,canvas.getPointer(opt.e,true));
+        else canvas.zoomToPoint(canvas.getPointer(opt.e,true),z);
         return;
       }
 
@@ -983,30 +1041,15 @@
       }
 
       if (tool === 'fill') {
-        if (opt.target && !isInternalOverlay(opt.target)) {
+        if (editableObject(opt.target)) {
           opt.target.set('fill', state.activeFill);
-          canvas.requestRenderAll();
-          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-          refreshStatusBar();
+          commitMutation(canvas,opt.target);
         }
         return;
       }
 
       if (tool === 'gradient') {
-        const target = opt.target || canvas.getActiveObject();
-        if (target && !isInternalOverlay(target)) {
-          target.set('fill', new fabric.Gradient({
-            type: 'linear',
-            coords: { x1: 0, y1: 0, x2: target.width || 100, y2: target.height || 100 },
-            colorStops: [
-              { offset: 0, color: '#E2EDAC' },
-              { offset: 0.5, color: '#788D43' },
-              { offset: 1, color: '#142D19' },
-            ],
-          }));
-          canvas.requestRenderAll();
-          if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-        }
+        editGradient(opt.target||canvas.getActiveObject());
         return;
       }
 
@@ -1053,12 +1096,10 @@
         draft.set({left:Math.min(a.x,p.x),top:Math.min(a.y,p.y),width:Math.abs(p.x-a.x),height:Math.abs(p.y-a.y)});draft.setCoords();canvas.requestRenderAll();return;
       }
       if (state.isPanning && state.panStart) {
-        const stage = document.getElementById('canvaStageWrapper');
-        if (stage) {
-          stage.scrollLeft -= (opt.e.clientX - state.panStart.x);
-          stage.scrollTop -= (opt.e.clientY - state.panStart.y);
-          state.panStart = { x: opt.e.clientX, y: opt.e.clientY };
-        }
+        const dx=opt.e.clientX-state.panStart.x,dy=opt.e.clientY-state.panStart.y;
+        if(window.panVectorViewport)window.panVectorViewport(dx,dy);
+        else {canvas.relativePan(new fabric.Point(dx,dy));canvas.requestRenderAll();}
+        state.panStart={x:opt.e.clientX,y:opt.e.clientY};
         return;
       }
       if (!state.isDrawingShape || !state.tempShape || !state.drawStart) return;
@@ -1098,9 +1139,8 @@
         state.tempShape.setCoords();
         canvas.setActiveObject(state.tempShape);
         state.tempShape = null;
-        if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
+        commitMutation(canvas,canvas.getActiveObject());
         setActiveTool('pick');
-        refreshAllProUI();
       }
     });
   }
@@ -1116,17 +1156,14 @@
     const canvas = getCanvas();
     const active = canvas?.getActiveObject();
     if (active) {
-      if (isStroke) {
-        active.set('stroke', val);
-        if (val !== 'transparent' && (!active.strokeWidth || active.strokeWidth === 0)) {
-          active.set('strokeWidth', 2);
-        }
-      } else {
-        active.set('fill', val);
-      }
-      canvas.requestRenderAll();
-      if (typeof pushCanvasHistory === 'function') pushCanvasHistory();
-      syncPropertyBarFromSelection();
+      if(!editableObject(active)){notify('Unlock editable artwork first');return;}
+      const apply=obj=>{
+        if(['group','activeSelection'].includes(obj.type)){obj.getObjects().forEach(apply);obj.dirty=true;return;}
+        if(isStroke){obj.set('stroke',val);if(val!=='transparent'&&!obj.strokeWidth)obj.set('strokeWidth',2);}
+        else if(obj.type!=='image')obj.set('fill',val);
+      };
+      apply(active);
+      commitMutation(canvas,active);
     }
     refreshStatusBar();
   }
@@ -1180,7 +1217,7 @@
         if (query && !pg.name.toLowerCase().includes(query)) return;
         const row = document.createElement('div');
         row.className = 'pro-tree-row' + (idx === state.currentPageIdx ? ' selected' : '');
-        row.innerHTML = `<span class="pro-tree-name">📄 ${pg.name}</span>`;
+        const name=document.createElement('span');name.className='pro-tree-name';name.textContent='📄 '+pg.name;row.append(name);
         row.addEventListener('click', () => switchToPage(idx));
         treeEl.appendChild(row);
       });
@@ -1216,7 +1253,8 @@
       nameSpan.textContent = label;
       nameSpan.addEventListener('click', () => {
         if (obj.selectable !== false) {
-          canvas.setActiveObject(obj);
+          let owner=obj;while(owner.group&&owner.group.type!=='activeSelection')owner=owner.group;
+          canvas.setActiveObject(owner);
           canvas.requestRenderAll();
         }
       });
@@ -1229,8 +1267,8 @@
       eyeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         obj.set('visible', obj.visible === false);
-        canvas.requestRenderAll();
-        renderInspectorTree();
+        if(obj.group)obj.group.dirty=true;
+        commitMutation(canvas,obj);
       });
 
       const lockBtn = document.createElement('button');
@@ -1242,9 +1280,9 @@
       lockBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const next = !locked;
+        if(!next&&(obj.isLockedArtwork||(typeof isProtectedStudioArtwork==='function'&&isProtectedStudioArtwork(obj)))){notify('Original artwork stays protected');return;}
         obj.set({ lockMovementX: next, lockMovementY: next, lockScalingX: next, lockScalingY: next, lockRotation: next });
-        canvas.requestRenderAll();
-        renderInspectorTree();
+        commitMutation(canvas,obj);
       });
 
       row.appendChild(nameSpan);
@@ -1478,8 +1516,8 @@
 
   function refreshVectorContext() {
     const c=getCanvas(),el=document.getElementById('vectorSelectionStatus'),tag=document.getElementById('proEngineModeTag');
-    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio);
-    if(tag)tag.textContent='Vector Studio V4 · '+(ready?'Ready':'Engine unavailable');
+    const ready=!!(c&&window.GomziVectorOps&&window.GomziVectorStudio&&window.GomziVectorWorkspace);
+    if(tag)tag.textContent='Vector Studio V5 · '+(ready?'Ready':'Engine unavailable');
     const dock=document.getElementById('vectorDockSelection');
     if(dock){const selected=c?.getActiveObjects?.()||[];dock.textContent=selected.length?selected.length+' selected':'No selection';}
     if(!el)return;
@@ -1505,7 +1543,7 @@
   // --------------------------------------------------------------------------
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
-      if (document.body.dataset.activeView === 'photo-studio') return;
+      if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
       if (e.defaultPrevented || e.isComposing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) {
@@ -1528,24 +1566,23 @@
       else if (ctrl && key === 'a') { e.preventDefault(); executeProCommand('select_all'); }
       else if (state.activeTool==='bezier'&&e.key==='Enter'){e.preventDefault();finishBezier(e.shiftKey);}
       else if (e.key === 'Escape') {
+        window.setVectorFocusMode(false);
         setActiveTool('pick');
         if (canvas) { canvas.discardActiveObject(); canvas.requestRenderAll(); }
       }
-      else if (e.key === ' ') { e.preventDefault(); setActiveTool('pick'); }
       else if (e.key === 'F4') { e.preventDefault(); executeProCommand('zoom_fit'); }
       else if (e.key === 'F6') { e.preventDefault(); setActiveTool('rect'); }
       else if (e.key === 'F7') { e.preventDefault(); setActiveTool('ellipse'); }
       else if (e.key === 'F8') { e.preventDefault(); setActiveTool('text'); }
       else if (active && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
+        if(!editableObject(active))return;
         const step = e.shiftKey ? state.nudgePx * 4 : state.nudgePx;
         if (e.key === 'ArrowLeft') active.set('left', (active.left || 0) - step);
         if (e.key === 'ArrowRight') active.set('left', (active.left || 0) + step);
         if (e.key === 'ArrowUp') active.set('top', (active.top || 0) - step);
         if (e.key === 'ArrowDown') active.set('top', (active.top || 0) + step);
-        active.setCoords();
-        canvas.requestRenderAll();
-        syncPropertyBarFromSelection();
+        commitMutation(canvas,active);
       }
     });
   }
@@ -1587,6 +1624,7 @@
 
   window.gomziProV2 = {
     executeCommand: executeProCommand,
+    alignSelection,
     setActiveTool,
     refreshAll: refreshAllProUI,
     serializePages, resetPages, switchToPage, addPage,

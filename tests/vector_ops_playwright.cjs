@@ -17,8 +17,21 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>window.ready||window.fixtureError);
   assert.equal(await p.evaluate(()=>window.fixtureError),undefined);
   async function cmd(name){await p.locator('[data-menu=vector] .pro-menu-trigger').click();await p.locator('[data-menu=vector] [data-pro-cmd='+name+']').click();}
-  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V4 · Ready');
+  assert.equal(await p.locator('#proEngineModeTag').innerText(),'Vector Studio V5 · Ready');
   assert.equal(await p.locator('#drawerVector').isVisible(),true);
+  await p.locator('#vectorRibbonTab-arrange').click();
+  await p.locator('#vectorRibbon-arrange [data-pro-cmd=align_left]').click();
+  assert.equal(await p.evaluate(()=>{const [a,b]=canvaCanvas.getActiveObjects();return Math.abs(a.getBoundingRect(true,true).left-b.getBoundingRect(true,true).left)<.001}),true);
+  await p.evaluate(()=>seedShapes());
+  await p.evaluate(()=>{const [a]=canvaCanvas.getActiveObjects();canvaCanvas.discardActiveObject();canvaCanvas.setActiveObject(a);gomziProV2.executeCommand('zoom_selection');});
+  assert.equal(await p.evaluate(()=>{const a=canvaCanvas.getActiveObject().getBoundingRect(true,true),v=canvaCanvas.viewportTransform;return Math.abs((a.left+a.width/2)*v[0]+v[4]-canvaCanvas.width/2)<.001}),true);
+  await p.locator('#vectorRibbonTab-text').click();
+  await p.locator('#vectorRibbon-text [data-pro-cmd=gradient_settings]').click();
+  await p.locator('[name=kind]').selectOption('radial');await p.locator('[name=start]').fill('#dd9933');
+  await p.locator('#gomziVectorDialogApply').click();
+  await p.waitForFunction(()=>canvaCanvas.getActiveObject()?.fill?.type==='radial');
+  assert.equal(await p.evaluate(()=>canvaCanvas.getActiveObject().fill.colorStops[0].color),'#dd9933');
+  await p.evaluate(()=>{canvaCanvas.setViewportTransform([1,0,0,1,0,0]);seedShapes();});
   await p.locator('#vectorRibbonTab-shape').click();
   assert.equal(await p.locator('#vectorRibbon-shape').isVisible(),true);
   await p.locator('#vectorRibbon-shape [data-pro-cmd=vec_union]').click();

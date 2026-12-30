@@ -1,13 +1,16 @@
 {
   "workspace": "GOMZI Design Studio",
-  "release": "vector-4",
+  "release": "vector-5",
   "required_modules": [
     "studio_vector.js",
     "studio_vector_ops.js",
+    "studio_vector_workspace.js",
     "studio_pro_v2.js"
   ],
   "default_drawer": "collapsed",
   "photo_workspace": "photo-studio",
   "default_inspector": "objects",
-  "layout": "canvas-first-ribbon"
+  "layout": "canvas-first-ribbon",
+  "default_port": 5050,
+  "default_ocr_overlay": false
 }

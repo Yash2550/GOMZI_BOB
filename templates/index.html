@@ -29,7 +29,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 
   <!-- Design Tokens & Layout System -->
-  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-4" />
+  <link rel="stylesheet" href="/static/css/gomzi_studio.css?v=vector-5" />
   <style id="v22-1-toolbar-isolation">
     /* V22.1: Strictly scope CorelDRAW toolbars & doc header controls to Design Studio */
     body[data-studio-active="false"] [data-studio-only="true"],
@@ -541,7 +541,7 @@
             </div>
           </div>
         </div>
-        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag" role="status">Vector Studio V4 · Loading engine</span>
+        <span style="font-size:10.5px;color:#5A6459;font-weight:600;" id="proEngineModeTag" role="status">Vector Studio V5 · Loading engine</span>
       </nav>
 
       <!-- ====================================================================
@@ -589,7 +589,7 @@
         <div class="pro-tb-sep"></div>
         <button type="button" class="pro-tb-btn" id="proGridToggleBtn" data-pro-cmd="toggle_grid" title="Toggle Grid"><i
             data-lucide="grid-3x3"></i></button>
-        <button type="button" class="pro-tb-btn active" id="proSnapToggleBtn" data-pro-cmd="toggle_snap"
+        <button type="button" class="pro-tb-btn active" id="proSnapToggleBtn" aria-pressed="true" data-pro-cmd="toggle_snap"
           title="Snap to Objects"><i data-lucide="magnet"></i></button>
         <button type="button" class="pro-tb-btn" data-pro-cmd="align_center" title="Align Center"><i
             data-lucide="align-center-horizontal"></i></button>
@@ -1330,6 +1330,7 @@ Total Fat: -- g</textarea>
                   <button type="button" role="tab" id="vectorRibbonTab-text" aria-controls="vectorRibbon-text" aria-selected="false" data-vector-ribbon-tab="text">Text & color</button>
                   <button type="button" role="tab" id="vectorRibbonTab-arrange" aria-controls="vectorRibbon-arrange" aria-selected="false" data-vector-ribbon-tab="arrange">Arrange & print</button>
                   <button type="button" class="vector-ribbon-action" data-pro-cmd="open_ai_drawer"><i data-lucide="sparkles"></i>AI artwork</button>
+                  <button type="button" class="vector-ribbon-action" id="vectorFocusBtn" data-pro-cmd="focus_canvas" aria-pressed="false"><i data-lucide="maximize-2"></i><span>Focus canvas</span></button>
                   <button type="button" class="vector-ribbon-action" data-pro-cmd="open_photo_workspace"><i data-lucide="image"></i>Photo Studio</button>
                 </div>
                 <div class="vector-ribbon-panel" id="vectorRibbon-create" role="tabpanel" aria-labelledby="vectorRibbonTab-create">
@@ -1362,12 +1363,21 @@ Total Fat: -- g</textarea>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_para_text" title="Paragraph"><i data-lucide="align-left"></i><span>Paragraph</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_textpath" title="Text on Path"><i data-lucide="spline"></i><span>Text on Path</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_fill" title="Fill"><i data-lucide="paint-bucket"></i><span>Fill</span></button>
-                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_gradient" title="Gradient"><i data-lucide="palette"></i><span>Gradient</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="gradient_settings" title="Edit gradient colors, angle and opacity"><i data-lucide="palette"></i><span>Gradient</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="draw_eyedropper" title="Sample Color"><i data-lucide="pipette"></i><span>Sample Color</span></button>
                 </div>
                 <div class="vector-ribbon-panel" id="vectorRibbon-arrange" role="tabpanel" aria-labelledby="vectorRibbonTab-arrange" hidden>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="group" title="Group"><i data-lucide="group"></i><span>Group</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="ungroup" title="Ungroup"><i data-lucide="ungroup"></i><span>Ungroup</span></button>
+                  <label class="vector-align-reference">Align to
+                    <select id="vectorAlignReference"><option value="selection">Selection / single to page</option><option value="page">Page</option></select>
+                  </label>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_left" title="Align Left"><i data-lucide="align-horizontal-justify-start"></i><span>Left</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_center" title="Align Center"><i data-lucide="align-horizontal-justify-center"></i><span>Center</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_right" title="Align Right"><i data-lucide="align-horizontal-justify-end"></i><span>Right</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_top" title="Align Top"><i data-lucide="align-vertical-justify-start"></i><span>Top</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_middle" title="Align Middle"><i data-lucide="align-vertical-justify-center"></i><span>Middle</span></button>
+                  <button type="button" class="vector-ribbon-tool" data-pro-cmd="align_bottom" title="Align Bottom"><i data-lucide="align-vertical-justify-end"></i><span>Bottom</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_distx" title="Distribute X"><i data-lucide="align-horizontal-distribute-center"></i><span>Distribute X</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="vec_disty" title="Distribute Y"><i data-lucide="align-vertical-distribute-center"></i><span>Distribute Y</span></button>
                   <button type="button" class="vector-ribbon-tool" data-pro-cmd="bring_front" title="Bring Forward"><i data-lucide="arrow-up-to-line"></i><span>Bring Forward</span></button>
@@ -1418,7 +1428,7 @@ Total Fat: -- g</textarea>
                 <div class="ctx-sep"></div>
                 <button type="button" class="ctx-btn" id="canvaPrintGuidesBtn" title="Bleed & Safe Margin Guides"><i
                     data-lucide="grid"></i></button>
-                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" title="Snap to Center"><i
+                <button type="button" class="ctx-btn active" id="ctxSnapToggleBtn" aria-pressed="true" title="Snap to page and object edges/centers (Alt temporarily disables)"><i
                     data-lucide="magnet"></i></button>
 
                 <!-- Dynamic Text Formatting Bar -->
@@ -3034,18 +3044,19 @@ Total Fat: -- g</textarea>
   <script src="/static/js/core/workspace-lifecycle.js?v=photo-1"></script>
   {% include 'photoshop_dialog.html' %}
   {% include 'label_review.html' %}
-  <script src="/static/js/studio_vector.js?v=vector-4"></script>
-  <script src="/static/js/studio_vector_ops.js?v=vector-4"></script>
-  <script src="/static/js/studio_core.js?v=vector-4"></script>
+  <script src="/static/js/studio_vector.js?v=vector-5"></script>
+  <script src="/static/js/studio_vector_ops.js?v=vector-5"></script>
+  <script src="/static/js/studio_vector_workspace.js?v=vector-5"></script>
+  <script src="/static/js/studio_core.js?v=vector-5"></script>
   <script defer src="/static/js/photo_studio.js?v=recovery-2"></script>
   <script src="/static/js/flexible_packaging_engine.js?v=1.0"></script>
   <script src="/static/js/parametric_jar_engine.js?v=1.0"></script>
   <script src="/static/js/smart_fill_engine.js?v=1.0"></script>
   <script src="/static/js/universal_texture_mapper.js?v=1.0"></script>
   <script src="/static/js/studio_3d.js?v=3.0"></script>
-  <script src="/static/js/studio_ai.js?v=vector-4"></script>
-  <script src="/static/js/studio_modules.js?v=vector-4"></script>
-  <script src="/static/js/studio_pro_v2.js?v=vector-4"></script>
+  <script src="/static/js/studio_ai.js?v=vector-5"></script>
+  <script src="/static/js/studio_modules.js?v=vector-5"></script>
+  <script src="/static/js/studio_pro_v2.js?v=vector-5"></script>
   <script src="/static/js/gomzi_photo_studio.js?v=recovery-2"></script>
   <script>
     window.submitStudioProjectForReview = async function () {
@@ -3079,7 +3090,7 @@ Total Fat: -- g</textarea>
       } catch (err) {
         console.error('Studio initialization failed', err);
         const status = document.getElementById('proEngineModeTag');
-        if (status) status.textContent = 'Vector Studio V4 · Initialization failed';
+        if (status) status.textContent = 'Vector Studio V5 · Initialization failed';
         const panelStatus = document.getElementById('vectorSelectionStatus');
         if (panelStatus) panelStatus.textContent = 'Editor could not initialize. Reload and check the browser console.';
       }

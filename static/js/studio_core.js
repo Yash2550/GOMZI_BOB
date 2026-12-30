@@ -211,6 +211,7 @@ function closeStudioDrawer() {
   setTimeout(fitCanvasToStage, 220);
 }
 function switchVectorDock(mode) {
+  if(mode==='preview')window.setVectorFocusMode?.(false);
   const objects = document.getElementById('vectorObjectsDock');
   const preview = document.getElementById('canvaLiveJarPanel');
   if(!objects||!preview)return;
@@ -226,6 +227,7 @@ function switchVectorDock(mode) {
   });
 }
 function switchStudioDrawer(drawerKey) {
+  window.setVectorFocusMode?.(false);
   const leftCol = document.getElementById('studioLeftPanel');
   if (leftCol && leftCol.classList.contains('collapsed')) {
     leftCol.classList.remove('collapsed');
@@ -325,7 +327,7 @@ function fitCanvasToStage() {
   const vpH = Math.max(220, stageWrapper.clientHeight);
   const availableW = Math.max(200, vpW - 48);
   const availableH = Math.max(150, vpH - 48);
-  const scale = Math.min(32.0, Math.max(0.05, Math.min(availableW / logicalW, availableH / logicalH, 0.92)));
+  const scale = Math.min(32.0, Math.max(0.05, Math.min(availableW / logicalW, availableH / logicalH)));
 
   container.style.width = `${vpW}px`;
   container.style.height = `${vpH}px`;
@@ -335,6 +337,7 @@ function fitCanvasToStage() {
   const offsetY = Math.round((vpH - logicalH * scale) / 2);
   canvaCanvas.setViewportTransform([scale, 0, 0, scale, offsetX, offsetY]);
   canvaCanvas.calcOffset();
+  applyAdaptiveVectorRendering(canvaCanvas, scale);
   canvaCanvas.requestRenderAll();
   updateZoomReadout(scale);
   drawRulers();
@@ -457,7 +460,7 @@ function applyViewportZoomAtPoint(targetZoom, screenPt) {
   const lh = canvaCanvas._logicalHeight || 512;
   const vpW = canvaCanvas.getWidth();
   const vpH = canvaCanvas.getHeight();
-  if (lw * zoom <= vpW - 24 && lh * zoom <= vpH - 24) {
+  if (!screenPt && lw * zoom <= vpW - 24 && lh * zoom <= vpH - 24) {
     const vpt = canvaCanvas.viewportTransform.slice();
     vpt[4] = Math.round((vpW - lw * zoom) / 2);
     vpt[5] = Math.round((vpH - lh * zoom) / 2);
@@ -476,6 +479,41 @@ function applyViewportZoomAtPoint(targetZoom, screenPt) {
   }
 }
 window.applyViewportZoomAtPoint = applyViewportZoomAtPoint;
+function refreshVectorViewport() {
+  if (!canvaCanvas) return;
+  applyAdaptiveVectorRendering(canvaCanvas, canvaCanvas.getZoom());
+  canvaCanvas.requestRenderAll();
+  updateZoomReadout(canvaCanvas.getZoom());
+  drawRulers();
+  window._repositionQuickEditOnViewportChange?.();
+}
+window.fitVectorSelection = function () {
+  const active=canvaCanvas?.getActiveObject();
+  if (!active) return fitCanvasToStage();
+  const bounds=active.getBoundingRect(true,true);
+  const vpt=window.GomziVectorWorkspace.fitBounds(bounds,canvaCanvas.getWidth(),canvaCanvas.getHeight());
+  canvaCanvas.setViewportTransform(vpt);
+  refreshVectorViewport();
+};
+window.panVectorViewport = function (dx,dy) {
+  if (!canvaCanvas || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  const vpt=canvaCanvas.viewportTransform.slice();
+  vpt[4]+=dx;vpt[5]+=dy;
+  canvaCanvas.setViewportTransform(vpt);
+  canvaCanvas.requestRenderAll();
+  drawRulers();
+  window._repositionQuickEditOnViewportChange?.();
+};
+window.setVectorSnap = function (enabled=!isSnapEnabled) {
+  isSnapEnabled=Boolean(enabled);
+  for(const id of ['ctxSnapToggleBtn','proSnapToggleBtn']) {
+    const b=document.getElementById(id);
+    b?.classList.toggle('active',isSnapEnabled);
+    b?.setAttribute('aria-pressed',String(isSnapEnabled));
+  }
+  return isSnapEnabled;
+};
+
 
 function updateZoomReadout(scale) {
   const pct = `${Math.round(scale * 100)}%`;
@@ -660,15 +698,20 @@ function initGomziStudio() {
   let isViewportPanning = false;
   let panLastX = 0;
   let panLastY = 0;
+  let panPreviousSelection = true;
+  let previousCursor='default';
 
   window.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView === 'photo-studio') return;
+    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
     const tag = (document.activeElement?.tagName || '').toLowerCase();
-    const inText = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
+    const inText = ['input', 'textarea', 'select', 'button'].includes(tag) || document.activeElement?.isContentEditable || canvaCanvas?.getActiveObject()?.isEditing;
     if (inText) return;
     if (e.code === 'Space' && !isSpaceHeld) {
+      e.preventDefault();
       isSpaceHeld = true;
       if (canvaCanvas) {
+        previousCursor=canvaCanvas.defaultCursor;
+        canvaCanvas.__gomziSpacePan=true;
         canvaCanvas.defaultCursor = 'grab';
         canvaCanvas.setCursor('grab');
       }
@@ -679,12 +722,9 @@ function initGomziStudio() {
     }
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') {
+    if (e.code === 'Space' && isSpaceHeld) {
       isSpaceHeld = false;
-      if (canvaCanvas && !isViewportPanning) {
-        canvaCanvas.defaultCursor = 'default';
-        canvaCanvas.setCursor('default');
-      }
+      if(canvaCanvas){canvaCanvas.__gomziSpacePan=false;canvaCanvas.defaultCursor=previousCursor;if(!isViewportPanning)canvaCanvas.setCursor(previousCursor);}
     }
   });
 
@@ -692,32 +732,33 @@ function initGomziStudio() {
   upperEl?.addEventListener('mousedown', (e) => {
     if (e.button === 1 || (isSpaceHeld && e.button === 0)) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       isViewportPanning = true;
+      panPreviousSelection=canvaCanvas.selection;
       panLastX = e.clientX;
       panLastY = e.clientY;
       canvaCanvas.selection = false;
       canvaCanvas.setCursor('grabbing');
     }
-  });
+  },true);
   window.addEventListener('mousemove', (e) => {
     if (!isViewportPanning || !canvaCanvas) return;
-    const vpt = canvaCanvas.viewportTransform;
-    if (!vpt) return;
-    vpt[4] += e.clientX - panLastX;
-    vpt[5] += e.clientY - panLastY;
-    panLastX = e.clientX;
-    panLastY = e.clientY;
-    canvaCanvas.setViewportTransform(vpt);
-    canvaCanvas.requestRenderAll();
-    drawRulers();
+    window.panVectorViewport(e.clientX-panLastX,e.clientY-panLastY);
+    panLastX=e.clientX;panLastY=e.clientY;
   });
   window.addEventListener('mouseup', () => {
     if (!isViewportPanning) return;
     isViewportPanning = false;
     if (canvaCanvas) {
-      canvaCanvas.selection = true;
-      canvaCanvas.setCursor(isSpaceHeld ? 'grab' : 'default');
+      canvaCanvas.selection=panPreviousSelection;
+      canvaCanvas.setCursor(isSpaceHeld?'grab':canvaCanvas.defaultCursor);
     }
+  });
+
+  window.addEventListener('blur',()=>{
+    if(isViewportPanning)canvaCanvas.selection=panPreviousSelection;
+    if(isSpaceHeld)canvaCanvas.defaultCursor=previousCursor;
+    isSpaceHeld=false;isViewportPanning=false;canvaCanvas.__gomziSpacePan=false;
   });
 
   window.addEventListener('resize', () => {
@@ -752,20 +793,31 @@ function initGomziStudio() {
   canvaCanvas.on('object:removed', onCanvasMutated);
   canvaCanvas.on('text:changed', onCanvasMutated);
 
-  // Center Snapping Guide during move
+  // Page and object edge/center snapping uses screen-pixel tolerance at every zoom.
+  let snapGuide=null;
   canvaCanvas.on('object:moving', (e) => {
-    if (!isSnapEnabled || !e.target) return;
-    const obj = e.target;
-    const cw = canvaCanvas._logicalWidth || 1536;
-    const ch = canvaCanvas._logicalHeight || 512;
-    const objCenter = obj.getCenterPoint();
-    if (Math.abs(objCenter.x - cw / 2) < 12) {
-      obj.setPositionByOrigin(new fabric.Point(cw / 2, objCenter.y), 'center', 'center');
+    const obj=e.target;
+    snapGuide=null;
+    if(!isSnapEnabled||!obj||e.e?.altKey||obj.lockMovementX||obj.lockMovementY||!window.GomziVectorWorkspace)return;
+    const selected=new Set(obj.type==='activeSelection'?obj.getObjects():[obj]);
+    const targets=[{left:0,top:0,width:canvaCanvas._logicalWidth,height:canvaCanvas._logicalHeight}];
+    for(const other of canvaCanvas.getObjects()){
+      if(selected.has(other)||other.visible===false||other.isOcrHotspot||other.excludeFromExport||other.isGuideLine||other.isTempOcrBox)continue;
+      targets.push(other.getBoundingRect(true,true));
     }
-    if (Math.abs(objCenter.y - ch / 2) < 12) {
-      obj.setPositionByOrigin(new fabric.Point(obj.getCenterPoint().x, ch / 2), 'center', 'center');
-    }
+    const snap=window.GomziVectorWorkspace.nearestSnap(obj.getBoundingRect(true,true),targets,canvaCanvas.getZoom());
+    obj.set({left:obj.left+snap.dx,top:obj.top+snap.dy});obj.setCoords();
+    snapGuide=snap;
   });
+  canvaCanvas.on('after:render',()=>{
+    if(!snapGuide||canvaCanvas._suppressOcrOverlays)return;
+    const ctx=canvaCanvas.getContext(),v=canvaCanvas.viewportTransform;
+    ctx.save();ctx.strokeStyle='#799c2b';ctx.lineWidth=1;ctx.setLineDash([5,3]);ctx.beginPath();
+    if(snapGuide.x!==null){const x=snapGuide.x*v[0]+v[4];ctx.moveTo(x,0);ctx.lineTo(x,canvaCanvas.getHeight());}
+    if(snapGuide.y!==null){const y=snapGuide.y*v[3]+v[5];ctx.moveTo(0,y);ctx.lineTo(canvaCanvas.getWidth(),y);}
+    ctx.stroke();ctx.restore();
+  });
+  canvaCanvas.on('mouse:up',()=>{snapGuide=null;canvaCanvas.requestRenderAll();});
 
   // Hand / Pan drag events
   canvaCanvas.on('mouse:down', (opt) => {
@@ -775,11 +827,7 @@ function initGomziStudio() {
   });
   canvaCanvas.on('mouse:move', (opt) => {
     if (!isHandPanMode || !isPanDragging) return;
-    const stage = document.getElementById('canvaStageWrapper');
-    if (stage) {
-      stage.scrollLeft -= (opt.e.clientX - panLastPos.x);
-      stage.scrollTop -= (opt.e.clientY - panLastPos.y);
-    }
+    window.panVectorViewport(opt.e.clientX-panLastPos.x,opt.e.clientY-panLastPos.y);
     panLastPos = { x: opt.e.clientX, y: opt.e.clientY };
   });
   canvaCanvas.on('mouse:up', () => { isPanDragging = false; });
@@ -987,6 +1035,7 @@ function initToolbarAndContextControls() {
   const panBtn = document.getElementById('ctxHandToolBtn');
   if (selBtn && panBtn) {
     selBtn.onclick = () => {
+      if(window.gomziProV2){window.gomziProV2.setActiveTool('pick');return;}
       isHandPanMode = false;
       canvaCanvas.selection = true;
       canvaCanvas.defaultCursor = 'default';
@@ -994,6 +1043,7 @@ function initToolbarAndContextControls() {
       panBtn.classList.remove('active');
     };
     panBtn.onclick = () => {
+      if(window.gomziProV2){window.gomziProV2.setActiveTool('hand');return;}
       isHandPanMode = true;
       canvaCanvas.selection = false;
       canvaCanvas.discardActiveObject().renderAll();
@@ -1014,9 +1064,8 @@ function initToolbarAndContextControls() {
     togglePrintBleedGuides(isBleedGuideVisible);
   });
   document.getElementById('ctxSnapToggleBtn')?.addEventListener('click', () => {
-    isSnapEnabled = !isSnapEnabled;
-    document.getElementById('ctxSnapToggleBtn')?.classList.toggle('active', isSnapEnabled);
-    showToast(isSnapEnabled ? 'Object & Center Snapping enabled' : 'Snapping disabled', 'info');
+    window.setVectorSnap();
+    showToast(isSnapEnabled ? 'Object & Page Snapping enabled' : 'Snapping disabled', 'info');
   });
 
   // Rotate / Flip
@@ -1037,6 +1086,7 @@ function initToolbarAndContextControls() {
 
   // Object Alignment relative to artboard
   function alignActive(pos) {
+    if(window.gomziProV2?.alignSelection)return window.gomziProV2.alignSelection(pos);
     const act = canvaCanvas?.getActiveObject();
     if (!act) return showToast('Select an object first', 'warn');
     const cw = canvaCanvas._logicalWidth || 1536;
@@ -1221,7 +1271,7 @@ function initToolbarAndContextControls() {
 
   // Single owner for shortcuts shared with the Pro menu.
   window.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView === 'photo-studio') return;
+    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
     if (e.defaultPrevented || e.isComposing || !canvaCanvas) return;
     const key = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
@@ -3236,7 +3286,7 @@ function restoreOriginalArtwork() {
   showToast('Restored original uploaded artwork cleanly.', 'success');
 }
 
-let _showOcrBoxOverlays = true;
+let _showOcrBoxOverlays = false;
 
 function updateOcrStatusStrip() {
   if (!canvaCanvas) return;
@@ -3256,10 +3306,14 @@ function updateOcrStatusStrip() {
 function initOcrTextBoxesAndQuickEdit() {
   const toggleBtn = document.getElementById('ocrTextBoxesToggleBtn');
   if (toggleBtn) {
+    toggleBtn.style.background = '#FFFFFF';
+    toggleBtn.style.borderColor = '#D5DCE0';
+    toggleBtn.setAttribute('aria-pressed','false');
     toggleBtn.onclick = () => {
       _showOcrBoxOverlays = !_showOcrBoxOverlays;
       toggleBtn.style.background = _showOcrBoxOverlays ? '#EDF1DF' : '#FFFFFF';
       toggleBtn.style.borderColor = _showOcrBoxOverlays ? '#74883D' : '#D5DCE0';
+      toggleBtn.setAttribute('aria-pressed',String(_showOcrBoxOverlays));
       if (canvaCanvas) canvaCanvas.requestRenderAll();
     };
   }
@@ -3378,6 +3432,7 @@ function initOcrTextBoxesAndQuickEdit() {
     if (toggleBtn) {
       toggleBtn.style.background = _showOcrBoxOverlays ? '#EDF1DF' : '#FFFFFF';
       toggleBtn.style.borderColor = _showOcrBoxOverlays ? '#74883D' : '#D5DCE0';
+      toggleBtn.setAttribute('aria-pressed',String(_showOcrBoxOverlays));
     }
     const rightPanel = document.getElementById('rightEditSelectedTextPanel');
     const bottomPanel = document.getElementById('smartBottomInspectionPanel');
@@ -4463,7 +4518,7 @@ function initOcrTextBoxesAndQuickEdit() {
   if (cancelBtn) cancelBtn.onclick = _hidePop;
   if (closeBtn) closeBtn.onclick = _hidePop;
   document.addEventListener('keydown', (e) => {
-    if (document.body.dataset.activeView === 'photo-studio') return;
+    if (document.body.dataset.activeView && document.body.dataset.activeView !== 'studio') return;
     if (e.key === 'Escape' && pop && pop.style.display === 'block') {
       e.preventDefault();
       _hidePop();
@@ -4482,7 +4537,7 @@ function initOcrTextBoxesAndQuickEdit() {
       ctx.lineWidth = 1.4 * invZ;
       ctx.setLineDash([4 * invZ, 3 * invZ]);
       canvaCanvas.getObjects().forEach((o) => {
-        if ((o.isOcrHotspot || o.assetType === 'editable_text') && o.visible !== false) {
+        if ((o.isOcrHotspot || (o.assetType === 'editable_text' && !o.isNativeVectorText)) && o.visible !== false) {
           const needsRev = Boolean(o.ocrRegionMeta?.needs_review || (o.ocrConfidence != null && o.ocrConfidence < 0.65));
           ctx.strokeStyle = needsRev ? 'rgba(245, 158, 11, 0.88)' : 'rgba(56, 189, 248, 0.88)';
           const poly = o.isOcrHotspot && o.ocrRegionMeta?.polygon;
@@ -4529,7 +4584,7 @@ function initOcrTextBoxesAndQuickEdit() {
       }
     });
     canvaCanvas.on('mouse:dblclick', (e) => {
-      if (e.target && (e.target.isOcrHotspot || e.target.assetType === 'editable_text')) {
+      if (e.target && !e.target.isNativeVectorText && (e.target.isOcrHotspot || e.target.assetType === 'editable_text')) {
         _syncPopover(e.target, { enterInline: true });
       }
     });
