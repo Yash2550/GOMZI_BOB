@@ -40,15 +40,28 @@ jobs:
           node tests/vector_geometry.cjs
           node tests/vector_ai_safety.cjs
           python3 tests/vector_workspace_release.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install template test dependency
+        run: python3 -m pip install Jinja2
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Run vector editor in Chromium
         env:
           GOMZI_SCREENSHOT: vector-browser-fixture.png
         run: node tests/vector_ops_playwright.cjs
+      - name: Run full workspace template in Chromium
+        env:
+          GOMZI_FULL_SCREENSHOT: design-studio-full.png
+          GOMZI_PHOTO_SCREENSHOT: photo-studio-full.png
+        run: node tests/vector_full_workspace_playwright.cjs
       - name: Save browser screenshot
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vector-browser-fixture
-          path: vector-browser-fixture.png
+          path: |
+            vector-browser-fixture.png
+            design-studio-full.png
+            photo-studio-full.png
