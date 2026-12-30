@@ -2020,3 +2020,16 @@ body[data-studio-active="true"][data-studio-theme="dark"] :is(.sidebar-brand-nam
 
 .native-svg-review :is(input,select,textarea){color:#e8e9eb;background:#31353c;border:1px solid #505661;border-radius:6px;padding:8px;}
 .native-svg-review .btn-outline-clean{background:#373b42;border-color:#515762;color:#e5e8ef;}
+/* Graphite contrast refinements based on actual Chromium captures. */
+body[data-studio-active="true"][data-studio-theme="dark"] :is(.prompt-box-wrap,.prompt-box-footer,#aiPrintDpiCalculator,.pro-tb-select,.studio-toast,.mic-inline-btn,.btn-enhance-cream) {
+  background:#30343a!important;border-color:#4a5059!important;color:#e8e9eb!important;
+}
+body[data-studio-active="true"][data-studio-theme="dark"] :is(#bottomCanvasDimsLabel,#aiCalcResReadout,#proEngineModeTag,.pro-page-counter,.pro-inspector-header .pro-insp-tab) {color:#c2c7d0!important;}
+body[data-studio-active="true"][data-studio-theme="dark"] #btnEnhancePrompt {color:#d6e6b5!important;}
+body[data-studio-active="true"][data-studio-theme="dark"] #canvaStudioToast{max-width:min(560px,90vw);top:auto;bottom:64px;right:16px;}
+body[data-studio-active="true"][data-studio-theme="dark"] .save-status-pill.unsaved{background:#463a28;color:#f1cc86;}
+body[data-studio-active="true"][data-studio-theme="dark"] .save-status-pill.saved{background:#304033;color:#b5e2bf;}
+body[data-studio-active="true"] .topbar-left{flex:1;min-width:0;}
+body[data-studio-active="true"] #canvaDocTitleInput{min-width:90px;width:clamp(90px,10vw,220px);text-overflow:ellipsis;}
+@media(max-width:2100px){body[data-studio-active="true"] .pro-title-badge .studio-brand-description{display:none!important;}}
+@media(max-width:1440px){body[data-studio-active="true"] .topbar-right :is(#studio3dToggleBtn,#topShareBtn,#canvaApplyBtn,#studioThemeToggle) span{display:none;}}

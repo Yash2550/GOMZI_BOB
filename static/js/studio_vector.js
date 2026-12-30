@@ -103,24 +103,32 @@
 
   const fontChecks=new Map();
   async function resolveFont(obj) {
-    const family=String(obj.fontFamily||'sans-serif').replace(/^['"]|['"]$/g,'');
+    const stack=String(obj.fontFamily||'sans-serif'), family=stack.split(',')[0].trim().replace(/^['"]|['"]$/g,'');
     if(/^(serif|sans-serif|monospace|system-ui|cursive|fantasy)$/i.test(family))return true;
     if(typeof FontFace==='undefined'||!document.fonts)return false;
     const weight=obj.fontWeight==='bold'?'700':String(obj.fontWeight==='normal'?400:obj.fontWeight||400);
     const style=obj.fontStyle==='italic'?'italic':'normal';
     const key=[family,weight,style].join('|');
     if(!fontChecks.has(key))fontChecks.set(key,(async()=>{
-      const suffix=(Number(weight)>=600?' Bold':'')+(style==='italic'?' Italic':'');
-      try{const faces=await document.fonts.load(style+' '+weight+' 16px '+JSON.stringify(family));if(faces.length)return true;}catch(_){}
+      const label={100:'Thin',200:'ExtraLight',300:'Light',400:'Regular',500:'Medium',600:'SemiBold',700:'Bold',800:'ExtraBold',900:'Black'}[weight]||'';
+      const suffix=(weight==='400'?'':' '+label)+(style==='italic'?' Italic':'');
+      const exactWeight=value=>{
+        if(value==='normal')value='400';if(value==='bold')value='700';
+        const limits=String(value).split(/\s+/).map(Number);
+        return limits.length===1?limits[0]===Number(weight):limits[0]<=Number(weight)&&Number(weight)<=limits[1];
+      };
+      try{const faces=await document.fonts.load(style+' '+weight+' 16px '+JSON.stringify(family));if(faces.some(f=>exactWeight(f.weight)&&f.style===style))return true;}catch(_){}
       try{
-        const ff=new FontFace(family,'local('+JSON.stringify(family+suffix)+')',{weight,style});
+        const names=[family+suffix];if(weight==='400'&&style==='normal')names.push(family+' Regular');
+        if(!label)throw Error('Unknown local font weight.');
+        const ff=new FontFace(family,names.map(n=>'local('+JSON.stringify(n)+')').join(', '),{weight,style});
         await ff.load();document.fonts.add(ff);return true;
       }catch(_){}
       try{
         const r=await fetch('/api/fonts/registry?q='+encodeURIComponent(family)+'&limit=40',{signal:AbortSignal.timeout(5000)});
         if(r.ok){
           const data=await r.json();
-          const face=(data.fonts||[]).find(f=>f.family?.toLowerCase()===family.toLowerCase()&&(Number(f.weight)>=600)===(Number(weight)>=600)&&f.style===style&&f.is_embeddable&&f.face_id);
+          const face=(data.fonts||[]).find(f=>f.family?.toLowerCase()===family.toLowerCase()&&Number(f.weight)===Number(weight)&&f.style===style&&f.is_embeddable&&f.face_id);
           if(face){
             const res=await fetch('/api/fonts/file/'+encodeURIComponent(face.face_id),{signal:AbortSignal.timeout(5000)});
             if(res.ok){const ff=new FontFace(family,await res.arrayBuffer(),{weight,style});await ff.load();document.fonts.add(ff);return true;}
@@ -130,7 +138,7 @@
       return false;
     })());
     const ok=await fontChecks.get(key);
-    if(ok){fabric.util.clearFabricFontCache(family);obj.initDimensions();obj.setCoords();}
+    if(ok){fabric.util.clearFabricFontCache(family);fabric.util.clearFabricFontCache(stack);obj.initDimensions();obj.setCoords();}else fontChecks.delete(key);
     return ok;
   }
   // Fabric does not implement the full SVG tspan layout engine. Adapt common
